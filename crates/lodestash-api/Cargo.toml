@@ -30,8 +30,10 @@ tempfile = { workspace = true }
 # Fixtures only: a test seeds a catalog file before the engine opens it.
 lodestash-core = { workspace = true }
 rusqlite = { workspace = true }
-# One test captures every log line to prove no credential is in one.
+# One test captures every log line to prove no credential is in one — and writes the real log
+# file beside the capture, to prove none reaches it either.
 tracing-subscriber = { workspace = true }
+lodestash-log      = { workspace = true }
 # A real `.unitypackage` for the in-pack byte route: the archive format is the thing under test,
 # built with the crates ingest reads it with.
 tar    = { workspace = true }

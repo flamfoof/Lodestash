@@ -2023,6 +2023,44 @@ input[type=range]{accent-color:#49C9E0}
                 </div>
               </div>
 
+              <!-- About (UI-SPEC §11.8; release review M9, S10): which build this is, where its data is, its licence, and help. Nothing is checked online -->
+              <div data-screen-label="About" style="background:#161B26;border:1px solid #2C3547;border-radius:10px;padding:14px 16px">
+                <div style="font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600;margin-bottom:4px">ABOUT</div>
+                <div style="font-size:11px;color:#A7B0C0;margin-bottom:11px">Everything Lodestash keeps is on this machine, in the folders below. It never checks for updates by itself — the release notes say what is new.</div>
+                <div style="display:flex;flex-direction:column;gap:8px">
+                  <div style="display:flex;align-items:center;gap:11px;background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px">
+                    <div style="flex:1;min-width:0">
+                      <div style="font-size:12px;font-weight:600;color:#E6E9F0">Lodestash 1.0.0</div>
+                      <div style="font-size:10px;color:#6E7689">build 436a024 · API v1 · catalog schema 43</div>
+                    </div>
+                  </div>
+                  <sc-for list="{{ aboutRows }}" as="f" hint-placeholder-count="4">
+                    <div style="display:flex;align-items:center;gap:11px;background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px">
+                      <div style="flex:1;min-width:0">
+                        <div style="font-size:12px;font-weight:600;color:#E6E9F0">{{ f.title }}</div>
+                        <div style="font-size:10px;color:#6E7689;font-family:JetBrains Mono,ui-monospace,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ f.path }}</div>
+                      </div>
+                      <div onClick="{{ f.onOpen }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;font-size:11px;white-space:nowrap;flex-shrink:0" style-hover="color:#E6E9F0;border-color:#6E7689">Open folder</div>
+                    </div>
+                  </sc-for>
+                  <div style="display:flex;align-items:center;gap:11px;background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px">
+                    <div style="flex:1;min-width:0">
+                      <div style="font-size:12px;font-weight:600;color:#E6E9F0">MIT licence</div>
+                      <div style="font-size:10px;color:#6E7689">Lodestash is open source. What it is built with keeps its own licences, listed in the notices.</div>
+                    </div>
+                    <div onClick="{{ aboutNotices }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;font-size:11px;white-space:nowrap;flex-shrink:0" style-hover="color:#E6E9F0;border-color:#6E7689">View third-party notices</div>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:11px;background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px">
+                    <div style="flex:1;min-width:0">
+                      <div style="font-size:12px;font-weight:600;color:#E6E9F0">Help</div>
+                      <div style="font-size:10px;color:#6E7689">The user guide and each release's notes, on GitHub.</div>
+                    </div>
+                    <div onClick="{{ aboutGuide }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;font-size:11px;white-space:nowrap;flex-shrink:0" style-hover="color:#E6E9F0;border-color:#6E7689">User guide ↗</div>
+                    <div onClick="{{ aboutNotes }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;font-size:11px;white-space:nowrap;flex-shrink:0" style-hover="color:#E6E9F0;border-color:#6E7689">Release notes ↗</div>
+                  </div>
+                </div>
+              </div>
+
             </div>
           </div>
         </sc-if>
@@ -4346,7 +4384,18 @@ class Component extends DCLogic {
         label: (r.kind === 'import' ? '✓ ' : '⤓ ') + r.files + ' files → ' + r.to, line: r.when,
         font: r.kind === 'export' ? 'JetBrains Mono,ui-monospace,monospace' : 'inherit',
         onUndo: () => this.setState({ ask: { kind: 'run', run: r } })
-      }))
+      })),
+      // ABOUT (UI-SPEC §11.8; release review M9, S10): the build, where the data is, the licence,
+      // help. Every action is the app's own: a folder in Explorer, the notices file, a page on GitHub.
+      aboutRows: [
+        { title: 'Catalog', path: 'C:\\Users\\you\\AppData\\Roaming\\Lodestash' },
+        { title: 'Config', path: 'C:\\Users\\you\\AppData\\Roaming\\Lodestash' },
+        { title: 'Models', path: 'C:\\Users\\you\\AppData\\Roaming\\Lodestash\\models' },
+        { title: 'Logs · the last 7 days', path: 'C:\\Users\\you\\AppData\\Local\\Lodestash\\logs' }
+      ].map(f => ({ ...f, onOpen: () => this.toast('Opened ' + f.path + ' in Explorer', '#49D6C9') })),
+      aboutNotices: () => this.toast('Opened THIRD-PARTY-NOTICES.txt', '#49D6C9'),
+      aboutGuide: () => this.toast('Opened the user guide in your browser', '#49D6C9'),
+      aboutNotes: () => this.toast('Opened the release notes in your browser', '#49D6C9')
     };
   }
   // A pinned pack whose every catalogued entry is its asset count is a *virtual* library: its

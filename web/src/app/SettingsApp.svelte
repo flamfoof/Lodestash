@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ApiError } from "../api/client";
-  import type { ExportBatch, ImportBatch, JobRow, MatchCount, ModelRow, Settings, SourceExcludeRow, SourceRow, TaggerTest } from "../api/generated";
+  import type { AppPlace, ExportBatch, ImportBatch, JobRow, MatchCount, ModelRow, Settings, SourceExcludeRow, SourceRow, TaggerTest } from "../api/generated";
   import { frameResources } from "../data/frame";
   import { opMutation } from "../data/mutations";
   import { useResource } from "../data/query.svelte";
@@ -32,6 +32,8 @@
    * per write, so two flipped at once both land). Storage: `storage_usage`, `reclaim_workspace`,
    * `clear_preview_cache`, and a cached pack's **Retarget…** — Packages' own flow (`RetargetFlow`). The bridge: `bridge_status`. Requests: `list_jobs`' waiting rows,
    * `approve_job` / `deny_job`. History: `recent_imports` / `recent_exports` and their undo.
+   * ABOUT: `app_info`, `open_app_place` (a folder, or the notices file), and the guide's and the
+   * release page's links through `open_external`.
    */
   let { services, jump = null }: { services: Services; /** A Settings card to bring into view (the command palette's jumps). */ jump?: { section: string; n: number } | null } = $props();
 
@@ -74,6 +76,8 @@
   const jobs = useResource(cache, () => frameResources(client).jobs());
   const imports = useResource(cache, () => opResource(client, "recent_imports", {}, catalog));
   const exports = useResource(cache, () => opResource(client, "recent_exports", {}, catalog));
+  // A model download makes the models folder: re-read with the jobs, as `models_status` is.
+  const about = useResource(cache, () => opResource(client, "app_info", {}, ["config", "jobs"]));
 
   let busy = $state<string[]>([]);
   let retargeting = $state<ReturnType<typeof RetargetFlow>>();
@@ -247,6 +251,16 @@
     if (await run(`job:${job.job_id}`, () => mutations.run(yes ? writes.approve : writes.deny, { job_id: job.job_id }))) toasts.show(yes ? `Approved: ${job.label}` : `Denied: ${job.label}`, { tone: yes ? "success" : "muted" });
   }
 
+  /** ABOUT's Open folder / View third-party notices: the place is named, the app finds it. */
+  async function openPlace(place: AppPlace) {
+    await run(`place:${place}`, () => client.call("open_app_place", { place }, { signal: signal() }));
+  }
+
+  /** ABOUT's User guide ↗ / Release notes ↗, in the person's browser. */
+  async function openLink(url: string) {
+    await run("link", () => client.call("open_external", { url }, { signal: signal() }));
+  }
+
   async function undo(kind: "import" | "export", batch: ImportBatch | ExportBatch) {
     const done = await run(`undo:${batch.batch_id}`, () => mutations.run(kind === "import" ? writes.undoImport : writes.undoExport, { batch_id: batch.batch_id }));
     if (!done) return;
@@ -322,6 +336,10 @@
   onmcpcopytoken={() => void mcpTokenNow().then((t) => (t ? copy(t, "the MCP access token") : undefined))}
   onmcpregenerate={() => void regenerate()}
   onmcptool={(name, on) => void tool(name, on)}
+  about={about.data ?? null}
+  aboutFailure={about.data === undefined ? (about.error?.message ?? null) : null}
+  onopenplace={(place) => void openPlace(place)}
+  onlink={(url) => void openLink(url)}
 />
 
 <ConfirmDialog

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import type { AgentDestination, AgentTool, ExportBatch, ImportBatch, JobRow, McpServerStatus, Settings, SourceRow, StorageUsage, TaggerTest } from "../api/generated";
+  import type { AgentDestination, AgentTool, AppInfo, ExportBatch, ImportBatch, JobRow, McpServerStatus, Settings, SourceRow, StorageUsage, TaggerTest } from "../api/generated";
   import Shell from "../app/Shell.svelte";
   import type { ShellData } from "../app/shell";
   import { shellData } from "../fixtures/library";
@@ -41,6 +41,10 @@
    * Ollama saved and **Test** answered (`settings+cloud+tested`). `at` names an anchor scrolled into
    * view on mount, by `scrollIntoView` as the contract's step scrolls (`settings+storage`: PREVIEW
    * CACHE's heading) — only the column moves, the shell's main having no scroll range (designs 5 §2).
+   *
+   * ABOUT is always the prototype's (contract state `settings+about`, `gallery.html#settings-about`,
+   * scrolled to its heading): 1.0.0, build 436a024, schema 43, the four folders on a Windows
+   * profile, the notices beside the app.
    */
   let {
     mcp = false,
@@ -142,6 +146,22 @@
     { name: "identify_asset", summary: "Flag and appraise specific assets (embeddings, tags, promote). Long-running: returns a job id to poll with get_job_status.", effect: "job", enabled: true },
     { name: "export_asset", summary: "Copy assets to a folder outside the library. Returns a job that stays in state 'awaiting_approval' until the desktop app's owner approves it — poll get_job_status.", effect: "gated", enabled: false },
   ]);
+  const about: AppInfo = {
+    version: "1.0.0",
+    build: "436a024",
+    api: "v1",
+    schema: 43,
+    license: "MIT",
+    notices: true,
+    user_guide_url: "https://github.com/flamfoof/Lodestash/blob/main/docs/USER-GUIDE.md",
+    release_notes_url: "https://github.com/flamfoof/Lodestash/releases",
+    folders: [
+      { place: "catalog", path: "C:\\Users\\you\\AppData\\Roaming\\Lodestash", exists: true },
+      { place: "config", path: "C:\\Users\\you\\AppData\\Roaming\\Lodestash", exists: true },
+      { place: "models", path: "C:\\Users\\you\\AppData\\Roaming\\Lodestash\\models", exists: true },
+      { place: "logs", path: "C:\\Users\\you\\AppData\\Local\\Lodestash\\logs", exists: true },
+    ],
+  };
   const status = $derived<McpServerStatus>({ enabled: settings.mcp_http_enabled ?? false, port: 4319, state: settings.mcp_http_enabled ? "listening" : "off", endpoint: "http://127.0.0.1:4319/mcp", error: null, token_kept: true });
 </script>
 
@@ -167,5 +187,6 @@
     bridge={{ live: true, port: 51234, token_set: true, tools_enabled: 24, tools_total: 24, bytes_released: false }}
     onwatch={(s, on) => (sources = sources.map((x) => (x.id === s.id ? { ...x, watch_enabled: on, state: on ? "available" : "paused" } : x)))}
     onsettings={(patch) => (settings = { ...settings, ...patch })}
+    {about}
   />
 </Shell>

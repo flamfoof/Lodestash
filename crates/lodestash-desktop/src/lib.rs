@@ -19,14 +19,21 @@ pub mod landing;
 mod system;
 mod window;
 
+/// What is logged unless `RUST_LOG` says otherwise: every Lodestash crate at `info`, everything
+/// else at `warn`.
+pub const DEFAULT_LOG_FILTER: &str = "warn,lodestash=info";
+
 pub fn run() {
-    tracing_subscriber::fmt()
-        .with_writer(std::io::stderr)
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "lodestash_desktop=info".into()),
-        )
-        .init();
+    // First, so everything after it — a panic included — is on record. A release build has no
+    // console: the daily file under the profile's logs folder is where a crash leaves its reason
+    // (release review M8, `lodestash-log`). `stderr` is kept for a terminal (`--serve`, a debug
+    // run).
+    let logs = lodestash_log::logs_dir(lodestash_api::handshake_path().as_deref());
+    boot::set_logging(lodestash_log::init(
+        lodestash_log::Process::App,
+        DEFAULT_LOG_FILTER,
+        logs,
+    ));
 
     // Point `ort` at the runtime the model manager downloaded, before anything tries to load an
     // embedder. `ort` is built with `load-dynamic` (TECH-STACK §5), so it dlopens

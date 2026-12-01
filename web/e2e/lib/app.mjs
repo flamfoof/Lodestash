@@ -1354,6 +1354,19 @@ export async function runApp({ ROOT, WEB }) {
       },
     },
     {
+      // ABOUT (UI-SPEC §11.8; release review M9): the last card on the gate's own profile — its
+      // folders are the sandbox's, its log folder the profile's `config/logs` — scrolled to its
+      // heading as the contract's step scrolls.
+      state: "settings+about",
+      reach: async () => {
+        await goTo("Settings");
+        await page.locator(q("about.version")).waitFor({ timeout: 8000 });
+        await page.locator(q("about.heading")).evaluate((h) => h.scrollIntoView({ block: "start" }));
+        await page.mouse.move(0, 0);
+        await settled();
+      },
+    },
+    {
       // As an agent asks: MODEL CONTEXT PROTOCOL on (a free loopback port), then export_asset twice
       // into the gate's own folder — the first approved by the person (a run to list), the second
       // left waiting (the request).

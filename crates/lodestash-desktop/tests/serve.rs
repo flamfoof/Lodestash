@@ -213,6 +213,35 @@ fn serve_prints_a_url_that_signs_in_and_ends_when_stdin_closes() {
         "/v1/system/drop: {body}"
     );
 
+    // Its log file is inside the overridden profile — `<LODESTASH_CONFIG_DIR>/logs` — never the
+    // person's (release review M8), and ABOUT names that folder and this build (M9).
+    let logs = sandbox.dir.path().join("config").join("logs");
+    let names: Vec<String> = std::fs::read_dir(&logs)
+        .unwrap_or_else(|e| panic!("{}: {e}", logs.display()))
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert!(
+        names
+            .iter()
+            .any(|n| n.starts_with("lodestash-app.") && n.ends_with(".log")),
+        "{names:?}"
+    );
+    let (status, _, body) = http(port, "GET", "/v1/about", &[("Cookie", &cookie)]);
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+    let about: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(about["version"], env!("CARGO_PKG_VERSION"), "{about}");
+    let logs_row = about["folders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["place"] == "logs")
+        .cloned()
+        .unwrap();
+    assert_eq!(logs_row["path"], logs.to_string_lossy().as_ref(), "{about}");
+    assert_eq!(logs_row["exists"], true, "{about}");
+    // A cargo build has no notices beside it (the installer puts them there).
+    assert_eq!(about["notices"], false, "{about}");
+
     let hs = read_handshake(&sandbox.handshake());
     assert_eq!(hs["port"], port);
     assert_eq!(hs["pid"], child.id());

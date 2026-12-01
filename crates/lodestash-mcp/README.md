@@ -81,7 +81,11 @@ cargo build -p lodestash-mcp --release
 # → target/release/lodestash-mcp(.exe); install it beside lodestash-desktop(.exe)
 ```
 
-Logs go to stderr (stdout is the JSON-RPC channel); `RUST_LOG=lodestash_mcp=debug` for more.
+Logs go to stderr and to a daily file beside the app's, `%LOCALAPPDATA%\Lodestash\logs\lodestash-mcp.<date>.log`
+(the last seven kept, every line scrubbed of tokens and keys, a panic recorded — the desktop
+README's "Logs"); never to stdout, the JSON-RPC channel. Under a `LODESTASH_*` override the file
+stays inside that profile or is not written (`LODESTASH_LOGS_DIR` names a folder).
+`RUST_LOG=lodestash_mcp=debug` for more.
 
 ## Register with a host
 

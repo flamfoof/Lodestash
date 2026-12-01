@@ -117,3 +117,66 @@ pub struct TaggerTest {
     /// Why there is no reply: nothing configured, or the endpoint's own error.
     pub error: Option<String>,
 }
+
+// ---------------------------------------------------------------------------------------------
+// About (UI-SPEC §11.8; release review M9)
+
+/// One of the app's own places on disk — all `open_app_place` will open; a path never comes from
+/// the request. `catalog`: the folder the catalog file is in; `config`: the folder `config.json`
+/// is in; `models`: the AI models folder; `logs`: the log files' folder; `notices`:
+/// `THIRD-PARTY-NOTICES.txt`, beside the app's binary.
+// The variants carry no doc comments of their own: with them the schema is a `oneOf` of consts,
+// not the plain `enum` every other choice in the catalog is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AppPlace {
+    Catalog,
+    Config,
+    Models,
+    Logs,
+    Notices,
+}
+
+/// One data folder on the ABOUT card.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct AppFolder {
+    /// catalog | config | models | logs.
+    pub place: AppPlace,
+    /// Where it is; `null` when this profile has none (no models folder, or no log file under a
+    /// `LODESTASH_*` override).
+    pub path: Option<String>,
+    /// It is on disk now, so it can be opened.
+    pub exists: bool,
+}
+
+/// `app_info` — what Settings' ABOUT card shows. Read from this process; nothing is fetched and
+/// nothing is checked online (ADR-0039: no background update check).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct AppInfo {
+    /// The app's version, one number for every part of it (`1.0.0`).
+    pub version: String,
+    /// The commit it was built from, as git's short hash; `null` when the build did not know it.
+    pub build: Option<String>,
+    /// The engine API's version (`v1`).
+    pub api: String,
+    /// The catalog's schema version; `null` while the catalog cannot be read.
+    pub schema: Option<u32>,
+    /// The licence Lodestash is released under (an SPDX id: `MIT`).
+    pub license: String,
+    /// Where the person's data is, in the card's order: catalog, config, models, logs.
+    pub folders: Vec<AppFolder>,
+    /// `THIRD-PARTY-NOTICES.txt` is beside the app's binary — an installed or unzipped release;
+    /// a build run from the source tree has none.
+    pub notices: bool,
+    /// The user guide, on the project's repository. Opened with `open_external`.
+    pub user_guide_url: String,
+    /// The release page, with every release's notes. Opened with `open_external`.
+    pub release_notes_url: String,
+}
+
+/// `open_app_place`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct AppPlaceArgs {
+    /// catalog | config | models | logs | notices.
+    pub place: AppPlace,
+}

@@ -34,7 +34,8 @@ tauri-plugin-window-state = "2"
 # backends `tauri-plugin-dialog` used to select before P5 removed it.
 rfd = { version = "0.16", default-features = false, features = ["gtk3", "common-controls-v6"] }
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
+# The log file and the panic record (release review M8).
+lodestash-log = { workspace = true }
 # The shell starts the engine and hands it to the API; it calls no operation itself and opens no
 # catalog (v2 spec §3: "api, engine (start/stop only)").
 lodestash-engine = { workspace = true }

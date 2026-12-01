@@ -8,7 +8,7 @@
 ; size). Lodestash's own data lives under its product name instead
 ; (crates/lodestash-engine/src/paths.rs, config.rs, models.rs):
 ;   %APPDATA%\Lodestash       catalog.db and its backups, config.json, models\, runtime\
-;   %LOCALAPPDATA%\Lodestash  thumbs\, workspace\, engine.json
+;   %LOCALAPPDATA%\Lodestash  thumbs\, workspace\, engine.json, logs\ (crates/lodestash-log)
 ; and its secrets in Windows Credential Manager (crates/lodestash-engine/src/secrets.rs: the
 ; `keyring` crate's generic credentials, target "<user>.<service>", service "Lodestash").
 !define LODESTASH_DATA_DIR "Lodestash"

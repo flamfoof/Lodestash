@@ -6,6 +6,8 @@ edition     = { workspace = true }
 # 1.89 (v2 spec §4.2). The toolchain is pinned to stable (1.96 at the time of writing).
 rust-version = "1.89"
 license     = { workspace = true }
+# Also what Settings' ABOUT links to (`about.rs`: the user guide, the release page).
+repository  = { workspace = true }
 
 # The web gate's fixture-catalog builder (v2 plan P6 Task 6.8). It lives outside `src/` on purpose:
 # it is a program that writes a brand-new catalog, not part of the engine, and the engine's

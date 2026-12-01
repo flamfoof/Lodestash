@@ -56,7 +56,7 @@ pub fn handshake_path() -> Option<PathBuf> {
 /// `~/.local/share/lodestash/engine.json` — the rule the app writes by (ENGINE-API §1,
 /// `lodestash-api`'s `handshake_path`), restated because this binary does not link the server. A
 /// test holds the two to the same answer.
-fn platform_handshake_path() -> Option<PathBuf> {
+pub fn platform_handshake_path() -> Option<PathBuf> {
     let dir = if cfg!(target_os = "macos") {
         dirs::data_dir()?
     } else {
