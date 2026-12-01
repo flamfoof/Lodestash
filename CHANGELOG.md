@@ -16,7 +16,8 @@ The first release. Windows x64, MIT licence.
 - **A catalog of the assets you own**: folders of models, materials, textures, images, sprites,
   fonts and sounds, Unity `.unitypackage` files, and Unity's Asset Store download cache, which is
   found for you. Files are read where they are and never moved or changed. Watched folders are
-  rescanned when they change. A library on a drive that is gone stays listed and can be relinked.
+  rescanned when they change. A library on a drive that is gone stays listed, is marked in the
+  sidebar and over the Library, and can be relinked.
 - **Packs without unpacking**: a `.unitypackage` is cataloged, previewed (pictures, models, sounds,
   prefab hierarchies, script text) and imported from straight out of its archive. Extraction is
   there when you want the files on disk. A moved archive is pointed at again with *Retarget…*.
@@ -28,7 +29,9 @@ The first release. Windows x64, MIT licence.
   formats including DDS, PSD, HDR and EXR (HDR and EXR are tone-mapped for display).
 - **Local AI, downloaded in Settings**: SigLIP 2 (pictures and models) and CLAP (sounds) on the ONNX
   Runtime, about 700 MB in all, pinned and checked. AI search and tagging start as soon as the
-  downloads finish, with no restart. Appraisal runs in the background. Cloud tagging through an
+  downloads finish, with no restart. Appraisal runs in the background, on what the Library shows
+  first. You mark the assets whose tags you have checked *Confirmed* (undoable); no agent can.
+  Cloud tagging through an
   OpenAI-compatible endpoint is available and off unless you turn it on.
 - **Into Unity, Level 1**: connect a project, stage assets, and *Import all*. Lodestash copies the
   picks and the files they need into `Assets/<your folder>/`. Each file brings its own `.meta`, so
@@ -60,4 +63,3 @@ The first release. Windows x64, MIT licence.
   gets focus. The Unity editor plugin (Level 2) is planned for 1.1. Prefabs, scripts and animators
   are not imported themselves.
 - No Unreal or Godot support.
-- Assets cannot be marked *Confirmed* in this version.

@@ -802,11 +802,21 @@ agent ticks its own card, and no two batches in a wave share a file.
   account-sync tip and the old bytes switch gone; Backups marked `<!-- R5 -->` until R5 lands.
   README's **Install** section; `CHANGELOG.md` with 1.0.0's contents and known limits; HANDOFF
   §3 and §5 point at them. Docs only.)*
-- [ ] **R8** Spec gaps found writing the guide (R6's report, 2026-12-01) — the app falls short of
+- [x] **R8** Spec gaps found writing the guide (R6's report, 2026-12-01) — the app falls short of
   its own spec: (a) no way to mark an asset **Confirmed**, though the lifecycle ends there
   (DATA-MODEL §8) and the sidebar offers a Confirmed filter; (b) an unavailable library has no
   banner and no sidebar ✕ (UI-SPEC §11.1, §0.2); (c) appraisal does not follow the screen —
-  `Engine::set_appraise_focus` has no caller outside tests (UI-SPEC §3)
+  `Engine::set_appraise_focus` has no caller outside tests (UI-SPEC §3). *As built 2026-12-01
+  ([plan](superpowers/plans/2026-12-01-r8-spec-gaps.md)), each drawn first (state
+  `library+unavailable`; anchors `inspector.confirm`, `bulk.confirm`): (a) the inspector's status
+  line ends in **◆ Confirm** / **Unconfirm** and the bulk bar gains **◆ Confirm** / **◇ Unconfirm**,
+  through the existing `Ui` `set_confirmed` — now logged (`Catalog::set_confirmed_logged`, op kind
+  `set_confirmed`, only the assets it changed) so Undo and Ctrl-Z reverse it; no MCP tool. (b) a
+  danger band per unavailable library over the Library (**Relink…** → Settings, ✕ for the
+  session) and a red ✕ on its dimmed sidebar row, from `list_sources`' `state`. (c) new `Ui` read
+  `set_appraise_focus` (`POST /v1/identify/focus`) feeds `Engine::set_appraise_focus`; the
+  Library sends the cards in view, then the rest of the page, 400 ms after it settles
+  (`features/library/focus.ts`).*
 - [ ] **R9** Agent approvals as specified (R6's report): the approval modal with a per-asset tag
   diff (UI-SPEC §11.6b) — today a waiting job is a line in the jobs dock and AGENT REQUESTS shows
   only its label; and a setting for `agent_producer_id` instead of editing `config.json`

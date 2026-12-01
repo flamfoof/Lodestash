@@ -164,6 +164,8 @@ const WHY = {
     "fixture-catalog records the failed stage itself, with no appraisal pass run, so the head has no last pass's bar (`5 / 5 appraised`) over the band: it sits 28 px higher",
   deeper:
     "the fixture's RPG SFX keeps its sounds a folder down (RPG SFX/RPG SFX — the pack lists a tile, not cards), so the two are picked there: the toolbar's count names that place and wraps to a third line, so everything under the toolbar starts 17.5 px lower",
+  declaredPath:
+    "the band ends in the library's declared folder — the --missing-file fixture's Moved files, a path in the gate's temp directory far longer than the prototype's D:/Downloads/HumbleBundle — so its line wraps to a second: the band is taller, Relink… and its ✕ (centred) lower, and the Unidentified nudge under it starts that much lower",
   setAside:
     "the engine names the file it set aside by its full path in the gate's temp profile — far longer than the prototype's config.json.corrupt-<ts> — so the notice's line wraps to a second: the band is taller, its ✕ (centred) lower, and the toolbar under it starts that much lower",
   failedBand:
@@ -218,6 +220,13 @@ const REAL_DATA = {
   // The active-filter bar's library chip (designs 3 §5): the --missing-file fixture's library is "Moved files", not "Humble".
   "library+missing": {
     "filterbar.chip.lib": { ignore: ["w"], why: "the --missing-file fixture lists the lost file in a library of its own, Moved files — a longer name than the prototype's Humble, so its chip is wider" },
+  },
+  // An unavailable library (KANBAN R8): its band names the folder it was declared at — the fixture's own, in the gate's temp directory.
+  "library+unavailable": {
+    "library.unavailable": { ignore: ["h"], why: WHY.declaredPath },
+    "library.unavailable.relink": { ignore: ["y"], why: WHY.declaredPath },
+    "library.unavailable.dismiss": { ignore: ["y"], why: WHY.declaredPath },
+    "library.banner": { ignore: ["y"], why: WHY.declaredPath },
   },
   // The config notice (designs 3 §7): the engine names the set-aside file by its path in the gate's temp profile.
   "library+config": {
@@ -2193,7 +2202,7 @@ export async function runApp({ ROOT, WEB }) {
   // a library of its own — the 19 are unchanged). `library+missing` is that library, where its card
   // is the plate; `quicklook+unreachable` its Quick Look, the panel over the hatched stage.
   if (wants("missing")) {
-    const LOST_STATES = ["library+missing", "quicklook+unreachable", "settings+missing", "settings+missing+locate", "settings+missing+refused", "settings+missing+verdict"];
+    const LOST_STATES = ["library+missing", "quicklook+unreachable", "settings+missing", "settings+missing+locate", "settings+missing+refused", "settings+missing+verdict", "library+unavailable"];
     // (settings+missing+folder and +verdict — a folder of missing files, designs 12 §2 — are the gallery's
     // alone: the fixture's one missing file has no folder of its own. The behaviour "relink: a folder of
     // missing files" drives Locate folder… and Relink 2 files on real files in this fixture's temp dir.)
@@ -2287,6 +2296,26 @@ export async function runApp({ ROOT, WEB }) {
             await panel.locator('[data-verdict="same"]').waitFor({ timeout: 4000 });
             if ((await api("GET", "/v1/sources")).sources.find((s) => s.name === "Moved files").missing !== 1) throw new Error("a verdict wrote something");
           });
+          // An unavailable library (KANBAN R8; UI-SPEC §11.1, §0.2): the library's folder — inside this
+          // fixture's own temp directory, never anywhere else — moved aside, the engine's source check
+          // asked, and the Library shows its band and the sidebar its ✕. Put back after.
+          const moved = (await api("GET", "/v1/sources")).sources.find((s) => s.name === "Moved files");
+          const away = `${moved.root_path}.away`;
+          await lost("library+unavailable", "the library's folder gone: the engine's source check says unavailable — a band over the Library, a ✕ on its dimmed sidebar row", async () => {
+            if (!inside(_dir, moved.root_path)) throw new Error(`Moved files' folder (${moved.root_path}) is not inside the fixture's temp directory — refusing to move it`);
+            fs.renameSync(moved.root_path, away);
+            await api("POST", "/v1/sources/refresh", {});
+            const state = (await api("GET", "/v1/sources")).sources.find((s) => s.name === "Moved files").state;
+            if (state !== "unavailable") throw new Error(`the source check says ${state}`);
+            await goTo("Library");
+            await page.locator(q("sidebar")).getByRole("button", { name: /^All libraries/ }).click();
+            await page.locator(q("library.unavailable")).waitFor({ timeout: 4000 });
+            await page.locator(q("sidebar.library.unavailable")).waitFor({ timeout: 4000 });
+          });
+          if (fs.existsSync(away)) {
+            fs.renameSync(away, moved.root_path);
+            await api("POST", "/v1/sources/refresh", {});
+          }
           return measured;
         },
         ["--missing-file"],
@@ -2798,6 +2827,53 @@ export async function runApp({ ROOT, WEB }) {
     await afterFeed(() => toast.getByRole("button", { name: "Undo" }).click());
     await until("the tag has left the inspector", (s) => !document.querySelector(s)?.textContent?.includes("gate-checked"), q("inspector"));
     return "written to 2 assets, read back in the inspector, undone";
+  });
+
+  await behaviour("confirm (KANBAN R8): the bulk bar's ◆ Confirm and the inspector's ◆ Confirm / Unconfirm are the person's set_confirmed, stored; the toast's Undo returns what the appraisal earned", async () => {
+    const all = (await api("GET", "/v1/library/assets?limit=500")).assets;
+    const idOf = (name) => all.find((a) => a.name === name).id;
+    const status = async (name) => (await api("GET", `/v1/assets/${idOf(name)}/detail`)).status;
+    const earned = await status("Cart_Wooden");
+    if (earned === "confirmed") throw new Error("Cart_Wooden starts confirmed — the fixture changed");
+    for (const name of ["Fern_Cluster_01", "Cart_Wooden"]) await pick(card(name));
+    await afterFeed(() => page.locator('[data-bulk-confirm="on"]').click());
+    for (const name of ["Fern_Cluster_01", "Cart_Wooden"]) if ((await status(name)) !== "confirmed") throw new Error(`${name} is ${await status(name)} after ◆ Confirm`);
+    const toast = page.locator("[data-toasts]").getByRole("status").filter({ hasText: "◆ Confirmed 2 assets" });
+    await afterFeed(() => toast.getByRole("button", { name: "Undo" }).click());
+    if ((await status("Cart_Wooden")) !== earned) throw new Error(`Undo left Cart_Wooden ${await status("Cart_Wooden")}, not ${earned}`);
+    await page.locator(q("bulk.clear")).click();
+    await card("Cart_Wooden").locator(".open").click();
+    await afterFeed(() => page.locator(q("inspector")).locator('[data-confirm="on"]').click());
+    await page.locator(q("inspector")).locator('[data-confirm="off"]').waitFor({ timeout: 4000 });
+    if ((await status("Cart_Wooden")) !== "confirmed") throw new Error("the inspector's ◆ Confirm was not stored");
+    await afterFeed(() => page.locator(q("inspector")).locator('[data-confirm="off"]').click());
+    if ((await status("Cart_Wooden")) !== earned) throw new Error("Unconfirm did not return what was earned");
+    return `two confirmed and undone; one confirmed and unconfirmed from the inspector (back to ${earned})`;
+  });
+
+  await behaviour("appraisal follows the screen (KANBAN R8; UI-SPEC §3): a page change sends the Library's cards — on screen, then the rest of the page — as set_appraise_focus, once the screen settles", async () => {
+    const asked = [];
+    const listen = (r) => r.url().includes("/v1/identify/focus") && asked.push(JSON.parse(r.postData() ?? "{}"));
+    page.on("request", listen);
+    try {
+      await page.locator(q("sidebar")).getByRole("button", { name: /^Identified/ }).click();
+      await until("the Identified page", () => document.querySelectorAll('[role="gridcell"]').length > 0 && document.querySelectorAll('[role="gridcell"]').length < 19);
+      const shown = await page.locator('[data-screen="library"] [role="gridcell"][data-id]').evaluateAll((cells) => cells.map((c) => Number(c.dataset.id)));
+      // Debounced (400 ms after the screen settles): wait for the ask that names this page.
+      const named = () => asked.some((f) => [...f.visible, ...f.filtered].length === shown.length);
+      for (let i = 0; i < 40 && !named(); i++) await page.waitForTimeout(50);
+      const last = asked.at(-1);
+      if (!last) throw new Error("no set_appraise_focus was asked");
+      // The cards on screen first, then the rest of the page in its own order — each card once.
+      const expected = [...last.visible, ...shown.filter((id) => !last.visible.includes(id))];
+      if (last.visible.length === 0 || [...last.visible, ...last.filtered].join() !== expected.join() || expected.length !== shown.length) throw new Error(`the focus ${JSON.stringify(last)} is not the page ${shown}`);
+      const n = asked.length;
+      await page.waitForTimeout(600); // the screen is still: nothing more is asked
+      if (asked.length !== n) throw new Error(`the same screen was asked ${asked.length - n} more times`);
+      return `${last.visible.length} on screen, ${last.filtered.length} more of the page; ${asked.length} ask(s) for the change`;
+    } finally {
+      page.off("request", listen);
+    }
   });
 
   await behaviour("stat block: a model's Rig and a picture's Color space are the engine's (asset_detail.stats bones, color_space), worded as the prototype words them", async () => {
