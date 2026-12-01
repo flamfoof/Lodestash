@@ -105,4 +105,13 @@
 
 ## Gates
 
-GATES_PLACEHOLDER
+On the tree with `main` at `9dce6283` (R20, the R22 card) merged in. Rust 1.96.0,
+`CARGO_TARGET_DIR` the task's own: `cargo fmt --all --check` clean; `cargo clippy --workspace
+--all-targets --all-features` with `RUSTFLAGS=-D warnings` clean (0 warnings); `cargo test
+--workspace` 1213 passed, 0 failed, 26 ignored (76 result lines). `bun run web:check` 496 files,
+0 errors, 0 warnings, check-styles 0, check-imports 0, generated.ts current. Vitest 81 files, 909
+tests passed. `node web/e2e/gate.mjs --app` 1428 checks, 0 failed (the first run after the merge
+failed one unrelated check once — *Stone Cliffs' preview pane*, its waveform read answered `429
+busy` while two heavy reads ran — and passed on the rerun; before the merge, 1428 of 1428).
+`node scripts/check-docs.mjs` 162 docs, 0 dead references (164 warnings, as before);
+`node scripts/check-board.mjs` 767 citations, 0 stale. No conflict markers.
