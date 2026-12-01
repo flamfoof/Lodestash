@@ -7439,6 +7439,12 @@ impl Catalog {
     /// vector of this model, or one of another model — raises the asset's `tags_dirty` in the same
     /// transaction: its zero-shot tags were read off the vector that is going (ADR-0043). A first
     /// vector, or the same one again, leaves the tags alone.
+    ///
+    /// **A vector of another model in the same space is replaced, not kept beside it** (KANBAN
+    /// R15, ADR-0045): it is deleted in the same transaction, and its model's generation moves
+    /// too, so no resident snapshot of the old model serves it. Until then it stays — "More like
+    /// this" on an asset not yet re-done still runs in the old model's space — but nothing ever
+    /// compares it with the new model's vectors: an AI search reads only its query model's.
     pub fn upsert_embeddings(&mut self, model_id: &str, rows: &[EmbeddingRow<'_>]) -> Result<()> {
         if rows.is_empty() {
             return Ok(());
@@ -7448,7 +7454,18 @@ impl Catalog {
             .conn
             .transaction()
             .map_err(|e| CoreError::Catalog(format!("embed begin: {e}")))?;
+        // The other models whose vectors this write replaced: their generations move as well.
+        let mut replaced_models = std::collections::BTreeSet::new();
         {
+            // The space is the audio one or the visual one (`image`, `model_3d`).
+            let mut replace = tx
+                .prepare_cached(
+                    "DELETE FROM asset_embedding
+                      WHERE asset_id = ?1 AND model_id <> ?2
+                        AND ((modality = 'audio') = (?3 = 'audio'))
+                     RETURNING model_id",
+                )
+                .map_err(|e| CoreError::Catalog(format!("embed replace prep: {e}")))?;
             let mut upsert = tx
                 .prepare_cached(
                     "INSERT INTO asset_embedding
@@ -7488,6 +7505,15 @@ impl Catalog {
                         .execute(params![r.asset_id, r.modality, model_id, blob])
                         .map_err(|e| CoreError::Catalog(format!("embed retag: {e}")))?;
                 }
+                let gone = replace
+                    .query_map(params![r.asset_id, model_id, r.modality], |row| {
+                        row.get::<_, String>(0)
+                    })
+                    .map_err(|e| CoreError::Catalog(format!("embed replace: {e}")))?;
+                for m in gone {
+                    replaced_models
+                        .insert(m.map_err(|e| CoreError::Catalog(format!("embed replace: {e}")))?);
+                }
                 upsert
                     .execute(params![
                         r.asset_id,
@@ -7516,15 +7542,17 @@ impl Catalog {
             }
         }
         // The generation moves with the rows, inside this transaction: a reader that sees one
-        // sees the other (v1 plan S09, M30).
-        tx.execute(
-            "INSERT INTO embedding_generation (model_id, generation, updated_at)
-                  VALUES (?1, 1, ?2)
-             ON CONFLICT(model_id) DO UPDATE SET
-                generation = generation + 1, updated_at = excluded.updated_at",
-            params![model_id, now],
-        )
-        .map_err(|e| CoreError::Catalog(format!("embed generation: {e}")))?;
+        // sees the other (v1 plan S09, M30). The models whose vectors were replaced move too.
+        for m in std::iter::once(model_id).chain(replaced_models.iter().map(String::as_str)) {
+            tx.execute(
+                "INSERT INTO embedding_generation (model_id, generation, updated_at)
+                      VALUES (?1, 1, ?2)
+                 ON CONFLICT(model_id) DO UPDATE SET
+                    generation = generation + 1, updated_at = excluded.updated_at",
+                params![m, now],
+            )
+            .map_err(|e| CoreError::Catalog(format!("embed generation: {e}")))?;
+        }
         tx.commit()
             .map_err(|e| CoreError::Catalog(format!("embed commit: {e}")))?;
         Ok(())
@@ -7962,6 +7990,7 @@ mod oplog;
 mod prefab;
 mod reader;
 mod relink;
+mod requeue;
 mod snapshots;
 mod tagbatch;
 mod taxonomy;
@@ -7990,6 +8019,8 @@ mod tests_one_encode;
 #[cfg(test)]
 mod tests_relink;
 #[cfg(test)]
+mod tests_requeue;
+#[cfg(test)]
 mod tests_review;
 #[cfg(test)]
 mod tests_slices;
@@ -8016,6 +8047,7 @@ pub use moves::{Reconciled, SUPERSEDED_DIR};
 pub use prefab::{PrefabBindingRow, PrefabFileScan, LEGACY_PREFAB_SCOPE};
 pub use reader::{CatalogReader, CatalogWriter};
 pub use relink::{MissingFile, RelinkJudgement, RelinkPlace, RelinkSubject};
+pub use requeue::{ModelSpace, Requeued, SpaceModel, ZeroShotOf, REQUEUE_WINDOW};
 pub use snapshots::{
     clear_resident_snapshots, forget_resident_snapshots, resident_snapshot_count, snapshot_builds,
     stale_snapshot_serves, EmbeddingSnapshot, SNAPSHOT_REBUILD_EVERY,

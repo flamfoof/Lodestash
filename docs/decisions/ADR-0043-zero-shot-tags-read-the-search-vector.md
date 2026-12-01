@@ -4,6 +4,9 @@
   [plan](../superpowers/plans/2026-12-01-r13-one-encode.md)
 - **Amends:** [ADR-0003](ADR-0003-local-zero-shot-tagging.md) (what the zero-shot taggers score);
   [`AI-PIPELINE.md`](../AI-PIPELINE.md) §2, §2.1, §2.2
+- **Amended by:** [ADR-0045](ADR-0045-a-model-change-requeues-the-library.md) (2026-12-01: a model
+  change, or a first model install, re-queues the library — the last two consequences below no
+  longer hold)
 - **Relates to:** [ADR-0042](ADR-0042-the-backlog-lane-hurries-when-nobody-is-there.md) (the
   paces, unchanged); [`IDENTIFICATION-AND-SEARCH.md`](../IDENTIFICATION-AND-SEARCH.md) §9 (the
   real-model estimate); [`DATA-MODEL.md`](../DATA-MODEL.md) §8 (the flags)

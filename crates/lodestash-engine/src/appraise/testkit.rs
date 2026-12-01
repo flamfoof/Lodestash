@@ -127,9 +127,14 @@ pub fn stub_siglip() -> SharedEmbedder {
 
 /// [`stub_siglip`], taking `per_image` for every picture.
 pub fn slow_siglip(per_image: std::time::Duration) -> SharedEmbedder {
+    slow_siglip_named("stub-siglip", per_image)
+}
+
+/// [`slow_siglip`] named `model` — a model that replaced another (KANBAN R15).
+pub fn slow_siglip_named(model: &'static str, per_image: std::time::Duration) -> SharedEmbedder {
     Arc::new(StubEmbedder {
         per_image,
-        ..StubEmbedder::new("stub-siglip", None)
+        ..StubEmbedder::new(model, None)
     })
 }
 

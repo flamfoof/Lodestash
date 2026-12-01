@@ -74,7 +74,8 @@
   const sources = useResource(cache, () => opResource(client, "list_sources", {}, catalog));
   let openId = $state<number | null>(null);
   const excludeRows = useResource(cache, () => (openId === null ? null : opResource(client, "list_source_excludes", { source_id: openId }, catalog)));
-  const models = useResource(cache, () => opResource(client, "models_status", {}, ["config", "jobs"]));
+  // With the catalog too: a re-index's count (`ModelRow.reindexing`, R15) moves as the lane works.
+  const models = useResource(cache, () => opResource(client, "models_status", {}, ["config", "jobs", "catalog"]));
   const settings = useResource(cache, () => opResource(client, "get_settings", {}, config));
   const presets = useResource(cache, () => opResource(client, "api_presets", {}, config));
   const storage = useResource(cache, () => opResource(client, "storage_usage", {}, catalog));

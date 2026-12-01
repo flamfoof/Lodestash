@@ -235,6 +235,17 @@ backlog is appraised (with **Auto-identify new files** on, the same switch as th
 *Appraise new assets on this machine*). If a runtime download ever ends with *restart Lodestash to
 use it*, do that.
 
+**A new model looks at the whole library again by itself.** When an update brings a new version
+of SigLIP or CLAP, or you download one after your library was appraised without it (tagged by file
+name only), Lodestash queues every asset that model has to look at: a new search vector, and new
+tags from the model. It runs in the background like any appraisal: quickly while you are away,
+gently while you use the app, and what is on screen goes first. While it lasts, the model's row
+reads *installed · re-indexing N assets for this model*, and those assets show as Unidentified
+until each is done. AI search keeps working: an asset not re-done yet is found by its name and
+tags, and by AI search once it is. Your own tags and the tags an agent wrote are never changed.
+With **Auto-identify new files** off, nothing is queued in the background; the next time you
+identify anything (✦), the rest of the library joins the backlog for **✦ Identify all**.
+
 **Remove models…** at the bottom of the list deletes the downloaded models after asking.
 
 In 1.0 the models run on the **CPU** (the top bar's pill reads `local · CPU`). There is one model

@@ -14,7 +14,9 @@ use std::time::Instant;
 use lodestash_ai::clap_tags::AudioZeroShot;
 use lodestash_ai::image_tags::ImageZeroShot;
 use lodestash_ai::tagger::TeachTrait;
-use lodestash_core::catalog::Catalog;
+use lodestash_core::catalog::{
+    ai_source, Catalog, ModelSpace, SpaceModel, ZeroShotOf, REQUEUE_WINDOW,
+};
 use lodestash_core::types::MediaType;
 
 use super::{spawn_slice, Inflight, WriteResult, WriterCtx, WriterMsg};
@@ -117,6 +119,15 @@ pub(super) fn kick(
             "identify: no local embedder models — nothing can be embedded in this pass"
         );
     }
+    // A model this library was not re-queued for (R15, ADR-0045): the whole walk, now — someone
+    // asked. With auto-identify off this is the only place it runs, so a model update is picked
+    // up by the next ✦ (whatever its scope: the walk is the library's, the pass the scope's).
+    requeue_spaces(
+        catalog,
+        [embedder.clone(), audio_embedder.clone()],
+        &mut Default::default(),
+        true,
+    );
     let done = appraise(
         catalog,
         ctx,
@@ -168,7 +179,170 @@ pub(super) struct IdleLane {
     /// Packs whose archive could not be re-read this session (missing, unreadable): not tried
     /// again until the next start, and never stamped, so a later start does.
     entry_meta_skip: HashSet<i64>,
+    /// Each space's re-queue for its model (KANBAN R15, ADR-0045): visual, then audio.
+    requeue: [Requeue; 2],
+    /// When the lane last asked whether a re-index is over.
+    reindex_checked: Option<Instant>,
     tick: u32,
+}
+
+/// One space's re-queue for the model its embedder loads (KANBAN R15, ADR-0045): a walk over the
+/// library, [`REQUEUE_WINDOW`] ids per working turn, that queues every asset whose vector or
+/// zero-shot tags are not this model's. Once per model: the catalog remembers it.
+#[derive(Default)]
+struct Requeue {
+    /// The model this space's walk is done for — read from the catalog, or finished here.
+    done_for: Option<String>,
+    /// The walk under way.
+    walk: Option<Walk>,
+}
+
+/// A walk under way: for which model, the last id it took, and the id it ends at — the largest
+/// there was when it began (an asset added since starts queued anyway).
+struct Walk {
+    model: String,
+    after: i64,
+    through: i64,
+}
+
+/// How often a re-index is asked whether it is over (an `EXISTS` over two partial indexes): at
+/// most once a second rather than on every brisk turn.
+const REINDEX_CHECK: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Each space's re-queue for the model `embedders` (visual, audio) load: one window each
+/// (`whole: false`, the lane's turn), or each walk to its end (`whole: true`, a kick — the person
+/// asked, and the walk is a few milliseconds a window; IDENTIFICATION-AND-SEARCH §9). A space with
+/// no model is skipped. A window that fails ends a whole walk there; the next pass goes on.
+fn requeue_spaces(
+    catalog: &mut Catalog,
+    embedders: [Option<SharedEmbedder>; 2],
+    states: &mut [Requeue; 2],
+    whole: bool,
+) {
+    for ((space, embedder), state) in ModelSpace::ALL.into_iter().zip(embedders).zip(states) {
+        let Some(embedder) = embedder else {
+            continue;
+        };
+        let model = embedder.model_id().to_string();
+        // The zero-shot that reads this space's vectors, when it runs: the source its tags are
+        // stored under and the model id it records on them.
+        let zero_shot = match space {
+            ModelSpace::Visual => embedder.supports_image().then(|| {
+                (
+                    ai_source(ImageZeroShot::PRODUCER),
+                    ImageZeroShot::model_id_for(&model),
+                )
+            }),
+            ModelSpace::Audio => embedder.supports_audio().then(|| {
+                (
+                    ai_source(AudioZeroShot::PRODUCER),
+                    AudioZeroShot::model_id_for(&model),
+                )
+            }),
+        };
+        let now = SpaceModel {
+            space,
+            model_id: &model,
+            zero_shot: zero_shot
+                .as_ref()
+                .map(|(source, model_id)| ZeroShotOf { source, model_id }),
+        };
+        while state.step(catalog, &now, REQUEUE_WINDOW) == Step::More && whole {}
+    }
+}
+
+/// What one [`Requeue::step`] left.
+#[derive(Debug, PartialEq, Eq)]
+enum Step {
+    /// The walk is done for this model (or was already).
+    Done,
+    /// More windows to go.
+    More,
+    /// The catalog refused; the same window is tried at the next turn.
+    Failed,
+}
+
+impl Requeue {
+    /// One working turn of this space's re-queue for `now`: start the walk (unless the catalog
+    /// says it is done for this model), raise one `window` of ids, and record the walk done once
+    /// it has passed the last id. A failure is logged and the same window is tried next turn.
+    fn step(&mut self, catalog: &mut Catalog, now: &SpaceModel<'_>, window: i64) -> Step {
+        let (space, model) = (now.space, now.model_id);
+        if self.done_for.as_deref() == Some(model) {
+            return Step::Done;
+        }
+        let mut walk = match self.walk.take().filter(|w| w.model == model) {
+            Some(walk) => walk,
+            None => {
+                // `None`: done for this model already. Else where the walk ends.
+                let started = match catalog.requeued_for(space) {
+                    Ok(Some(done)) if done == model => Ok(None),
+                    Ok(_) => catalog.last_asset_id().map(Some),
+                    Err(e) => Err(e),
+                };
+                match started {
+                    Ok(None) => {
+                        self.done_for = Some(model.to_string());
+                        return Step::Done;
+                    }
+                    Ok(Some(through)) => {
+                        tracing::info!(
+                            space = space.as_str(),
+                            model,
+                            through,
+                            "re-queueing the library for this model (R15)"
+                        );
+                        Walk {
+                            model: model.to_string(),
+                            after: 0,
+                            through,
+                        }
+                    }
+                    Err(e) => {
+                        tracing::warn!(%e, "the space's last re-queue is unreadable; it waits");
+                        return Step::Failed;
+                    }
+                }
+            }
+        };
+        if walk.after < walk.through {
+            let through = walk.through.min(walk.after + window);
+            match catalog.requeue_window(now, walk.after, through) {
+                Ok(raised) => {
+                    if raised.any() {
+                        tracing::debug!(
+                            space = space.as_str(),
+                            vectors = raised.vectors,
+                            tags = raised.tags,
+                            through,
+                            "re-queued a window for the model"
+                        );
+                    }
+                    walk.after = through;
+                }
+                Err(e) => {
+                    tracing::warn!(%e, "a re-queue window failed; it is tried again");
+                    self.walk = Some(walk);
+                    return Step::Failed;
+                }
+            }
+        }
+        if walk.after < walk.through {
+            self.walk = Some(walk);
+            return Step::More;
+        }
+        match catalog.finish_requeue(space, model) {
+            Ok(()) => {
+                self.done_for = Some(walk.model);
+                Step::Done
+            }
+            Err(e) => {
+                tracing::warn!(%e, "the finished re-queue was not recorded; it is tried again");
+                self.walk = Some(walk);
+                Step::Failed
+            }
+        }
+    }
 }
 
 /// One entry as an archive re-read says it.
@@ -196,7 +370,46 @@ impl IdleLane {
             in_flight: Default::default(),
             entry_meta: Arc::default(),
             entry_meta_skip: HashSet::new(),
+            requeue: Default::default(),
+            reindex_checked: None,
             tick: 0,
+        }
+    }
+
+    /// KANBAN R15 (ADR-0045): one window of each space's re-queue for the model its embedder
+    /// loads — at engine start, and after an install brings a space its first model (the lane
+    /// resolves it in [`Self::pick_up_installs`]). A space whose walk is done for this model, by
+    /// this run or an earlier one (`catalog_meta`), costs nothing. Only while the lane
+    /// identifies: a re-queue nothing will work through would only demote the library.
+    fn requeue_for_models(&mut self, catalog: &mut Catalog) {
+        requeue_spaces(
+            catalog,
+            [self.embedder.clone(), self.audio_embedder.clone()],
+            &mut self.requeue,
+            false,
+        );
+    }
+
+    /// A re-index whose space owes nothing more is over: its mark goes, and Settings' model row
+    /// stops saying it (ADR-0045). Asked at most once a [`REINDEX_CHECK`], and never while that
+    /// space's walk is still raising flags.
+    fn end_reindexes(&mut self, catalog: &mut Catalog) {
+        if self
+            .reindex_checked
+            .is_some_and(|at| at.elapsed() < REINDEX_CHECK)
+        {
+            return;
+        }
+        self.reindex_checked = Some(Instant::now());
+        for (i, space) in ModelSpace::ALL.into_iter().enumerate() {
+            if self.requeue[i].walk.is_some() {
+                continue;
+            }
+            match catalog.end_reindex_if_done(space) {
+                Ok(true) => tracing::info!(space = space.as_str(), "the re-index is done (R15)"),
+                Ok(false) => {}
+                Err(e) => tracing::warn!(%e, "could not ask whether the re-index is done"),
+            }
         }
     }
 
@@ -252,6 +465,12 @@ impl IdleLane {
         self.pick_up_installs(ctx);
         // Paused by the person: the lane measures, and identifies nothing (v2 P8 Task 7).
         let identifies = self.identifies() && !ctx.appraise.is_paused();
+        // A model this library was not identified with: queue what it must re-do, a window a
+        // turn, before the pass reads the queues (R15).
+        if identifies {
+            self.requeue_for_models(catalog);
+        }
+        self.end_reindexes(catalog);
         let plan = AppraisePlan::idle(identifies);
         // The pump is "an identification pass is running" (B11d); measuring alone is not one.
         pump.store(identifies, Ordering::Relaxed);
@@ -676,6 +895,77 @@ fn tag_slice(
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    /// KANBAN R15: the lane re-queues a window a turn — never the whole library in one
+    /// transaction — records the walk done once it passes the last id, and then costs nothing:
+    /// not this run (it remembers) and not the next (the catalog does).
+    #[test]
+    fn a_requeue_walks_the_library_one_window_a_turn_and_once_per_model() {
+        use lodestash_core::catalog::CrawlRecord;
+        let mut c = Catalog::open_in_memory().expect("open");
+        c.seed_media_types().expect("seed");
+        let src = c
+            .upsert_import_source("Lib", "C:/lib", "folder")
+            .expect("src");
+        let records: Vec<CrawlRecord> = (0..3)
+            .map(|i| CrawlRecord {
+                rel_path: format!("p{i}.png"),
+                name: format!("p{i}.png"),
+                media_type: "image".into(),
+                size_bytes: 1,
+                mtime: 1,
+                workspace_rel: None,
+                content_hash: None,
+            })
+            .collect();
+        c.record_crawl(src, None, &records).expect("crawl");
+        let last = c.last_asset_id().expect("last");
+        for id in 1..=last {
+            c.upsert_embedding(id, "old", "image", None, Some(src), &[1.0, 0.0])
+                .expect("old vector");
+        }
+        let queued = |c: &Catalog| -> usize {
+            c.visual_assets_needing_embedding_within(
+                10,
+                &lodestash_core::catalog::AppraiseScope::All,
+            )
+            .expect("queue")
+            .len()
+        };
+        assert_eq!(queued(&c), 0, "a finished library");
+        let now = SpaceModel {
+            space: ModelSpace::Visual,
+            model_id: "new",
+            zero_shot: None,
+        };
+        let mut requeue = Requeue::default();
+        for turn in 1..=3 {
+            requeue.step(&mut c, &now, 1);
+            assert_eq!(queued(&c), turn, "turn {turn} raised more than its window");
+        }
+        assert_eq!(requeue.done_for.as_deref(), Some("new"));
+        assert_eq!(
+            c.requeued_for(ModelSpace::Visual).expect("read").as_deref(),
+            Some("new")
+        );
+        assert_eq!(
+            c.reindexing(ModelSpace::Visual).expect("read").as_deref(),
+            Some("new")
+        );
+
+        // Done for this model: a new turn, or a new run, walks nothing — even past an asset a
+        // walk would take (its vector is a third model's).
+        for id in 1..=last {
+            c.upsert_embedding(id, "new", "image", None, Some(src), &[0.0, 1.0])
+                .expect("new vector");
+        }
+        c.upsert_embedding(1, "third", "image", None, Some(src), &[0.6, 0.8])
+            .expect("a third model's");
+        assert_eq!(queued(&c), 0);
+        requeue.step(&mut c, &now, 1);
+        Requeue::default().step(&mut c, &now, 1);
+        assert_eq!(queued(&c), 0, "a finished walk ran again");
+    }
 
     fn go(shared: &Arc<crate::throughput::IdentifyShared>, brisk: bool) -> Go {
         Go {

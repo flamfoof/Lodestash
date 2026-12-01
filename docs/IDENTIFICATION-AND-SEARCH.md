@@ -206,6 +206,15 @@ Two stages, so the embedding does the semantic lift while constraints stay cheap
    grid's `query_assets` and `semantic_search`. The Library then shows *"Nothing close in your
    hoard"* (UI-SPEC §2 item 6); an agent gets an empty `results`.
 
+   **A library half re-done for a new model** ([ADR-0045](decisions/ADR-0045-a-model-change-requeues-the-library.md),
+   KANBAN R15) is searched correctly, not fully: the query is embedded by the installed model and
+   scored only against that model's vectors (each space's snapshot is keyed by model id), so an
+   asset whose new vector has landed ranks, and one still holding the old model's vector does not
+   rank yet — full text still finds it by name and tags. The two models' vectors are never compared:
+   an old one is deleted when its replacement is stored, and until then only *More like this* on
+   that same asset reads it, in the old model's space among the others not yet re-done. The lane
+   re-queues the whole space by itself after a model change (AI-PIPELINE §2.2).
+
    *As built:* the query is embedded into every installed text space — SigLIP's and CLAP's — by one
    function (`appraise::query_spaces`) that the grid and both agent planes call. Until v1 plan S11 both
    surfaces embedded it in SigLIP's space only, so audio could be found by name and never by
@@ -352,6 +361,9 @@ after; the before run reproduced R5's idle-lane row exactly.
 | A write while the lane hurries, nobody asking | median 47 ms, p95 173 ms, max 915 ms (the idle pass's 1 s budget); a page of 100: 6.8 ms (at rest 0.6 ms and 6.6 ms) | — |
 | **R13** ([ADR-0043](decisions/ADR-0043-zero-shot-tags-read-the-search-vector.md)): encoder calls over the whole first appraisal (kick, then the lane to empty) | **1.00** per picture vector (69,550 for 70,050; the 500 short are the per-unit probe's, stored without an encoder) and **1.00** per clip vector (20,000 for 20,000); model views 39,800 (four a model, unchanged). Before the change, 20k files: 2.00 and 2.00 | one each |
 | …the same run's timings (other agents' work on the machine; slower writes than R10's run say so) | the remaining 99,712 queued **in 17.0 min** (R10: 14.8); a write while the lane hurries median 77 ms, max 935 ms; the tag queues that wait for vectors, and a slice's stored vectors, read in 0.05–0.06 ms | 100k under 3 h |
+| **R15** ([ADR-0045](decisions/ADR-0045-a-model-change-requeues-the-library.md)): a model change's re-queue walk, every vector the old stand-in's (80k visual), every tag stage marked finished | **398 ms** for the whole walk: 20 windows of 5,000 ids, each its own transaction — median **10.8 ms**, max 78 ms of the writer a window (one window a working turn in the lane); raised 80,000 vectors | under the 1 s idle pass |
+| …the same walk with nothing of the vectors to raise (the first start after R15 on a current library) | 251 ms: window median 7.7 ms, max 41 ms; it raised the 69,714 pictures with no zero-shot tag row of the model (the bench's never had any; on a real library, those the zero-shot found no label for) | — |
+| …while the re-index lasts | Settings' count (`space_owed`, 80,000 owed) median **76 ms** on a reader, per `models_status`; the lane's "is it over?" (`end_reindex_if_done`, an `EXISTS`) 0.05 ms, at most once a second | — |
 | First thumbnail of a picture | median 0.7–1.0 ms (570–1,350/s) | — |
 | First AI search after start (both snapshots built: 77k × 768 + 19k × 512) | 0.87–1.0 s; **274 MB** resident | — |
 | AI search, steady (nothing writing) | median **223–272 ms** | 300 ms |

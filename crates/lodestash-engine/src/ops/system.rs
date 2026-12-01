@@ -7,6 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
+use lodestash_core::catalog::ModelSpace;
 use lodestash_protocol::dto::*;
 use lodestash_protocol::{codes, ApiError};
 
@@ -49,11 +50,17 @@ impl Engine {
     /// `models_status`.
     pub(crate) fn models_status(&self) -> ModelsStatus {
         let dir = self.models_dir();
+        let reindexing = |space| self.reindexing(space);
         let row = |id: &str, label: &str, installed: bool, size_mb: u32| ModelRow {
             id: id.into(),
             label: label.into(),
             installed,
             size_mb,
+            reindexing: match id {
+                "siglip" => reindexing(ModelSpace::Visual),
+                "clap" => reindexing(ModelSpace::Audio),
+                _ => None,
+            },
         };
         ModelsStatus {
             // One hard-coded CPU-tier model set; no execution provider is configured.
@@ -82,6 +89,20 @@ impl Engine {
             ],
             models_dir: dir.map(|d| d.to_string_lossy().into_owned()),
         }
+    }
+
+    /// How many assets a re-index of `space` still owes, while one is under way (KANBAN R15,
+    /// ADR-0045); `None` when none is, or the catalog cannot say — the row then reads as before.
+    fn reindexing(&self, space: ModelSpace) -> Option<u64> {
+        self.with_reader(|cat| {
+            if cat.reindexing(space).map_err(core_err)?.is_none() {
+                return Ok(None);
+            }
+            let owed = cat.space_owed(space).map_err(core_err)?;
+            Ok((owed > 0).then_some(owed as u64))
+        })
+        .ok()
+        .flatten()
     }
 
     /// `download_model` — a job; the download reports through it and its cancel reaches it.

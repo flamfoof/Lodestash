@@ -17,6 +17,10 @@ pub struct ModelRow {
     pub installed: bool,
     /// Approximate download size.
     pub size_mb: u32,
+    /// While the library is re-done for this model — after a model change, or its first install
+    /// over a library identified without it (KANBAN R15, ADR-0045): how many assets it still owes
+    /// a vector or their zero-shot tags. `null` when no re-index is under way, and for `ort`.
+    pub reindexing: Option<u64>,
 }
 
 /// `models_status`.

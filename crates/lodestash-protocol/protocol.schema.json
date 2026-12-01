@@ -15571,6 +15571,15 @@
               "label": {
                 "type": "string"
               },
+              "reindexing": {
+                "description": "While the library is re-done for this model — after a model change, or its first install\nover a library identified without it (KANBAN R15, ADR-0045): how many assets it still owes\na vector or their zero-shot tags. `null` when no re-index is under way, and for `ort`.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "size_mb": {
                 "description": "Approximate download size.",
                 "format": "uint32",

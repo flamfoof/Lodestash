@@ -1934,6 +1934,12 @@ export interface ModelRow {
   /** Its files are on disk. */
   installed: boolean;
   label: string;
+  /**
+   * While the library is re-done for this model — after a model change, or its first install
+   * over a library identified without it (KANBAN R15, ADR-0045): how many assets it still owes
+   * a vector or their zero-shot tags. `null` when no re-index is under way, and for `ort`.
+   */
+  reindexing?: number | null;
   /** Approximate download size. */
   size_mb: number;
 }

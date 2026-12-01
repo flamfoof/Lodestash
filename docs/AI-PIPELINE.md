@@ -70,8 +70,9 @@ appraisal of 100k assets went from ~19.5 h to the time IDENTIFICATION-AND-SEARCH
   this drains only assets that have never been through identification.
 - **Run on Unidentified** — re-flags every live asset with **no tag** (`flag_identify_untagged`):
   ones that failed to tag or were never tagged. Superset of New.
-- **Full Run** — re-flags the whole live library (`flag_identify_all`): redo everything (e.g. after a
-  model upgrade).
+- **Full Run** — re-flags the whole live library (`flag_identify_all`): redo everything. A model
+  upgrade does not need it: what a new model must re-do is re-queued by itself (§2.2,
+  [ADR-0045](decisions/ADR-0045-a-model-change-requeues-the-library.md)).
 
 Right-clicking assets in the grid offers **Identify selected** (`flag_identify_assets`), scoping the
 pass to that selection. AI tags are written `source='ai:<producer>'` ([ADR-0017](decisions/ADR-0017-producer-scoped-atomic-tag-batches.md)), so any re-run replaces only that producer's tags and
@@ -230,6 +231,27 @@ another model's, or an embed that failed) is encoded once by the tag stage, whic
 vector with the tags. A vector that replaces a different one — new bytes, another model — re-queues
 the asset's tags in the same transaction (`EmbeddingRow::retags`). The tag preview is drawn only
 for a tagger that captions it (`Tagger::captions`).
+
+**A model change, or a first model install, re-does the library**
+([ADR-0045](decisions/ADR-0045-a-model-change-requeues-the-library.md), KANBAN R15). A vector is
+searchable only by its own model (IDENTIFICATION-AND-SEARCH §5B), and a zero-shot tag is its
+model's reading of the vector — so when the idle lane identifies with a space's model the library
+was not yet re-queued for (`catalog_meta` `requeued:visual` / `requeued:audio`; at engine start,
+or after an install brings the model), or a kick starts with one, the library is walked once: `embedding_dirty` on every
+asset of that space with no vector of the loaded model (another model's, or none), `tags_dirty` on
+every picture or clip with no zero-shot tag of the current zero-shot model (another model's, or
+none — a library tagged by file name before SigLIP was installed). That is all it writes. It walks
+5,000 asset ids a transaction (`Catalog::requeue_window`) — the lane one window a working turn, so
+the paces above set how fast it goes; a kick all of them before its pass. The stages then do the
+work in the focus order, and the tag stage
+replaces only its own producers' tags — a person's and an agent's are never touched. A vector of
+the new model **replaces** the old model's in its space (`upsert_embeddings`); until it lands, the
+old one stays and AI search, which reads only the query model's vectors, simply does not rank that
+asset yet. Settings' model row says *re-indexing N assets for this model* while it lasts
+(`ModelRow.reindexing`). With auto-identify off the lane walks nothing; the next ✦ of any scope
+does. A change of the person's own tagger (an Ollama model, an endpoint) re-queues nothing; a
+configured captioning tagger does re-run on the pictures the walk re-queues, since the tag stage is
+one unit.
 
 **A stage that fails says so, and writes nothing else**
 ([ADR-0028](decisions/ADR-0028-a-failed-stage-is-recorded-not-finished.md); DATA-MODEL §8.1). An
@@ -525,8 +547,9 @@ does not blacklist a term or suppress future model output. See [MCP-ASSET-ANALYS
   (keep view count small, cache renders).
 - **Batch** encoders (32–256/batch) on GPU; decode/resize on worker threads to keep the GPU fed.
 - **Idempotent caching**: key every result by `content_hash + model_id + model_version`. Never
-  recompute unchanged assets; recompute only on model-version change. Persist the ANN index to disk and
-  rebuild incrementally.
+  recompute unchanged assets; recompute only on model-version change — which the lane does by
+  itself, once per model ([ADR-0045](decisions/ADR-0045-a-model-change-requeues-the-library.md),
+  §2.2). Persist the ANN index to disk and rebuild incrementally.
 - **API bulk**: use the Batches API (~50% off) + prompt caching of the shared instruction prefix.
 - 10k images finish in minutes (embeddings) to ~1 hr (heavy tagger + VLM captions) on a single
   consumer GPU; audio is fast; 3D is gated by render time → cache the renders.

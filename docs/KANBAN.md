@@ -872,12 +872,24 @@ agent ticks its own card, and no two batches in a wave share a file.
   when it fits 384 px — the repo's 136 larger pictures differ by ~0.65/255 a channel at SigLIP's
   input. Encoder calls per picture and per clip vector: 2.00 → 1.00; real-model estimate halved
   (IDENTIFICATION-AND-SEARCH §9). No re-queue when a model id changes — older gap, left.*
-- [ ] **R15** A model change or a first model install re-does the library (R13's report): today a
+- [x] **R15** A model change or a first model install re-does the library (R13's report): today a
   model id change re-embeds and re-tags an asset only when it is next asked about (re-identify, new
   bytes), and AI search looks vectors up by the query model's id — so after a model update, or
   installing SigLIP after a library was tagged by name, most of the library keeps its old vectors and
   tags. Re-queue every asset whose stored vector or tags are of another model (or none), at the
   polite/brisk pace (ADR-0042), and say so in Settings' model row
+  *(as built 2026-12-01, [plan](superpowers/plans/2026-12-01-r15-model-change.md),
+  [ADR-0045](decisions/ADR-0045-a-model-change-requeues-the-library.md)): once per space and model
+  (`catalog_meta` `requeued:<space>`), the writer walks the library 5,000 ids a transaction
+  (`Catalog::requeue_window`) — the idle lane one window a working turn while it identifies, a kick
+  the whole walk first — raising `embedding_dirty` where the space's vector is missing or another
+  model's and `tags_dirty` where a picture or clip has no zero-shot tag of the current model; nothing
+  else is written, so a person's and an agent's tags stand. A new vector replaces the old model's
+  in its space (`upsert_embeddings`); AI search reads only its query model's. Settings' model row
+  reads *re-indexing N assets for this model* (`ModelRow.reindexing`, `space_owed`) until the lane
+  ends the mark. At 100k: the walk 398 ms in 20 windows (median 10.8 ms, max 78 ms); Settings' count
+  76 ms (IDENTIFICATION-AND-SEARCH §9). With auto-identify off the next ✦ walks; a change of the
+  person's own tagger re-queues nothing.*
 - [x] **R14** Agent safety from the release review: ALLOWED ACTIONS' read-only preset (L11,
   ADR-0039 §7) and a credential per agent destination (L7) *(drawn and built 2026-12-01,
   [plan](superpowers/plans/2026-12-01-r14-agent-safety.md),
@@ -894,6 +906,11 @@ agent ticks its own card, and no two batches in a wave share a file.
   uninstall hook enumerates `mcp_destination_token.*` with `CredEnumerateW`
   (`nsis-hooks.test.mjs` builds and runs it on test credentials). States `settings+mcp+readonly`,
   `settings+mcp+token`.*
+- [ ] **R16** Engine tests that fail under load: `tests_integrity::a_restore_moves_the_damaged_file_aside_brings_the_backup_in_and_opens_it`
+  (R15 saw 2 of 4 full runs, 1 of 12 alone, 1 of 30 with R15's path disabled), and R14 saw
+  `tests_appraise::the_appraise_focus_puts_what_is_on_screen_first` and another engine test fail
+  under load on `main` itself. Find each cause (a bound, a shared cache, a file handle still open
+  on Windows) and fix it; CI is paused, so the local suite is the only check
 - [ ] **R7** The owner's: the clean-VM run (M10), the real-profile rehearsal (M13), the Codex pilot
   (S8), then publishing
 
