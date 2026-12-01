@@ -567,8 +567,8 @@ fn the_persons_export_runs_without_the_gate_but_not_without_the_sandbox() {
     assert!(!lib.join("out").exists());
 }
 
-/// The export sandbox judges a destination where it **resolves** (V2-S1): an export overwrites a
-/// same-named file, so a folder reached through a link into a library root — or inside the Unity
+/// The export sandbox judges a destination where it **resolves** (V2-S1): an export writes files
+/// into the folder, so a folder reached through a link into a library root — or inside the Unity
 /// Asset Store cache — is refused, and the original there is untouched.
 #[test]
 fn an_export_through_a_link_into_the_library_or_into_the_cache_is_refused() {

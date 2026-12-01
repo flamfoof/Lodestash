@@ -1,7 +1,18 @@
 //! `export_asset` (ENGINE-API §2): copy chosen assets to a **sandboxed** folder, no editor
 //! involved. Reads the catalog and writes files — it never touches the originals, and the catalog
 //! only gains the export history (through the writer).
+//!
+//! **It never replaces anything in the folder either** (card R22, [ADR-0046]): a name already taken
+//! — by a file, a folder or a link, or by another pick of the same export — gives the copy the next
+//! free one (`Rock.png`, `Rock 1.png`, …), as a Level 1 import does (`file_copy::free_name`), and
+//! each copy is written through a temp file and moved into place by a link that refuses an existing
+//! name (`file_copy::write_atomically`). The name actually used, and what was written there, is what
+//! the export history records — so undo removes that file and nothing else.
+//!
+//! [ADR-0046]: ../../../../docs/decisions/ADR-0046-undo-and-overwrite-keep-what-you-changed.md
 
+use std::collections::HashSet;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -9,6 +20,7 @@ use lodestash_core::catalog::AssetSummaryRow;
 use lodestash_protocol::dto::ExportArgs;
 use lodestash_protocol::{codes, ApiError, Caller};
 
+use super::file_copy::{free_name, safe_name, write_atomically};
 use super::{core_err, discovery::source_path, gate::Parked, refusal};
 use crate::jobs::{Job, JobState};
 use crate::sandbox::{check_dest_against, SandboxError};
@@ -22,6 +34,8 @@ use crate::Engine;
 pub struct ExportReport {
     /// Files written into the destination.
     pub written: u64,
+    /// Of those, files written under another name because theirs was taken (R22).
+    pub renamed: usize,
     /// Picks whose bytes are still inside a `.unitypackage` (an export never unpacks one).
     pub in_pack: usize,
     /// Picks whose file the catalog knows about but the disk does not.
@@ -37,6 +51,7 @@ impl ExportReport {
     pub fn to_json(&self, requested_dependencies: bool) -> serde_json::Value {
         serde_json::json!({
             "written": self.written,
+            "renamed": self.renamed,
             "missing": self.in_pack + self.unreachable,
             "in_pack": self.in_pack,
             "unreachable": self.unreachable,
@@ -61,31 +76,94 @@ fn sandbox_err(e: SandboxError) -> ApiError {
     }
 }
 
-/// Copy `files` into `dest`, one unit of progress each, stopping (leaving what it wrote) when the
-/// job is cancelled. Returns the names **actually written**, each with what was written (M44) —
-/// the export history records what an undo would have to remove, and only while it is unchanged
-/// (ADR-0046); a cancelled run wrote fewer than it was asked for.
-pub(crate) fn copy_files(
-    files: &[(PathBuf, String)],
-    dest: &Path,
-    job: &Job,
-) -> std::io::Result<Vec<(String, Option<crate::written::Fingerprint>)>> {
-    std::fs::create_dir_all(dest)?;
+/// One file an export wrote: which pick (an index into what [`copy_files`] was given), the name it
+/// was written under, whether that is not the name it asked for, and what was written (M44).
+#[derive(Debug)]
+pub(crate) struct ExportedFile {
+    pub pick: usize,
+    pub name: String,
+    pub renamed: bool,
+    pub written: crate::written::Fingerprint,
+}
+
+/// What [`copy_files`] did: the files written, in order, and — when a write failed — why it
+/// stopped there. What was written before a failure is still to be recorded.
+#[derive(Debug, Default)]
+pub(crate) struct Copied {
+    pub files: Vec<ExportedFile>,
+    pub error: Option<String>,
+}
+
+/// Copy `files` (each a source and the name it asks for) into `dest`, one unit of progress each,
+/// stopping (leaving what it wrote) when the job is cancelled. **Nothing in `dest` is replaced**
+/// (R22): each name is made safe (`safe_name`), then the first free one is taken (`free_name`:
+/// `Rock.png`, `Rock 1.png`, …, free of any file, folder, link or `.meta` of that name and of this
+/// run's names, without case), and the copy is written through a temp file and linked into place
+/// (`write_atomically`), which refuses a name taken in the meantime — then the next free name is
+/// tried. Returns the files **actually written** under the names actually used, each with what was
+/// written: the export history records exactly those, so undo removes only them, and only while
+/// they are unchanged (ADR-0046).
+pub(crate) fn copy_files(files: &[(PathBuf, String)], dest: &Path, job: &Job) -> Copied {
+    let mut copied = Copied::default();
+    if let Err(e) = std::fs::create_dir_all(dest) {
+        copied.error = Some(format!("{} could not be made ({e})", dest.display()));
+        return copied;
+    }
     job.set_total(files.len() as u64);
-    let mut written = Vec::with_capacity(files.len());
-    for (src, name) in files {
+    let mut taken: HashSet<String> = HashSet::new();
+    for (pick, (src, asked)) in files.iter().enumerate() {
         if job.is_cancelled() {
             break;
         }
-        // ponytail: name collisions overwrite; add a suffix if two same-named picks become common.
-        let to = dest.join(name);
-        std::fs::copy(src, &to)?;
-        // Read back from where it landed: what is on disk is what undo will judge. A copy that
-        // cannot be read back is recorded without one, and undo then keeps it.
-        written.push((name.clone(), crate::written::of_regular_file(&to)));
+        let wanted = safe_name(asked);
+        match write_free(src, dest, &wanted, &mut taken) {
+            Ok((name, written)) => copied.files.push(ExportedFile {
+                pick,
+                renamed: name != wanted,
+                name,
+                written,
+            }),
+            Err(e) => {
+                copied.error = Some(format!(
+                    "{wanted} could not be written to {} ({e}); {} file(s) written before it are recorded",
+                    dest.display(),
+                    copied.files.len()
+                ));
+                break;
+            }
+        }
         job.advance();
     }
-    Ok(written)
+    copied
+}
+
+/// Write `src` into `dir` under the first free name for `wanted`, and answer that name and what was
+/// written. A name taken between the look and the write (`write_atomically`'s link refuses it) is
+/// left and the next free one tried; `free_name` remembers each name it gave, so this ends.
+fn write_free(
+    src: &Path,
+    dir: &Path,
+    wanted: &str,
+    taken: &mut HashSet<String>,
+) -> io::Result<(String, crate::written::Fingerprint)> {
+    loop {
+        let Some(name) = free_name(dir, wanted, taken) else {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "no free name for it in the folder",
+            ));
+        };
+        let mut from = std::fs::File::open(src)?;
+        match write_atomically(&mut from, &dir.join(&name), None) {
+            Ok(Some(written)) => return Ok((name, written)),
+            // Only an overwrite answers `None`, and an export never asks for one.
+            Ok(None) => return Err(io::Error::other("the copy was not written")),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                tracing::info!(%name, "export: the name was taken while the copy was written; trying the next");
+            }
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 /// The exported copy's name: the asset's, with the primary file's extension when it lacks one.
@@ -101,7 +179,7 @@ pub(super) fn file_name_for(r: &AssetSummaryRow) -> String {
 impl Engine {
     /// Check the destination against the sandbox **now** — a bad path is an error, not a job that
     /// fails later — refusing when the library roots cannot be read. Judged where it **resolves**
-    /// too (V2-S1): an export overwrites a same-named file, so a folder reached through a link
+    /// too (V2-S1): an export writes new files into the folder, so a folder reached through a link
     /// into a library root, or inside the Unity Asset Store cache, is refused like one spelt there
     /// — the refusal naming which of the two it is.
     fn checked_dest(&self, dest: &str) -> Result<PathBuf, ApiError> {
@@ -179,14 +257,14 @@ impl Engine {
             .map_err(|e| e.message)?;
         let workspace = self.config().workspace_dir.clone();
         let mut files: Vec<(PathBuf, String)> = Vec::new();
-        let mut owner: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
+        // Each pick's asset, beside `files`: two picks can ask for one name (R22).
+        let mut owner: Vec<i64> = Vec::new();
         let (mut in_pack, mut unreachable) = (0usize, 0usize);
         for r in &rows {
             if let Some(p) = source_path(&workspace, r) {
                 if p.exists() {
-                    let name = file_name_for(r);
-                    owner.insert(name.clone(), r.id);
-                    files.push((p, name));
+                    owner.push(r.id);
+                    files.push((p, file_name_for(r)));
                     continue;
                 }
             }
@@ -201,14 +279,23 @@ impl Engine {
         // Ids the catalog could not describe at all count too, or the numbers would not add up.
         unreachable += ids.len().saturating_sub(rows.len());
 
-        let names = copy_files(&files, dest, job).map_err(|e| e.to_string())?;
+        let copied = copy_files(&files, dest, job);
 
-        // Export history (FEATURES §7.6), from what was **written**, for the agent plane too. A
-        // failure to record is not a failure to export: the files exist either way.
-        if !names.is_empty() {
-            let files: Vec<(Option<i64>, String, Option<crate::written::Fingerprint>)> = names
+        // Export history (FEATURES §7.6), from what was **written** — the names actually used —
+        // for the agent plane too, and before a failure is reported, so what was written before it
+        // can still be undone. A failure to record is not a failure to export: the files exist
+        // either way.
+        if !copied.files.is_empty() {
+            let files: Vec<(Option<i64>, String, Option<crate::written::Fingerprint>)> = copied
+                .files
                 .iter()
-                .map(|(n, fp)| (owner.get(n).copied(), n.clone(), fp.clone()))
+                .map(|f| {
+                    (
+                        owner.get(f.pick).copied(),
+                        f.name.clone(),
+                        Some(f.written.clone()),
+                    )
+                })
                 .collect();
             let recorded = self.writer().run_as(
                 Op::RecordExports {
@@ -223,8 +310,12 @@ impl Engine {
             }
         }
 
+        if let Some(why) = copied.error {
+            return Err(why);
+        }
         Ok(ExportReport {
-            written: names.len() as u64,
+            written: copied.files.len() as u64,
+            renamed: copied.files.iter().filter(|f| f.renamed).count(),
             in_pack,
             unreachable,
             dependencies_added: ids.len().saturating_sub(req.asset_ids.len()),

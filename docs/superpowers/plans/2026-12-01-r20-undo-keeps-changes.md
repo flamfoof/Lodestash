@@ -84,12 +84,15 @@ engine's own unit tests map `Recycle::System` to `NoBin`; writer unit tests pass
    not `kept`: it should have been judged and could not be.
 9. **An export copy is fingerprinted by reading it back**, not while copying: `fs::copy` stays the
    copy (it keeps the platform's fast path), and what undo judges is what is on disk.
+   *(Superseded by R22: an export now writes through `write_atomically`, which fingerprints the
+   bytes as they go in — [R22 plan](2026-12-01-r22-export-no-overwrite.md) choice 3.)*
 
 ## Not done
 
 - **An export still writes over a same-named file in the destination** (`copy_files`' older
   "name collisions overwrite" rule, now noted in ADR-0046). That is a write, not an undo, and
-  outside R20; it wants a card of its own (take the next free name, as Level 1 does).
+  outside R20; it wants a card of its own (take the next free name, as Level 1 does). *Done by
+  card R22 ([plan](2026-12-01-r22-export-no-overwrite.md)).*
 - **A large undo holds the writer** while it hashes each copy and the OS bin moves it (tens of ms a
   file on Windows) — as Delete already does. Not measured on a large run.
 - **A `.mat` Unity re-serialised on import alone** counts as changed and is kept (a safe false

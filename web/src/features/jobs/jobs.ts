@@ -95,15 +95,19 @@ export function unseen(jobs: Pick<Jobs, "recent">, sinceMs: number): JobRow[] {
  * What an export did, as its toast says it (UI-SPEC §16.2): the files written, then — apart,
  * because their fixes differ (ENGINE-API §2 `export_asset`) — the picks still inside a
  * `.unitypackage` (extract the pack first) and those whose file could not be reached (bring the
- * drive back). `skipped` when anything was.
+ * drive back). `skipped` when anything was. Files saved under another name because theirs was
+ * taken (`renamed`, R22 — an export never writes over anything) are said after the head; that is
+ * not a skip, so it does not turn the toast amber.
  */
-export function exportLine(result: Pick<ExportResult, "written" | "in_pack" | "unreachable" | "dest_path" | "dependencies_added">): { line: string; skipped: boolean } {
+export function exportLine(result: Pick<ExportResult, "written" | "renamed" | "in_pack" | "unreachable" | "dest_path" | "dependencies_added">): { line: string; skipped: boolean } {
   const files = (n: number) => `${n} ${n === 1 ? "file" : "files"}`;
   const deps = result.dependencies_added ? ` (${result.dependencies_added} pulled in as dependencies)` : "";
+  const renamed = result.renamed ?? 0;
+  const renames = renamed === 1 ? " · 1 saved under a new name — its name was taken" : renamed > 1 ? ` · ${renamed} saved under new names — their names were taken` : "";
   const skips = [
     result.in_pack ? `${result.in_pack} still inside a pack — extract it first` : "",
     result.unreachable ? `${result.unreachable} could not be reached — is its drive connected?` : "",
   ].filter(Boolean);
-  const head = `Exported ${files(result.written)}${deps} to ${result.dest_path}`;
+  const head = `Exported ${files(result.written)}${deps} to ${result.dest_path}${renames}`;
   return { line: skips.length ? `${head} · skipped ${skips.join(" · ")}` : head, skipped: skips.length > 0 };
 }

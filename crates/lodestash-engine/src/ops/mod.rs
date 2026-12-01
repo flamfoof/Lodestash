@@ -54,6 +54,8 @@ mod tests_entries;
 #[cfg(test)]
 mod tests_entry_contents;
 #[cfg(test)]
+mod tests_export_names;
+#[cfg(test)]
 mod tests_folders;
 #[cfg(test)]
 mod tests_import_conflict;

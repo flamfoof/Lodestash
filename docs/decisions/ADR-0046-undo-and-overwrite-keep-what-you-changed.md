@@ -79,9 +79,13 @@ replaces copies Lodestash itself put into the project", and "nothing is ever del
   milliseconds a file on Windows). Both run on the writer thread, as Delete does, so a very large
   undo holds other writes for that long. Accepted: undo is a rare, explicit act; Delete already
   pays the same.
-- Export still overwrites a same-named file in the destination folder when it writes (an older
-  rule, `copy_files`' "name collisions overwrite"); this ADR covers undoing an export, not that
-  write. A card for it is noted in the plan.
+- Export still overwrote a same-named file in the destination folder when it wrote (an older
+  rule, `copy_files`' "name collisions overwrite"); this ADR covered undoing an export, not that
+  write. **Done by card R22** ([plan](../superpowers/plans/2026-12-01-r22-export-no-overwrite.md)):
+  an export now takes the next free name (`Rock 1.png`), as Level 1 does, writes atomically, and
+  records the name it used — so it never writes over anything, and undo removes only its own copy.
+  Since R22 an export copy's fingerprint is taken from the bytes as they go into its temp file, as
+  a Level 1 copy's is (point 1's read-back is how R20 built it).
 - Tested: `crates/lodestash-engine/src/written.rs`; `writer/mod.rs`
   `import_undo_removes_only_unchanged_copies_to_the_bin_and_keeps_the_rest`,
   `import_undo_keeps_a_copy_when_there_is_no_recycle_bin`,

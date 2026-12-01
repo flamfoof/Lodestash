@@ -297,7 +297,10 @@ Collect candidates as you browse, then import the ones you keep together:
   the files it needs with it, such as a material's textures. You never import a whole pack.
 - The `→ <project> /` field sets the subfolder under `Assets/` for this project.
 - **Import all → <project>** copies them into the project. **Export to folder…** copies the same
-  picks into any folder instead, with no project needed.
+  picks into any folder instead, with no project needed. It never writes over a file already in
+  that folder: if the name is taken, or two picks share a name, the copy is saved as `Name 1.ext`,
+  and the message when it is done says how many were saved under a new name. This holds for an
+  export an agent asked for, too.
 
 To import a single asset without staging it, right-click it and choose **Import into
 <project>…**.
@@ -354,7 +357,8 @@ it could not do is added to the same message, as a warning:
 **↩ undo** under *RECENT EXPORTS* in the project menu, or **↩ Undo** in **Settings → RECENT
 IMPORTS AND EXPORTS** asks first, then moves the files that import copied to the Recycle Bin,
 `.meta` files included. Nothing is deleted for good: you can restore a file from the Recycle Bin.
-Undoing an export works the same way. Your library is not changed.
+Undoing an export works the same way: it removes the files the export wrote, under the names they
+were saved as, and never the file of yours that already had the name. Your library is not changed.
 
 Undo only removes a file that is still exactly as Lodestash wrote it. It keeps, and the message
 says how many of each:

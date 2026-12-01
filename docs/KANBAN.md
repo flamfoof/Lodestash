@@ -986,10 +986,19 @@ agent ticks its own card, and no two batches in a wave share a file.
 - [ ] **R21** Agent writes behave as the guide says (pre-release review S2, S3): `add_tag` is an
   ungated agent write under an upgraded profile's `open` vocabulary, and an agent's
   `identify_asset` can start a billed cloud tagging run with no approval
-- [ ] **R22** Export to folder never replaces a file already there (R20's report, ADR-0046's *Not
+- [x] **R22** Export to folder never replaces a file already there (R20's report, ADR-0046's *Not
   done*): `copy_files` still overwrites a same-named file in the destination folder, a destructive
   write of the person's own file outside the Recycle Bin. Take the next free name instead, as Level 1
-  does (`free_name`), and say so in the toast
+  does (`free_name`), and say so in the toast *(as built 2026-12-01,
+  [plan](superpowers/plans/2026-12-01-r22-export-no-overwrite.md)): `copy_files` names each copy
+  with Level 1's own `safe_name` and `free_name` (`Rock.png` → `Rock 1.png`; a file, folder, link
+  or `.meta` of the name, or this run's other picks, without case) and writes it with
+  `write_atomically` (temp file, then a hard link that refuses a taken name — the next free name is
+  then tried); the history records the name used and the fingerprint of the bytes as written, so
+  `undo_export` bins exactly that file. `ExportResult.renamed` (additive) and the toast
+  (`exportLine`: *· 1 saved under a new name — its name was taken*, still green). The agent's
+  approved export runs the same copy. Also: what was written before a failed write is now recorded.
+  Not done: an exported copy no longer keeps its source's modification time (plan choice 3).*
 - [ ] **R7** The owner's: the clean-VM run (M10), the real-profile rehearsal (M13), the Codex pilot
   (S8), then publishing
 

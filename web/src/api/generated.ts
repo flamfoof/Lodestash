@@ -1151,6 +1151,13 @@ export interface ExportResult {
   in_pack: number;
   /** Picks that were skipped, for either reason: `in_pack + unreachable`. */
   missing: number;
+  /**
+   * Of `written`, files saved under another name because theirs was taken in the folder — by a
+   * file, folder or link already there, or by another pick of this export (`Rock.png` →
+   * `Rock 1.png`). An export never writes over anything. Absent from an answer older than it:
+   * read as 0.
+   */
+  renamed?: number;
   requested_dependencies: boolean;
   /** Skipped: the catalog knows the file and the disk does not have it. */
   unreachable: number;

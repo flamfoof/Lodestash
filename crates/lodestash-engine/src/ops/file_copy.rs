@@ -31,6 +31,9 @@
 //! bytes as they pass into the temp file, and its carried `.meta`'s — so undo and a later
 //! Overwrite can tell Lodestash's own unchanged copy from a file the person changed.
 //!
+//! **Export to folder** (`export.rs`, card R22) names and writes its files with the same three
+//! helpers — `safe_name`, `free_name`, `write_atomically` — so it never replaces a file either.
+//!
 //! [ADR-0036]: ../../../../docs/decisions/ADR-0036-level-1-copies-into-the-project.md
 //! [ADR-0040]: ../../../../docs/decisions/ADR-0040-level-1-carries-each-files-meta.md
 //! [ADR-0046]: ../../../../docs/decisions/ADR-0046-undo-and-overwrite-keep-what-you-changed.md
@@ -372,7 +375,7 @@ fn replaceable(root: &Path, recorded: &str, originals: &[PathBuf]) -> Option<Pat
 
 /// A file name that stays one name in the folder: path separators and characters Windows
 /// refuses become `_`; an empty or dot-only name becomes `asset`.
-fn safe_name(name: &str) -> String {
+pub(super) fn safe_name(name: &str) -> String {
     let cleaned: String = name
         .chars()
         .map(|c| match c {
@@ -397,7 +400,7 @@ fn occupied(path: &Path) -> bool {
 /// The first of `name`, `<stem> 1<.ext>`, `<stem> 2<.ext>`, … that nothing in `dir` answers to
 /// (nor its `.meta`, which Unity would otherwise pair with the new file), and this run has not
 /// used — compared without case, as Windows and Unity do.
-fn free_name(dir: &Path, name: &str, taken: &mut HashSet<String>) -> Option<String> {
+pub(super) fn free_name(dir: &Path, name: &str, taken: &mut HashSet<String>) -> Option<String> {
     let (stem, ext) = match name.rfind('.') {
         Some(i) if i > 0 => (&name[..i], &name[i..]),
         _ => (name, ""),
@@ -448,7 +451,7 @@ fn free_name(dir: &Path, name: &str, taken: &mut HashSet<String>) -> Option<Stri
 /// would stand empty between the two — long enough for Unity to delete the copy's `.meta`, and
 /// with it the GUID every reference uses — and the copy is proven to be Lodestash's own bytes,
 /// whose original is still in the library (ADR-0046).
-fn write_atomically(
+pub(super) fn write_atomically(
     from: &mut dyn io::Read,
     target: &Path,
     replacing: Option<&crate::written::Fingerprint>,

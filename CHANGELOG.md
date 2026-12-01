@@ -47,7 +47,8 @@ The first release. Windows x64, MIT licence.
   says which references it could not keep, and can undo an import. Overwrite never replaces, and
   undo never removes, a copy you changed since Lodestash wrote it — a material you tweaked in Unity
   stays. What undo removes goes to the Recycle Bin. *Export to folder…* copies to any folder with no
-  project needed, and its undo follows the same rules.
+  project needed, never writes over a file already there (a taken name gets `Name 1.ext`, and the
+  message says how many), and its undo follows the same rules.
 - **Remove and Delete**: *Remove* takes an asset out of the library and keeps it in the Trash, with
   the file untouched. *Delete file…* sends the file to the Windows Recycle Bin. Nothing is ever
   deleted for good, and agents can do neither.

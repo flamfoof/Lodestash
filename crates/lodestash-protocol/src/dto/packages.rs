@@ -30,6 +30,12 @@ pub struct ExportArgs {
 pub struct ExportResult {
     /// Files written into the destination.
     pub written: u64,
+    /// Of `written`, files saved under another name because theirs was taken in the folder — by a
+    /// file, folder or link already there, or by another pick of this export (`Rock.png` →
+    /// `Rock 1.png`). An export never writes over anything. Absent from an answer older than it:
+    /// read as 0.
+    #[serde(default)]
+    pub renamed: usize,
     /// Picks that were skipped, for either reason: `in_pack + unreachable`.
     pub missing: usize,
     /// Skipped: the asset's bytes are still inside a `.unitypackage` (an export never unpacks).

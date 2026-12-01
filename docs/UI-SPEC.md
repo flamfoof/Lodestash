@@ -2174,7 +2174,10 @@ the folder dialog (`pick_folder`) and then copies with the linked files, as a jo
 (§18); once the job is done its result is a toast (2026-11-21): the files written, and — apart,
 because their fixes differ — how many picks were still inside a pack (extract it first) and how
 many could not be reached (`ExportResult` `in_pack` / `unreachable`), amber when anything was
-skipped. **Import all** is `import_staged` (an Import from a card or the inspector is
+skipped. An export never writes over a file in the folder (R22, ENGINE-API §2 `export_asset`): a
+taken name gives the copy `Name 1.ext`, and the toast says how many after the count — *· 1 saved
+under a new name — its name was taken* (`renamed`) — which is not a skip and leaves it green.
+**Import all** is `import_staged` (an Import from a card or the inspector is
 `import_to_project`), typed since 2026-11-20: a job the jobs tray follows, or "already in
 <project> — nothing copied" when the dup-guard finds every asset there, and the render-pipeline
 advisory (ENGINE-API §5.4) as a warning toast beside either. With nothing

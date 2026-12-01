@@ -1917,6 +1917,13 @@
                 "minimum": 0,
                 "type": "integer"
               },
+              "renamed": {
+                "default": 0,
+                "description": "Of `written`, files saved under another name because theirs was taken in the folder — by a\nfile, folder or link already there, or by another pick of this export (`Rock.png` →\n`Rock 1.png`). An export never writes over anything. Absent from an answer older than it:\nread as 0.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
               "requested_dependencies": {
                 "type": "boolean"
               },

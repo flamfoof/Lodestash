@@ -1057,9 +1057,9 @@ table — which also keeps the two verbs apart the way UI-SPEC §16.2 does (**Im
 | `batch_id` | one export run; the unit Recent-exports lists and undo acts on |
 | `asset_id` | the asset it came from, `ON DELETE SET NULL` — trashing an asset later must not erase the record that a copy of it is still sitting in someone's folder |
 | `dest_path` | the absolute folder the run wrote into |
-| `file_name` | **one row per file written**, because undo deletes files and a dependency closure turns one pick into several |
+| `file_name` | **one row per file written**, because undo deletes files and a dependency closure turns one pick into several — the name it was **actually written under**: an export never writes over a file, so a taken name gives the copy the next free one (`Rock 1.png`, R22) |
 | `exported_at` | unix seconds |
-| `written_size`, `written_hash` | M44: the length and BLAKE3 of the copy as it landed, read back after the write — what undo judges ([ADR-0046](decisions/ADR-0046-undo-and-overwrite-keep-what-you-changed.md)); `NULL` for a run recorded before M44 |
+| `written_size`, `written_hash` | M44: the length and BLAKE3 of the copy as it landed, taken from the bytes as they go into its temp file (R22; read back after the write before that) — what undo judges ([ADR-0046](decisions/ADR-0046-undo-and-overwrite-keep-what-you-changed.md)); `NULL` for a run recorded before M44 |
 
 Rows are written from what was **actually copied**, never from what was requested: an export skips
 in-pack and unreachable picks and a cancelled run stops part-way, so a history built from the

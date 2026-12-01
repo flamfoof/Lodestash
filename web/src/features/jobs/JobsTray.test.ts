@@ -32,6 +32,16 @@ describe("what a job says (jobs.ts)", () => {
     expect(exportLine({ ...r, written: 0, unreachable: 1 }).line).toBe("Exported 0 files to D:/Out · skipped 1 could not be reached — is its drive connected?");
   });
 
+  it("an export says how many it saved under a new name because the name was taken, without turning amber (R22)", () => {
+    const r = { written: 4, in_pack: 0, unreachable: 0, dest_path: "D:/Out", dependencies_added: 0 };
+    expect(exportLine({ ...r, renamed: 1 })).toEqual({ line: "Exported 4 files to D:/Out · 1 saved under a new name — its name was taken", skipped: false });
+    expect(exportLine({ ...r, renamed: 3, in_pack: 1 })).toEqual({
+      line: "Exported 4 files to D:/Out · 3 saved under new names — their names were taken · skipped 1 still inside a pack — extract it first",
+      skipped: true,
+    });
+    expect(exportLine({ ...r, renamed: 0 }).line).toBe("Exported 4 files to D:/Out");
+  });
+
   it("each state has its line", () => {
     expect(stateLine(job({}))).toBe("1 / 3");
     expect(stateLine(job({ total: 0, done: 0 }))).toBe("working…");
