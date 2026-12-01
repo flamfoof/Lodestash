@@ -1045,6 +1045,12 @@ agent ticks its own card, and no two batches in a wave share a file.
 - [ ] **R25** Code quality, the shell side (the review, Agent B's batch): F1 — the release exe
   embeds the gallery and 3.3 MB of source maps; F4, F5 — root strays and six unused workspace
   dependencies; manifests; the duplicated handshake path and struct; web dead code; TECH-STACK gaps
+- [ ] **R26** Identifying an asset again clears its stage failures, as ADR-0028 point 5 and
+  DATA-MODEL §8.1 say (R24's report): `identify_asset` goes through `Op::IdentifyIds` and
+  `mark_for_identify`, which keeps the failure rows, so every stage queue still skips the asset — a
+  picture missing at first identify, restored, then identified again keeps its failures and gets
+  no vector. Only `flag_identify_assets` implements the rule and the product never calls it. A
+  whole-library kick must still not clear failures
 - [ ] **R7** The owner's: the clean-VM run (M10), the real-profile rehearsal (M13), the Codex pilot
   (S8), then publishing
 
