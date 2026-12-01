@@ -833,6 +833,10 @@ agent ticks its own card, and no two batches in a wave share a file.
   §9): the idle lane embeds about 1.5 vectors/s per space (8 assets every 4 s by design), and a kick
   spends 58 ms per unit re-counting the backlog for its progress bar. Raise the idle lane's pace
   while the machine is idle, count the backlog incrementally, and re-measure
+- [ ] **R11** Traits' Mapping tab can draw two raw-tag rows with one key (Svelte
+  `each_key_duplicate`) when one word sits in two namespaces — R9 hit it with agent tags left in the
+  gate's profile ([plan](superpowers/plans/2026-12-01-r9-approvals.md), *Not done*). A real catalog
+  can hold that; key the rows by namespace and value, and test it
 - [ ] **R7** The owner's: the clean-VM run (M10), the real-profile rehearsal (M13), the Codex pilot
   (S8), then publishing
 
