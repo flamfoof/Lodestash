@@ -283,6 +283,20 @@ pub fn write_err(e: WriteError, failed: (&str, &str)) -> ApiError {
     }
 }
 
+/// How long `restore_catalog_backup` waits for the restored catalog to open before it answers
+/// with the status as it is then. Not a test's wait: a restored backup from an older schema
+/// migrates first, which on a large catalog takes seconds; the change feed reports the rest.
+const RESTORE_SETTLE: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// A reading connection for the engine's read slots. While appraisal writes, an AI search on it
+/// reuses the last vector snapshot for up to [`lodestash_core::catalog::SNAPSHOT_REBUILD_EVERY`]
+/// instead of re-reading every vector on each query (S9, M12; `snapshots.rs`).
+fn bounded_reader(catalog: &std::path::Path) -> Result<CatalogReader, ApiError> {
+    let reader = Catalog::open_reader(catalog).map_err(core_err)?;
+    reader.bound_snapshot_rebuilds(lodestash_core::catalog::SNAPSHOT_REBUILD_EVERY);
+    Ok(reader)
+}
+
 /// What an agent may read of a status body: `config_recovered` as its file name, and the home
 /// directory written `~` in every other string.
 fn redact_paths(v: &mut Value) {
@@ -411,7 +425,7 @@ impl Engine {
         }
         let mut slot = lock(&self.agents().reader);
         if slot.is_none() {
-            *slot = Some(Catalog::open_reader(&self.config().catalog).map_err(core_err)?);
+            *slot = Some(bounded_reader(&self.config().catalog)?);
         }
         f(slot.as_ref().expect("opened above"))
     }
@@ -444,7 +458,7 @@ impl Engine {
         }
         let mut slot = lock(&self.agents().library_reader);
         if slot.is_none() {
-            *slot = Some(Catalog::open_reader(&self.config().catalog).map_err(core_err)?);
+            *slot = Some(bounded_reader(&self.config().catalog)?);
         }
         f(slot.as_ref().expect("opened above"))
     }
@@ -870,6 +884,21 @@ impl Operations for Engine {
         _: NoInput,
     ) -> Result<StatusReport, ApiError> {
         self.dismiss_config_recovered();
+        self.typed_status(caller)
+    }
+
+    fn restore_catalog_backup(
+        &self,
+        caller: &Caller,
+        input: RestoreBackupArgs,
+    ) -> Result<StatusReport, ApiError> {
+        self.writer()
+            .run(Op::RestoreCatalogBackup { file: input.file })
+            .map_err(|e| write_err(e, ("restore_failed", "The backup was not restored.")))?;
+        // The writer opens the restored catalog next — and migrates it, when the backup is from
+        // an older schema. Answer once that has settled, or with where it is; the change feed
+        // carries the rest.
+        self.wait_settled(RESTORE_SETTLE);
         self.typed_status(caller)
     }
 

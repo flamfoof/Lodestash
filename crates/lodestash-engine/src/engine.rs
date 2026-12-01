@@ -115,7 +115,8 @@ pub enum EngineStatus {
     },
     Ready,
     /// `code` is stable (`catalog_locked`, `schema_too_new`, `catalog_open_failed`,
-    /// `catalog_unreadable`, `no_catalog_location`); `message` says what to do.
+    /// `catalog_unreadable`, `catalog_damaged`, `no_catalog_location`); `message` says what to
+    /// do. `catalog_damaged` comes with [`EngineReport::catalog_damaged`].
     Failed {
         code: String,
         message: String,
@@ -142,12 +143,38 @@ pub struct EngineReport {
     /// fallback that switches nothing on, the file is left as it is, and settings are not saved
     /// until it loads ([`crate::ConfigStore::unreadable`]).
     pub config_unreadable: Option<String>,
+    /// Set while the status is `Failed { code: "catalog_damaged" }`: what the integrity check
+    /// found, and the newest backup that passes it — what [`Engine::restore_catalog_backup`]
+    /// would bring in (DATA-MODEL §13, ADR-0041).
+    pub catalog_damaged: Option<CatalogDamage>,
+}
+
+/// A catalog that failed `PRAGMA quick_check` when the engine opened it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct CatalogDamage {
+    /// What SQLite said, its first lines.
+    pub problems: Vec<String>,
+    /// The newest backup beside the catalog that passes the check; `None` when there is none.
+    pub backup: Option<BackupOffer>,
+}
+
+/// A backup a damaged catalog can be restored from.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct BackupOffer {
+    /// Its file name, beside the catalog — what a restore names.
+    pub file: String,
+    /// `daily` | `migration`.
+    pub kind: &'static str,
+    /// When it was taken, seconds since 1970-01-01 UTC.
+    pub taken_at: u64,
 }
 
 /// The status, shared with the writer thread that moves it.
 pub(crate) struct StatusCell {
     status: Mutex<EngineStatus>,
     changed: Condvar,
+    /// What the integrity check found, while the status is `catalog_damaged`.
+    damage: Mutex<Option<CatalogDamage>>,
 }
 
 impl StatusCell {
@@ -155,7 +182,26 @@ impl StatusCell {
         Self {
             status: Mutex::new(status),
             changed: Condvar::new(),
+            damage: Mutex::new(None),
         }
+    }
+
+    /// Report the catalog damaged — the status and what goes with it, set together.
+    pub(crate) fn set_damaged(&self, status: EngineStatus, damage: CatalogDamage) {
+        *self.damage.lock().unwrap_or_else(|p| p.into_inner()) = Some(damage);
+        self.set(status);
+    }
+
+    /// The catalog is no longer the damaged one (restored, or opened).
+    pub(crate) fn clear_damage(&self) {
+        *self.damage.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    }
+
+    fn damage(&self) -> Option<CatalogDamage> {
+        self.damage
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
     }
 
     pub(crate) fn set(&self, status: EngineStatus) {
@@ -469,6 +515,7 @@ impl Engine {
             status: self.status(),
             config_recovered: self.config_recovered(),
             config_unreadable: self.inner.config.unreadable(),
+            catalog_damaged: self.inner.status.damage(),
         }
     }
 

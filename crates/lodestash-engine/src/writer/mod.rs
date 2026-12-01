@@ -452,6 +452,12 @@ pub enum Op {
         policy: lodestash_core::catalog::VocabularyPolicy,
         digest: String,
     },
+    /// Restore the damaged catalog from the backup named `file` beside it (DATA-MODEL §13,
+    /// ADR-0041). Taken only while the engine reports `catalog_damaged` — the writer then has no
+    /// catalog open — and refused otherwise.
+    RestoreCatalogBackup {
+        file: String,
+    },
     /// A scripted command — how the tests reach the writer's supervision (review U9, findings 2,
     /// 7 and 11): it can say it started, open a tray job, commit a real row, hold the writer, and
     /// then succeed, fail or panic.
@@ -1225,9 +1231,32 @@ pub(crate) fn spawn(setup: WriterSetup) -> WriterHandle {
     handle
 }
 
-/// Open (create, migrate) the catalog, reporting `Migrating` while a migration runs. A failure is
-/// the status the shell shows — never an empty library (v2 spec §1.5).
-fn open_catalog(path: &Path, status: &crate::engine::StatusCell) -> Result<Catalog, EngineStatus> {
+/// Why the catalog did not open.
+enum OpenFailure {
+    /// The status the shell shows — never an empty library (v2 spec §1.5).
+    Failed(EngineStatus),
+    /// `PRAGMA quick_check` failed: what it said. Nothing migrated or wrote the file.
+    Damaged(Vec<String>),
+}
+
+/// Open (create, migrate) the catalog, reporting `Migrating` while a migration runs — after
+/// `PRAGMA quick_check` has passed (DATA-MODEL §13, ADR-0041): a damaged file is neither
+/// migrated, nor backed up as if it were good, nor written.
+fn open_catalog(path: &Path, status: &crate::engine::StatusCell) -> Result<Catalog, OpenFailure> {
+    use lodestash_core::catalog::backup::{check_integrity, Integrity};
+    match check_integrity(path) {
+        Ok(Integrity::Ok) => {}
+        Ok(Integrity::Damaged(problems)) => return Err(OpenFailure::Damaged(problems)),
+        // Not the file's damage — a lock, a permission: the open below says what it is.
+        Err(e) => tracing::warn!(%e, "the catalog's integrity check could not run"),
+    }
+    open_checked_catalog(path, status).map_err(OpenFailure::Failed)
+}
+
+fn open_checked_catalog(
+    path: &Path,
+    status: &crate::engine::StatusCell,
+) -> Result<Catalog, EngineStatus> {
     use lodestash_core::error::CoreError;
     let too_new = |found: u32, supported: u32| EngineStatus::Failed {
         code: "schema_too_new".into(),
@@ -1285,6 +1314,97 @@ fn refuse_until_stopped(inbox: &mut Inbox, stop: &AtomicBool, why: &str) {
     }
 }
 
+/// Report `catalog_damaged`, with the newest backup that passes the check (or none). Answers the
+/// sentence the status carries.
+fn report_damage(path: &Path, status: &crate::engine::StatusCell, problems: Vec<String>) -> String {
+    use lodestash_core::catalog::backup::{newest_good_backup, BackupKind};
+    let backup = newest_good_backup(path).map(|b| crate::engine::BackupOffer {
+        file: b.file_name(),
+        kind: match b.kind {
+            BackupKind::Daily => "daily",
+            BackupKind::Migration(_) => "migration",
+        },
+        taken_at: b
+            .taken_at
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs()),
+    });
+    let message = match &backup {
+        Some(b) => format!(
+            "The catalog at {} failed its integrity check, so it was not opened. The newest good \
+             backup is {}; restoring it moves the damaged file aside (nothing is deleted), and \
+             what changed since that backup is not in it.",
+            path.display(),
+            b.file
+        ),
+        None => format!(
+            "The catalog at {} failed its integrity check, so it was not opened, and there is no \
+             good backup beside it. Close Lodestash and keep a copy of the file before trying \
+             anything on it.",
+            path.display()
+        ),
+    };
+    status.set_damaged(
+        EngineStatus::Failed {
+            code: "catalog_damaged".into(),
+            message: message.clone(),
+        },
+        crate::engine::CatalogDamage { problems, backup },
+    );
+    message
+}
+
+/// The catalog is damaged: answer every command with why, except the person's restore. `true`
+/// once a backup is in place (the caller opens it), `false` when the engine stops first.
+fn await_restore(inbox: &mut Inbox, stop: &AtomicBool, path: &Path, why: &str) -> bool {
+    while !stop.load(Ordering::Relaxed) {
+        match inbox.next(std::time::Duration::from_millis(250)) {
+            Ok(WriterMsg::Op(Job {
+                op: Op::RestoreCatalogBackup { file },
+                reply,
+                claim,
+                ..
+            })) => {
+                if !claim.start() {
+                    continue;
+                }
+                match lodestash_core::catalog::backup::restore_backup(
+                    path,
+                    &file,
+                    std::time::SystemTime::now(),
+                ) {
+                    Ok(restored) => {
+                        // Nothing was served from the damaged file, but a snapshot an earlier
+                        // engine in this process cached under this path must not outlive it.
+                        lodestash_core::catalog::forget_resident_snapshots(path);
+                        tracing::warn!(
+                            from = %restored.from.display(),
+                            aside = %restored.damaged_aside.display(),
+                            "catalog restored from a backup"
+                        );
+                        let _ = reply.send(Ok(WriteResult {
+                            changed: 1,
+                            ..Default::default()
+                        }));
+                        return true;
+                    }
+                    Err(e) => {
+                        let _ = reply.send(Err(WriteError::Failed(e.to_string())));
+                    }
+                }
+            }
+            Ok(WriterMsg::Op(job)) => {
+                let _ = job
+                    .reply
+                    .send(Err(WriteError::Unavailable(why.to_string())));
+            }
+            Ok(_) | Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    false
+}
+
 fn writer_main(
     setup: WriterSetup,
     writer_tx: SyncSender<WriterMsg>,
@@ -1296,17 +1416,30 @@ fn writer_main(
     let mut inbox = Inbox { rx, held: None };
     // Opened once and held for the thread's life: reopening per job would be a new writer each
     // time, which is the thing the rule forbids.
-    let mut catalog = match open_catalog(&setup.db_path, &setup.status) {
-        Ok(c) => c,
-        Err(failed) => {
-            let why = match &failed {
-                EngineStatus::Failed { message, .. } => message.clone(),
-                _ => "the catalog could not be opened".to_string(),
-            };
-            tracing::error!(%why, "writer: catalog open failed; writes will be refused");
-            setup.status.set(failed);
-            refuse_until_stopped(&mut inbox, &stop, &why);
-            return;
+    let mut catalog = loop {
+        match open_catalog(&setup.db_path, &setup.status) {
+            Ok(c) => break c,
+            Err(OpenFailure::Damaged(problems)) => {
+                // The person decides (ADR-0041): the engine offers the newest good backup and
+                // waits; it never restores on its own, and never writes the damaged file.
+                let why = report_damage(&setup.db_path, &setup.status, problems);
+                tracing::error!(%why, "writer: the catalog failed its integrity check; waiting for a restore");
+                if !await_restore(&mut inbox, &stop, &setup.db_path, &why) {
+                    return;
+                }
+                setup.status.clear_damage();
+                setup.status.set(EngineStatus::Starting);
+            }
+            Err(OpenFailure::Failed(failed)) => {
+                let why = match &failed {
+                    EngineStatus::Failed { message, .. } => message.clone(),
+                    _ => "the catalog could not be opened".to_string(),
+                };
+                tracing::error!(%why, "writer: catalog open failed; writes will be refused");
+                setup.status.set(failed);
+                refuse_until_stopped(&mut inbox, &stop, &why);
+                return;
+            }
         }
     };
     setup.status.set(EngineStatus::Ready);
@@ -1386,6 +1519,9 @@ fn writer_main(
     // so anything that changed between a crawl's walk and that moment would otherwise wait for
     // an unrelated later change to be noticed.
     let mut catch_up_due = false;
+    // When the last command arrived, and when the daily backup is next looked at.
+    let mut last_command = std::time::Instant::now();
+    let mut backups = DailyBackups::new();
     loop {
         if stop.load(Ordering::Relaxed) {
             break;
@@ -1397,6 +1533,7 @@ fn writer_main(
                 origin,
                 claim,
             })) => {
+                last_command = std::time::Instant::now();
                 // Its caller stopped waiting while it was queued and was told it had not run
                 // (`WriteError::Busy`). It must not run now — least of all a delete.
                 if !claim.start() {
@@ -1644,6 +1781,12 @@ fn writer_main(
                 if !inbox.waiting() {
                     backfill_name_keys(&mut catalog);
                 }
+                // The daily copy (DATA-MODEL §13, ADR-0041): at most once a day, and only once
+                // nothing has been asked of the writer for a while — it holds the writer for the
+                // copy (about a quarter second per 100 MB, M12).
+                if !inbox.waiting() && backups.due(last_command.elapsed()) {
+                    guarded("daily backup", || backups.take(&catalog));
+                }
                 if !drain_enabled {
                     continue;
                 }
@@ -1687,6 +1830,42 @@ fn writer_main(
         }
     }
     tracing::debug!("writer: stopped, thread exiting");
+}
+
+/// How long the writer must have been asked nothing before it takes the daily backup.
+const BACKUP_QUIET: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// How often a quiet writer looks at whether the daily backup is due — a folder listing, so not
+/// every second.
+const BACKUP_RECHECK: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// The daily backup's schedule on the writer thread (DATA-MODEL §13, ADR-0041).
+struct DailyBackups {
+    next_check: std::time::Instant,
+}
+
+impl DailyBackups {
+    fn new() -> Self {
+        Self {
+            next_check: std::time::Instant::now(),
+        }
+    }
+
+    /// Time to look: the writer has been quiet for [`BACKUP_QUIET`], and it has not looked in the
+    /// last [`BACKUP_RECHECK`].
+    fn due(&self, quiet_for: std::time::Duration) -> bool {
+        quiet_for >= BACKUP_QUIET && std::time::Instant::now() >= self.next_check
+    }
+
+    /// Take today's copy if it is due. A failure is logged and tried again at the next look: it
+    /// never stops the writer.
+    fn take(&mut self, catalog: &Catalog) {
+        self.next_check = std::time::Instant::now() + BACKUP_RECHECK;
+        match catalog.take_daily_backup(std::time::SystemTime::now()) {
+            Ok(_) => {}
+            Err(e) => tracing::error!(%e, "the daily catalog backup failed; trying again later"),
+        }
+    }
 }
 
 /// How many assets one quiet second's backfill keys (M41). Measured at 100k assets: a slice of
@@ -2819,6 +2998,14 @@ fn run(
                 ..Default::default()
             })
             .map_err(|e| e.to_string()),
+
+        // Taken while the catalog is damaged, before any catalog is open; an open catalog passed
+        // the integrity check and is not restored over.
+        Op::RestoreCatalogBackup { .. } => Err(
+            "the catalog is not damaged, so there is nothing to restore — a backup is brought \
+             in only when the integrity check fails at start"
+                .to_string(),
+        ),
 
         // Taken by the writer loop, which has the lane; never reaches here.
         #[cfg(test)]

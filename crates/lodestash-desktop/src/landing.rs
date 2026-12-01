@@ -43,6 +43,7 @@ impl Notice {
             "catalog_locked" => "Lodestash is already open",
             "ui_missing" => "This build has no interface",
             "api_unavailable" => "Lodestash could not start its local server",
+            "catalog_damaged" => "Your library’s catalog is damaged",
             _ => "Lodestash could not open your library",
         };
         let message = match code {

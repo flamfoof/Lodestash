@@ -373,3 +373,11 @@ impl CatalogReader {
         &self.0.conn
     }
 }
+
+impl CatalogReader {
+    /// [`Catalog::bound_snapshot_rebuilds`] — a setting of this process's snapshot cache, not a
+    /// write.
+    pub fn bound_snapshot_rebuilds(&self, every: std::time::Duration) {
+        self.0.bound_snapshot_rebuilds(every);
+    }
+}

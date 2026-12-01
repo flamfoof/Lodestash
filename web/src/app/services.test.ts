@@ -37,6 +37,9 @@ describe("the app's services", () => {
     expect(services.engine.view).toEqual({ kind: "migrating", from: 31, to: 33 });
     feed().emit("status", { state: "failed", code: "catalog_locked", message: "Another Lodestash has this library open." });
     expect(services.engine.view).toEqual({ kind: "failed", code: "catalog_locked", message: "Another Lodestash has this library open." });
+    const backup = { file: "catalog.db.daily-20261201-093000.bak", kind: "daily", taken_at: 1796117400 };
+    feed().emit("status", { state: "failed", code: "catalog_damaged", message: "damaged", catalog_damaged: { problems: ["malformed"], backup } });
+    expect(services.engine.view).toEqual({ kind: "failed", code: "catalog_damaged", message: "damaged", backup });
     feed().emit("status", { state: "ready" });
     expect(services.engine.view).toEqual({ kind: "ready" });
   });

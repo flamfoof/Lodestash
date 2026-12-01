@@ -229,6 +229,21 @@ const libraryConfig = {
   "config.dismiss": { proto: { css: CONFIG, child: 2 }, compare: ["pos", "color"] },
   "library.toolbar": { proto: { text: "19 assets · all libraries", up: 2 }, compare: ["box", "pos", "space"] },
 };
+// A damaged catalog (ADR-0041): the engine screen — the empty-state block over the bare window,
+// offering the newest good backup with the gold call to action.
+const DAMAGED = '[data-screen-label="Catalog damaged"]';
+const inDamaged = (text, up = 0) => ({ text, within: DAMAGED, ...(up ? { up } : {}) });
+const DAMAGED_TITLE = "Your library’s catalog is damaged";
+const damaged = {
+  "engine": { proto: { css: DAMAGED }, compare: ["box", "pos", "fill"] },
+  "engine.empty": { proto: inDamaged(DAMAGED_TITLE, 2), compare: ["pos", "space"] },
+  // The app draws the logo mark (an SVG 32 px wide) where the prototype has a ◈ glyph 27 px wide:
+  // its type and colour are compared; where the block sits is the title's and the block's.
+  "engine.mark": { proto: inDamaged("◈", 1), compare: ["type", "color"] },
+  "engine.title": { proto: inDamaged(DAMAGED_TITLE, 1), compare: ["pos", "type", "color"] },
+  "engine.line": { proto: inDamaged("It failed its integrity check, so Lodestash did not open it. The newest good backup is from 1 Dec 2026, 09:30 — catalog.db.daily-20261201-093000.bak. Restoring it moves the damaged file aside; nothing is deleted.", 1), compare: ["type", "color"] },
+  "engine.restore": { proto: inDamaged("Restore this backup…", 1), compare: control },
+};
 const libraryConfigUnreadable = {
   "config.unreadable": { proto: { css: CONFIG_UNREADABLE }, compare: ["box", "pos", "fill", "space"] },
   "config.unreadable.line": { proto: { css: CONFIG_UNREADABLE, child: 1 }, compare: ["type", "color"] },
@@ -1465,6 +1480,8 @@ const confirmWith = (title, message, yes) => ({
   "confirm.cancel": settingsModelsAsk["confirm.cancel"],
   "confirm.yes": { proto: inConfirm(yes, 1), compare: ["pos", ...control] },
 });
+// Restoring a damaged catalog's backup (ADR-0041): the destructive confirm over the engine screen.
+const damagedAsk = confirmWith("Restore the backup from 1 Dec 2026?", "The damaged catalog is moved aside, never deleted, and the backup is copied into its place. Tags, confirmations and collections from after 1 Dec 2026, 09:30 are not in it.", "Restore backup");
 const collectionsAsk = confirmWith("Delete »Dungeon tileset picks«?", "The collection goes; the 3 assets in it stay in your library, untouched. This cannot be undone.", "Delete collection");
 const traitsAsk = confirmWith("Remove the trait »hero-prop«?", "It leaves your trait library and is no longer taught to the identifier. The tags on assets are kept.", "Remove trait");
 // A collection name that is taken: the field's red edge and the reason under it (hung from the
@@ -1868,5 +1885,7 @@ export const ANCHORS = {
   "library+pack": libraryPack,
   "library+config": libraryConfig,
   "library+config+unreadable": libraryConfigUnreadable,
+  damaged,
+  "damaged+ask": damagedAsk,
   "settings+mcp+two": settingsMcpTwo,
 };

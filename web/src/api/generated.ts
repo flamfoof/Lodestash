@@ -531,6 +531,16 @@ export interface CacheCleared {
   removed: number;
 }
 
+/** A backup of the catalog, beside it. */
+export interface CatalogBackup {
+  /** Its file name — what `restore_catalog_backup` names. */
+  file: string;
+  /** daily | migration. */
+  kind: string;
+  /** When it was taken, seconds since 1970-01-01 UTC. */
+  taken_at: number;
+}
+
 /** One category by id — `delete_category`. */
 export interface CategoryArgs {
   category_id: number;
@@ -639,6 +649,17 @@ export interface CreateTaxonomyArgs {
   activate?: boolean;
   /** 1–80 characters once trimmed. */
   name: string;
+}
+
+/** A catalog that failed `PRAGMA quick_check` at start (DATA-MODEL §13, ADR-0041). */
+export interface DamagedCatalog {
+  /**
+   * The newest backup beside the catalog that passes the same check; `null` when there is
+   * none.
+   */
+  backup?: CatalogBackup | null;
+  /** What SQLite said about the file, its first lines. */
+  problems: string[];
 }
 
 /** `delete_asset_files`' answer. */
@@ -2385,6 +2406,12 @@ export interface RenameCollectionArgs {
   name: string;
 }
 
+/** `restore_catalog_backup`. */
+export interface RestoreBackupArgs {
+  /** The backup's file name, as `get_status`'s `catalog_damaged.backup.file` gives it. */
+  file: string;
+}
+
 /** An archive to judge a retarget against — `retarget_preview`, `retarget_package`. */
 export interface RetargetArgs {
   package_id: number;
@@ -2755,8 +2782,14 @@ export interface StagingTray {
  */
 export interface StatusReport {
   /**
+   * While `failed` with `catalog_damaged`: what the integrity check found and the backup a
+   * restore would bring in (`restore_catalog_backup`). `null` otherwise. (Optional in the
+   * schema, so a body from before it fits; always sent.)
+   */
+  catalog_damaged?: DamagedCatalog | null;
+  /**
    * When `failed`: catalog_locked | schema_too_new | catalog_open_failed | catalog_unreadable
-   * | no_catalog_location. Absent otherwise.
+   * | catalog_damaged | no_catalog_location. Absent otherwise.
    */
   code?: string | null;
   /**
@@ -3418,6 +3451,8 @@ export interface Operations {
   asset_slot_texture: { input: SlotArgs; output: Blob };
   /** The person has seen that their unreadable config was set aside and the app started on defaults; stop reporting it. Answers the engine's status. */
   dismiss_config_recovered: { input: NoInput; output: StatusReport };
+  /** The catalog failed its integrity check at start (`catalog_damaged`): restore the backup the status offers, as the person asked. The damaged file is moved aside, never deleted, the backup is copied into place and the catalog opens. Refused while the catalog is not damaged. Answers the engine's status. */
+  restore_catalog_backup: { input: RestoreBackupArgs; output: StatusReport };
   /** The Library grid: the live library (or the Trash) filtered, sorted and paged by cursor, with the total. */
   query_assets: { input: QueryAssetsArgs; output: AssetPage };
   /** One level of the Folders view: the libraries, or the folders of one library's folder, each counted under the Library's filters, a page at a time. */
@@ -3737,6 +3772,7 @@ export const OPERATIONS = {
   asset_mesh: { method: "GET", path: "/v1/assets/{id}/mesh", audience: "engine", effect: "read", bytes: true },
   asset_slot_texture: { method: "GET", path: "/v1/assets/{id}/slottex/{slot}", audience: "engine", effect: "read", bytes: true },
   dismiss_config_recovered: { method: "POST", path: "/v1/status/dismiss-config-recovered", audience: "ui", effect: "write", bytes: false },
+  restore_catalog_backup: { method: "POST", path: "/v1/status/restore-catalog-backup", audience: "ui", effect: "write", bytes: false },
   query_assets: { method: "GET", path: "/v1/library/assets", audience: "ui", effect: "read", bytes: false },
   library_folders: { method: "GET", path: "/v1/library/folders", audience: "ui", effect: "read", bytes: false },
   library_counts: { method: "GET", path: "/v1/library/counts", audience: "ui", effect: "read", bytes: false },

@@ -2737,6 +2737,21 @@ input[type=range]{accent-color:#49C9E0}
       </div>
     </sc-if>
 
+    <!-- A damaged catalog (DATA-MODEL §13, ADR-0041): the engine's integrity check failed at start, so no library is
+         served; the window is the engine screen, offering the newest good backup. Restoring is the person's act, through
+         the destructive confirm below. No step a person takes reaches it here — the engine does; the contract's state is
+         stepped in by the window event `ls-damaged` -->
+    <sc-if value="{{ damagedOpen }}" hint-placeholder-val="{{ false }}">
+      <div data-screen-label="Catalog damaged" style="position:fixed;inset:0;z-index:80;background:#0E1117;display:flex;align-items:center;justify-content:center">
+        <div style="display:flex;flex-direction:column;align-items:center;gap:10px;padding:80px 20px;color:#6E7689;text-align:center">
+          <div style="font-size:32px">{{ damagedMark }}</div>
+          <div style="color:#A7B0C0">{{ damagedTitle }}</div>
+          <div style="font-size:12px;max-width:640px;text-align:center">{{ damagedLine }}</div>
+          <div onClick="{{ damagedRestore }}" style="cursor:pointer;margin-top:6px;background:linear-gradient(180deg,#E7B765,#D9A54E);color:#171207;font-weight:600;padding:7px 14px;border-radius:6px;font-size:12px" style-hover="box-shadow:0 0 14px rgba(231,183,101,.5)">{{ damagedAction }}</div>
+        </div>
+      </div>
+    </sc-if>
+
     <!-- A destructive confirm (DESIGN-GUIDELINES §7): a modal with the danger accent; the safe answer has the focus -->
     <sc-if value="{{ askOpen }}" hint-placeholder-val="{{ false }}">
       <div data-screen-label="Confirm" onClick="{{ askNo }}" style="position:fixed;inset:0;background:rgba(10,12,17,.74);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;z-index:85">
@@ -3278,6 +3293,9 @@ class Component extends DCLogic {
     // The engine's config notices: nothing in the window can make a settings file unreadable, so the contract
     // steps them in by this event (detail: 'recovered' | 'unreadable') — the engine is what reaches them in the app
     window.addEventListener('ls-config', e => this.setState({ cfgNotice: e.detail }));
+    // A damaged catalog (ADR-0041): nothing in the window can damage the catalog file, so the contract steps it in by
+    // this event — the engine's integrity check is what reaches it in the app
+    window.addEventListener('ls-damaged', () => this.setState({ damaged: true }));
     // A pack's .unitypackage taken away (the window event `ls-archive`, the pack's name): what the engine finds when a never-extracted pack's archive is gone
     window.addEventListener('ls-archive', e => this.setState(x => ({ packArchives: { ...x.packArchives, [e.detail]: 'missing' } })));
     // A material in the Library (the window event `ls-material`): the sample holds none, so the shader ball's state steps one in and no other state moves
@@ -4234,6 +4252,11 @@ class Component extends DCLogic {
       msg: 'The collection goes; the ' + a.count + ' in it stay in your library, untouched. This cannot be undone.',
       confirm: 'Delete collection',
       yes: () => { this.setState(x => ({ collections: x.collections.filter(c => c.cid !== a.cid), collF: x.collF === a.cid ? 'all' : x.collF })); this.toast('Deleted collection "' + a.name + '" — assets untouched', '#F2B84B'); }
+    } : kind === 'restore' ? {
+      title: 'Restore the backup from 1 Dec 2026?',
+      msg: 'The damaged catalog is moved aside, never deleted, and the backup is copied into its place. Tags, confirmations and collections from after 1 Dec 2026, 09:30 are not in it.',
+      confirm: 'Restore backup',
+      yes: () => { this.setState({ damaged: false }); this.toast('Restored from the backup of 1 Dec 2026 — the damaged catalog was kept beside it', '#F2B84B'); }
     } : kind === 'regen' ? {
       title: 'Regenerate the access token?',
       msg: 'Every host set up with the current token stops reaching Lodestash until it is given the new one.',
@@ -6412,6 +6435,11 @@ class Component extends DCLogic {
       cfgRecoveredAs: 'config.json.corrupt-1795658400',
       cfgDismiss: () => this.setState({ cfgNotice: null }),
       cfgUnreadable: s.cfgNotice === 'unreadable',
+      // A damaged catalog (ADR-0041): the newest good backup, a daily copy
+      damagedOpen: !!s.damaged,
+      damagedMark: '◈', damagedTitle: 'Your library’s catalog is damaged', damagedAction: 'Restore this backup…',
+      damagedLine: 'It failed its integrity check, so Lodestash did not open it. The newest good backup is from 1 Dec 2026, 09:30 — catalog.db.daily-20261201-093000.bak. Restoring it moves the damaged file aside; nothing is deleted.',
+      damagedRestore: () => this.setState({ ask: 'restore' }),
       cfgUnreadableWhy: 'config.json: expected value at line 1 column 1',
       showNudge: unid.length > 0 && !simSrc,
       unidCount: String(unid.length),

@@ -242,6 +242,18 @@ fn boot(window: &WebviewWindow, gate: &Gate) {
         ));
     };
     match settle(&engine, &show) {
+        // A damaged catalog is answered in the UI (ADR-0041): its engine screen offers the newest
+        // good backup and the person restores it there, so the window signs in as for a ready one.
+        EngineStatus::Failed { code, message } if code == "catalog_damaged" => {
+            tracing::error!(%code, %message, "the catalog is damaged; the UI offers its backup");
+            match boot::serve(&engine, Some(window.clone())) {
+                Ok((state, port)) => sign_in(window, gate, &state, port),
+                Err(e) => {
+                    tracing::error!(%e, "the engine API could not start");
+                    show(&Notice::failed(&code, &message));
+                }
+            }
+        }
         EngineStatus::Failed { code, message } => {
             tracing::error!(%code, %message, "the engine failed to start");
             // A catalog another instance holds is that instance's to serve: binding here would

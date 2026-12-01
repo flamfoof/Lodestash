@@ -25,7 +25,25 @@ export type StatusReport = EngineStatus & {
   config_recovered?: string | null;
   /** Why the config cannot be read; nothing is saved until it can. */
   config_unreadable?: string | null;
+  /** While `failed` with `catalog_damaged`: what the integrity check found, and the newest good
+   * backup a restore would bring in (DATA-MODEL §13, ADR-0041). */
+  catalog_damaged?: CatalogDamage | null;
 };
+
+/** A catalog that failed `PRAGMA quick_check` at start. */
+export interface CatalogDamage {
+  problems: string[];
+  /** The newest backup that passes the check; `null` when there is none. */
+  backup: CatalogBackupOffer | null;
+}
+
+/** A backup beside the catalog: its file name, `daily` | `migration`, and when it was taken
+ * (seconds since 1970, UTC). */
+export interface CatalogBackupOffer {
+  file: string;
+  kind: string;
+  taken_at: number;
+}
 
 /** Who caused a change (ADR-0016). */
 export type Origin = "user" | "agent" | "background";
