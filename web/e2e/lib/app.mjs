@@ -56,6 +56,77 @@ function portFree(port) {
   });
 }
 
+/**
+ * `lodestash-mcp` over stdio, as a host runs it: one JSON-RPC message a line each way. `request`
+ * resolves the reply with its id; a line on stdout that is not JSON fails the session (a log line
+ * there would break a host). `close` ends stdin, as a host leaving does, and resolves the exit code.
+ */
+function mcpStdio(exe, env) {
+  const child = spawn(exe, [], { env, stdio: ["pipe", "pipe", "pipe"] });
+  let buf = "";
+  let stderr = "";
+  let broken = null;
+  const waiting = new Map();
+  let next = 1;
+  child.stderr.on("data", (d) => (stderr = (stderr + d).slice(-4000)));
+  child.stdout.on("data", (d) => {
+    buf += d;
+    let nl;
+    while ((nl = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (!line) continue;
+      let msg;
+      try {
+        msg = JSON.parse(line);
+      } catch {
+        broken = `stdout carried a line that is not JSON-RPC: ${line.slice(0, 120)}`;
+        for (const w of waiting.values()) w.reject(new Error(broken));
+        waiting.clear();
+        continue;
+      }
+      if (msg.id !== undefined && waiting.has(msg.id)) {
+        waiting.get(msg.id).resolve(msg);
+        waiting.delete(msg.id);
+      }
+    }
+  });
+  const exited = new Promise((resolve) => child.on("exit", (code) => resolve(code)));
+  const send = (msg) => child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...msg })}\n`);
+  return {
+    request(method, params = {}) {
+      if (broken) return Promise.reject(new Error(broken));
+      const id = next++;
+      const reply = new Promise((resolve, reject) => waiting.set(id, { resolve, reject }));
+      send({ id, method, params });
+      return reply;
+    },
+    notify: (method, params = {}) => send({ method, params }),
+    close() {
+      child.stdin.end();
+      return exited;
+    },
+    kill: () => child.kill(),
+    stderr: () => stderr,
+  };
+}
+
+/** A Windows exe's PE subsystem: 2 a windowed program (no console), 3 a console one. */
+function peSubsystem(exe) {
+  const fd = fs.openSync(exe, "r");
+  try {
+    const head = Buffer.alloc(1024);
+    fs.readSync(fd, head, 0, head.length, 0);
+    if (head.toString("latin1", 0, 2) !== "MZ") throw new Error(`${exe} is not an exe`);
+    const pe = head.readUInt32LE(0x3c);
+    if (head.toString("latin1", pe, pe + 4) !== "PE\0\0") throw new Error(`${exe} has no PE header`);
+    // The optional header follows the 20-byte file header; Subsystem is at 68 in PE32 and PE32+.
+    return head.readUInt16LE(pe + 4 + 20 + 68);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 /** `tools/list` at an MCP endpoint with `token`: the status, and the tool names when answered. */
 async function mcpList(endpoint, token) {
   try {
@@ -496,12 +567,13 @@ const inside = (dir, p) => {
  * every identify pass then loaded that model (≈ 6 s a pass in a debug build, more on a cold disk —
  * the `jobs: Identify…` check's 12 s timeouts). Its `SIGLIP_*` override wins over that lookup,
  * so naming nothing keeps the gate off the person's models folder (plan P7 Screens E, API gaps).
+ * `web` null (a release binary, `LS_APP_BIN`): no `LODESTASH_WEB_DIST`, so the UI served is the
+ * one compiled into the binary.
  */
 function fixtureEnv(built, dir, web) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("LODESTASH_") && !k.startsWith("SIGLIP_")));
   const none = path.join(dir, "no-models", "siglip");
-  return Object.assign(env, built.env, {
-    LODESTASH_WEB_DIST: path.join(web, "dist"),
+  return Object.assign(env, built.env, web ? { LODESTASH_WEB_DIST: path.join(web, "dist") } : {}, {
     RUST_LOG: "warn",
     SIGLIP_VISION: path.join(none, "vision.onnx"),
     SIGLIP_TEXT: path.join(none, "text.onnx"),
@@ -595,6 +667,15 @@ export async function runApp({ ROOT, WEB }) {
   // so and is never a gate result.
   const ONLY = (process.env.LS_APP_ONLY ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   const wants = (part) => ONLY.length === 0 || ONLY.includes(part);
+  // `LS_APP_BIN=<path to lodestash-desktop(.exe)>` runs the gate on that binary instead of the debug
+  // build — a release, e.g. the portable zip's extracted into a temp folder (KANBAN R12). Its
+  // `lodestash-mcp` is the one beside it, as an installed release has it; the UI is the one compiled
+  // into it (no `LODESTASH_WEB_DIST`), and `web/` and the app are not built. Only `fixture-catalog`
+  // still comes from the debug build. Every profile override is set exactly as for the debug run.
+  const APP_BIN = process.env.LS_APP_BIN ? path.resolve(process.env.LS_APP_BIN) : null;
+  if (APP_BIN) console.log(`LS_APP_BIN: ${APP_BIN} (its own UI, and the lodestash-mcp beside it)\n`);
+  /** The `web/` whose `dist` the app is pointed at; none for a release binary, which embeds its own. */
+  const UI = APP_BIN ? null : WEB;
 
   let deviations = [];
   await report.check("DEVIATIONS.md parses", async () => {
@@ -625,18 +706,31 @@ export async function runApp({ ROOT, WEB }) {
     return r;
   };
 
-  // vite compiles every component: longer than a check's 5 s.
-  await need(
-    "build web/",
-    () => run(process.execPath, [path.join(WEB, "node_modules", "vite", "bin", "vite.js"), "build", "--logLevel", "warn"], { cwd: WEB }).then(() => ""),
-    90_000,
-  );
-  // A cold Rust build of the app is minutes; a warm one is seconds. Either is the build, not a hang.
-  // `lodestash-mcp` too: Settings → MCP runs it from beside the app (boot.rs `mcp_launch`).
-  await need("build lodestash-desktop, lodestash-mcp and fixture-catalog", () => run("cargo", ["build", "--quiet", "-p", "lodestash-desktop", "-p", "lodestash-engine", "-p", "lodestash-mcp", "--bins"], { cwd: ROOT }).then(() => ""), 40 * 60_000);
-
   const target = process.env.CARGO_TARGET_DIR ? path.resolve(ROOT, process.env.CARGO_TARGET_DIR) : path.join(ROOT, "target");
   const bin = (name) => path.join(target, "debug", name + EXE);
+  /** The app the gate runs, and the MCP server beside it (Settings → MCP runs that one: boot.rs `mcp_launch`). */
+  const desktopExe = APP_BIN ?? bin("lodestash-desktop");
+  const mcpExe = path.join(path.dirname(desktopExe), "lodestash-mcp" + EXE);
+
+  if (APP_BIN) {
+    await need("LS_APP_BIN names a lodestash-desktop with lodestash-mcp beside it", async () => {
+      if (path.basename(APP_BIN).toLowerCase() !== `lodestash-desktop${EXE}`) throw new Error(`${APP_BIN} is not lodestash-desktop${EXE}`);
+      for (const exe of [desktopExe, mcpExe]) if (!fs.statSync(exe, { throwIfNoEntry: false })?.isFile()) throw new Error(`${exe} is not there`);
+      return path.dirname(APP_BIN);
+    });
+    // Only the fixture's builder is the debug build's; a cold build of the engine is minutes.
+    await need("build fixture-catalog", () => run("cargo", ["build", "--quiet", "-p", "lodestash-engine", "--bin", "fixture-catalog"], { cwd: ROOT }).then(() => ""), 40 * 60_000);
+  } else {
+    // vite compiles every component: longer than a check's 5 s.
+    await need(
+      "build web/",
+      () => run(process.execPath, [path.join(WEB, "node_modules", "vite", "bin", "vite.js"), "build", "--logLevel", "warn"], { cwd: WEB }).then(() => ""),
+      90_000,
+    );
+    // A cold Rust build of the app is minutes; a warm one is seconds. Either is the build, not a hang.
+    // `lodestash-mcp` too: Settings → MCP runs it from beside the app (boot.rs `mcp_launch`).
+    await need("build lodestash-desktop, lodestash-mcp and fixture-catalog", () => run("cargo", ["build", "--quiet", "-p", "lodestash-desktop", "-p", "lodestash-engine", "-p", "lodestash-mcp", "--bins"], { cwd: ROOT }).then(() => ""), 40 * 60_000);
+  }
 
   // ---- the fixture, in a directory of its own ----
   const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), "lodestash-app-gate-"));
@@ -648,7 +742,7 @@ export async function runApp({ ROOT, WEB }) {
       const built = JSON.parse(out.trim().split("\n").at(-1));
       if (built.assets !== 19) throw new Error(`the fixture has ${built.assets} assets, not the prototype's 19`);
       // Every LODESTASH_* and SIGLIP_* the gate itself inherited is dropped: only the fixture's reach the app.
-      env = fixtureEnv(built, sandbox, WEB);
+      env = fixtureEnv(built, sandbox, UI);
       for (const key of ["LODESTASH_CATALOG", "LODESTASH_CONFIG_DIR", "LODESTASH_CACHE_DIR", "LODESTASH_ENGINE_JSON", "SIGLIP_VISION", "SIGLIP_TEXT", "SIGLIP_TOKENIZER"]) {
         if (!env[key] || !inside(sandbox, env[key])) throw new Error(`${key} (${env[key]}) is not inside the gate's temp directory — refusing to start the app`);
       }
@@ -673,7 +767,7 @@ export async function runApp({ ROOT, WEB }) {
   await need(
     "start lodestash-desktop --serve (no window) and read its sign-in URL",
     async () => {
-      app = startApp(bin("lodestash-desktop"), env);
+      app = startApp(desktopExe, env);
       signIn = await app.url;
       const u = new URL(signIn);
       if (u.hostname !== "127.0.0.1" || u.pathname !== "/session" || !u.searchParams.get("code")) throw new Error("the printed line is not a sign-in URL");
@@ -1849,6 +1943,104 @@ export async function runApp({ ROOT, WEB }) {
     await page.locator(q("quicklook")).waitFor();
   }
 
+  // ---- the binary itself: what a release differs in (KANBAN R12), checked on either build ----
+
+  if (wants("binary")) {
+    const binary = (name, fn, budget) => (setupError ? report.notRun(name, setupError) : report.check(name, fn, budget ? { budget } : undefined));
+    const cargoVersion = /\[workspace\.package\][^[]*?\nversion\s*=\s*"([^"]+)"/.exec(fs.readFileSync(path.join(ROOT, "Cargo.toml"), "utf8"))?.[1];
+    const notices = path.join(path.dirname(desktopExe), "THIRD-PARTY-NOTICES.txt");
+
+    await binary("ABOUT answers Cargo's version, the build's commit and whether the notices are beside the exe; the card says the same", async () => {
+      const about = await api("GET", "/v1/about");
+      if (about.version !== cargoVersion) throw new Error(`version ${about.version}, Cargo.toml says ${cargoVersion}`);
+      if (!/^[0-9a-f]{7,}$/.test(about.build ?? "")) throw new Error(`build is ${JSON.stringify(about.build)}, not a commit's short hash`);
+      const beside = fs.existsSync(notices);
+      if (about.notices !== beside) throw new Error(`notices: the app says ${about.notices}, the file beside the exe ${beside ? "is" : "is not"} there`);
+      if (APP_BIN && !beside) throw new Error(`a release has ${notices} beside it`);
+      // Opening them: with the file there the app goes as far as the desktop, which an overridden
+      // profile does not have (503); without it, not_found (404). Asked from here, not the page.
+      const res = await fetch(`${origin}/v1/system/open-place`, { method: "POST", headers: { cookie, origin, "content-type": "application/json" }, body: JSON.stringify({ place: "notices" }) });
+      if (res.status !== (beside ? 503 : 404)) throw new Error(`open_app_place notices answered ${res.status}`);
+      await goTo("Settings");
+      const title = (await text(q("about.version.title"))).trim();
+      const line = (await text(q("about.version.line"))).trim();
+      if (title !== `Lodestash ${cargoVersion}` || !line.includes(`build ${about.build}`)) throw new Error(`the card reads "${title}" / "${line}"`);
+      const struck = await page.locator(q("about.notices")).getAttribute("aria-disabled");
+      if ((struck === "true") === beside) throw new Error(`View third-party notices is ${struck === "true" ? "struck" : "offered"} with the notices ${beside ? "there" : "absent"}`);
+      return `${title} · ${line} · notices ${beside ? "beside the exe, offered" : "absent, struck"} (open → ${res.status})`;
+    });
+
+    await binary("the app writes its log file inside the gate's profile", async () => {
+      const logs = (await api("GET", "/v1/about")).folders.find((f) => f.place === "logs");
+      if (!logs?.path || !inside(sandbox, logs.path)) throw new Error(`the log folder is ${logs?.path}, not inside ${sandbox}`);
+      const files = fs.existsSync(logs.path) ? fs.readdirSync(logs.path).filter((f) => /^lodestash-app\..+\.log$/.test(f)) : [];
+      if (!files.length) throw new Error(`no lodestash-app.<date>.log in ${logs.path}`);
+      return `${path.relative(sandbox, logs.path)}: ${files.join(", ")}`;
+    });
+
+    if (APP_BIN) {
+      await binary("the release exe is a windowed program (no console); lodestash-mcp a console one (stdio)", async () => {
+        if (process.platform !== "win32") return "not Windows: no PE subsystem to read";
+        const app = peSubsystem(desktopExe);
+        const mcp = peSubsystem(mcpExe);
+        if (app !== 2) throw new Error(`lodestash-desktop's subsystem is ${app}, not 2 (windows)`);
+        if (mcp !== 3) throw new Error(`lodestash-mcp's subsystem is ${mcp}, not 3 (console)`);
+        return "lodestash-desktop: windows (2) · lodestash-mcp: console (3)";
+      });
+
+      await binary("the UI is the one compiled into the release: no LODESTASH_WEB_DIST, and / serves it", async () => {
+        if (env.LODESTASH_WEB_DIST !== undefined) throw new Error(`LODESTASH_WEB_DIST is set (${env.LODESTASH_WEB_DIST})`);
+        const res = await fetch(`${origin}/`);
+        const html = await res.text();
+        const script = /<script[^>]+type="module"[^>]+src="([^"]+)"/.exec(html)?.[1];
+        if (res.status !== 200 || !script) throw new Error(`/ answered ${res.status} with no module script`);
+        const js = await fetch(new URL(script, origin));
+        if (js.status !== 200) throw new Error(`${script} answered ${js.status}`);
+        return `/ → ${script} (${(await js.arrayBuffer()).byteLength} bytes)`;
+      });
+    }
+
+    await binary(
+      "lodestash-mcp beside the app, over stdio on the gate's profile: initialize, tools/list, get_server_info and search_assets answer from this app",
+      async () => {
+        const mcpEnv = { ...env, LODESTASH_APP: desktopExe };
+        for (const key of ["LODESTASH_CATALOG", "LODESTASH_CONFIG_DIR", "LODESTASH_CACHE_DIR", "LODESTASH_ENGINE_JSON"]) {
+          if (!mcpEnv[key] || !inside(sandbox, mcpEnv[key])) throw new Error(`${key} (${mcpEnv[key]}) is not inside the gate's temp directory — refusing to start lodestash-mcp`);
+        }
+        const mcp = mcpStdio(mcpExe, mcpEnv);
+        try {
+          const init = await mcp.request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "lodestash app gate", version: "0" } });
+          const server = init.result?.serverInfo;
+          if (!init.result?.protocolVersion || !server) throw new Error(`initialize answered ${JSON.stringify(init).slice(0, 200)}`);
+          mcp.notify("notifications/initialized");
+          const tools = (await mcp.request("tools/list")).result?.tools ?? [];
+          for (const want of ["get_server_info", "search_assets"]) if (!tools.some((t) => t.name === want)) throw new Error(`tools/list has no ${want} (${tools.length} tools)`);
+          const call = async (name, args) => {
+            const r = (await mcp.request("tools/call", { name, arguments: args })).result;
+            if (!r || r.isError) throw new Error(`${name} answered ${JSON.stringify(r).slice(0, 200)}`);
+            return r.structuredContent;
+          };
+          const info = await call("get_server_info", {});
+          if (info.app !== cargoVersion) throw new Error(`get_server_info: the app is ${info.app}`);
+          if (info.mcp?.transport !== "stdio") throw new Error(`get_server_info: transport ${info.mcp?.transport}`);
+          const found = (await call("search_assets", { query: "beaver" })).results ?? [];
+          if (!found.some((a) => /beaver/i.test(a.name))) throw new Error(`search_assets "beaver" found ${JSON.stringify(found.map((a) => a.name))}`);
+          const code = await Promise.race([mcp.close(), new Promise((r) => setTimeout(() => r("still running"), 3000))]);
+          if (code !== 0) throw new Error(`lodestash-mcp did not exit 0 within 3 s of stdin closing: ${code}`);
+          // Its log file is the profile's too, beside the app's (the desktop README's "Logs").
+          const logs = path.join(mcpEnv.LODESTASH_CONFIG_DIR, "logs");
+          const own = fs.existsSync(logs) ? fs.readdirSync(logs).filter((f) => /^lodestash-mcp\..+\.log$/.test(f)) : [];
+          if (!own.length) throw new Error(`no lodestash-mcp.<date>.log in ${logs}`);
+          return `${server.name} ${server.version}, protocol ${init.result.protocolVersion} · ${tools.length} tools · app ${info.app} over ${info.mcp.transport} · search_assets "beaver" → ${found.map((a) => a.name).join(", ")} · exit 0 · ${own.join(", ")} in the profile`;
+        } catch (e) {
+          mcp.kill();
+          throw new Error(`${e.message} — stderr: ${mcp.stderr().trim().split("\n").slice(-2).join(" | ")}`);
+        }
+      },
+      15_000, // a process start, four exchanges with the app, and the exit
+    );
+  }
+
   const tally = [];
   /** States whose main holds wider content than its box, and how many were looked at. */
   const spills = [];
@@ -1946,11 +2138,11 @@ export async function runApp({ ROOT, WEB }) {
     const dir = path.join(sandbox, `first-run${tag}`);
     const built = JSON.parse((await run(bin("fixture-catalog"), [dir, "--empty"])).trim().split("\n").at(-1));
     if (!built.first_library || !inside(dir, built.first_library)) throw new Error(`fixture-catalog --empty printed no folder inside its directory (${built.first_library})`);
-    const env3 = fixtureEnv(built, dir, WEB);
+    const env3 = fixtureEnv(built, dir, UI);
     for (const key of ["LODESTASH_CATALOG", "LODESTASH_CONFIG_DIR", "LODESTASH_CACHE_DIR", "LODESTASH_ENGINE_JSON", "SIGLIP_VISION", "SIGLIP_TEXT", "SIGLIP_TOKENIZER"]) {
       if (!env3[key] || !inside(dir, env3[key])) throw new Error(`${key} (${env3[key]}) is not inside the first-run fixture's temp directory — refusing to start the app`);
     }
-    const third = startApp(bin("lodestash-desktop"), env3);
+    const third = startApp(desktopExe, env3);
     const saved = { page, origin, cookie, feed };
     const ctx = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
     try {
@@ -4117,12 +4309,12 @@ export async function runApp({ ROOT, WEB }) {
     if (flags.includes("--loose-files") && !built.loose?.length) throw new Error("fixture-catalog --loose-files printed no loose assets");
     if (flags.includes("--missing-file") && !built.missing) throw new Error("fixture-catalog --missing-file printed no missing asset");
     const extra = prepare ? prepare(dir) : {};
-    const env2 = Object.assign(fixtureEnv(built, dir, WEB), extra);
+    const env2 = Object.assign(fixtureEnv(built, dir, UI), extra);
     for (const key of ["LODESTASH_CATALOG", "LODESTASH_CONFIG_DIR", "LODESTASH_CACHE_DIR", "LODESTASH_ENGINE_JSON", "SIGLIP_VISION", "SIGLIP_TEXT", "SIGLIP_TOKENIZER", ...Object.keys(extra)]) {
       if (!env2[key] || !inside(dir, env2[key])) throw new Error(`${key} (${env2[key]}) is not inside the loose fixture's temp directory — refusing to start the app`);
     }
     for (const l of built.loose ?? []) if (!inside(dir, l.path)) throw new Error(`${l.name}'s file (${l.path}) is not inside the loose fixture's temp directory`);
-    const second = startApp(bin("lodestash-desktop"), env2);
+    const second = startApp(desktopExe, env2);
     const saved = { page, origin, cookie, feed };
     const ctx = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
     try {
@@ -4312,6 +4504,10 @@ export async function runApp({ ROOT, WEB }) {
         }
         if ((await source()).missing !== missing) throw new Error(`the rescan left ${(await source()).missing} missing, not ${missing}`);
       };
+      // Off the Library first: it draws the three new frames' thumbnails as the scan announces them,
+      // and a thumbnail asked for after the frames are moved away is a 404 the gate counts as an
+      // error (R12: it failed both builds' runs that way). The rest of the check is in Settings.
+      await goTo("Settings");
       // The scan follows Ember.png to Moved/ by its bytes (the fixture's one missing file), so none is left.
       await scan(0);
       fs.renameSync(old, away);
@@ -4325,7 +4521,6 @@ export async function runApp({ ROOT, WEB }) {
       const ids = Object.fromEntries((await api("GET", `/v1/sources/${src.id}/missing`)).files.filter((f) => names.includes(base(f))).map((f) => [base(f), f.asset_id]));
       if (Object.keys(ids).length !== 3) throw new Error(`missing_files lists ${JSON.stringify(ids)}`);
 
-      await goTo("Settings");
       await page.getByRole("button", { name: "Missing files of Moved files" }).click();
       const panel = page.locator("[data-missing-files]");
       const well = panel.locator('[data-missing-folder="Frames"]');

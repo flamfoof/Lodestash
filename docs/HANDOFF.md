@@ -56,7 +56,11 @@ branches off `main` and merges back locally.
   `cargo install cargo-about --locked --version 0.9.3 --features cli`. The version is Cargo's
   `[workspace.package]` (1.0.0; `web/package.json` must agree). Unsigned unless
   `LODESTASH_SIGN_COMMAND` is set (ADR-0039). A bare `cargo build --release` skips the UI and
-  the window says "This build has no interface". What it does, what install and uninstall leave
+  the window says "This build has no interface". **The current build** (card R12, from `a946a71`)
+  is kept outside the repo in `G:\GameDev\lodestash-release-artifacts\1.0.0-a946a71\`: the
+  installer, the portable zip and a `.sha256` of each (the older `lodestash-r1-artifacts` is
+  superseded). A release is smoke-tested without installing it by the app gate on the portable
+  zip's exe (`LS_APP_BIN`; the desktop README's "Smoke-testing a release"). What it does, what install and uninstall leave
   behind, and where the notices are: the desktop README's "Running it" and "Install and
   uninstall"; why: TECH-STACK §5 "Packaging" and §6.
 - **What a 1.0 user reads** (card R6, 2026-12-01): [`USER-GUIDE.md`](USER-GUIDE.md) — install
@@ -96,7 +100,7 @@ Green before a phase or a slice is called done (spec §1 item 7; CLAUDE.md):
 | Rust | `cargo test --workspace`; `cargo clippy --workspace --tests -- -D warnings`; `cargo fmt --all --check` |
 | Web | `bun run web:check` (svelte-check, styles, imports, icons, generated API types); `bun run web:test`; `bun run scripts:test` |
 | Design | `bun run design:tokens`; `bun run design:check` |
-| Contract gate | `bun run web:gate -- --gallery` (specimens); `node web/e2e/gate.mjs --app` (the app on a fixture catalog) |
+| Contract gate | `bun run web:gate -- --gallery` (specimens); `node web/e2e/gate.mjs --app` (the app on a fixture catalog; with `LS_APP_BIN=<lodestash-desktop.exe>`, on a release build) |
 | Docs and board | `node scripts/check-docs.mjs` (0 dead); `node scripts/check-board.mjs` (0 stale) |
 
 A run writes `test-reports/MM-DD-HH-MM.csv`; a check over 5 s without a declared budget is a

@@ -114,6 +114,15 @@ signed copies. Unset — the default until a certificate exists (ADR-0039) —
 nothing is signed, the build prints `UNSIGNED`, and Windows SmartScreen warns on the downloaded
 installer. On macOS and Linux `bun run release` builds the UI and the two binaries only.
 
+**Smoke-testing a release without installing it** (KANBAN R12): extract the portable zip into a
+temp folder and run the app gate on its exe — `LS_APP_BIN=<that folder>\Lodestash\lodestash-desktop.exe
+node web/e2e/gate.mjs --app`. The gate then runs that binary, its embedded UI (no
+`LODESTASH_WEB_DIST`) and the `lodestash-mcp.exe` beside it, on the same temp profile as always,
+and adds the release's own checks: ABOUT's version, build and notices, the log file inside the
+profile, a windowed exe, and an MCP stdio session. Only `fixture-catalog` comes from the debug
+build. Never start a release exe by hand without every override below: it would open the real
+profile.
+
 **A browser instead of the window** (the web gate does this):
 
 ```sh
@@ -205,7 +214,8 @@ A release build has no console, so every mode writes a file as well as stderr
   opens it (`app_info`, `open_app_place`). Uninstall's *Delete the application data* removes it
   with the rest of `%LOCALAPPDATA%\Lodestash`.
 - **How much:** a file a day per binary; at each start and each midnight the oldest past seven are
-  removed. `RUST_LOG` sets the level (default: every Lodestash crate at `info`, the rest at
+  removed. The day is UTC's — the file's date, its midnight and the times on its lines
+  (`tracing-appender` rotates by UTC and has no local-time option; found by R12). `RUST_LOG` sets the level (default: every Lodestash crate at `info`, the rest at
   `warn`).
 - **Never in it:** tokens (the handshake's, the MCP access token), API keys, the session cookie,
   the sign-in code. The code does not log them — `lodestash-api/tests/no_secret_in_logs.rs`

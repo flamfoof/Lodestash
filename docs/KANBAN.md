@@ -847,6 +847,17 @@ agent ticks its own card, and no two batches in a wave share a file.
   gate's profile ([plan](superpowers/plans/2026-12-01-r9-approvals.md), *Not done*). A real catalog
   can hold that; key the rows by namespace and value, and test it. *Fixed 2026-12-01: `RawTagRow.key`
   (trait or tag, namespace, value) keys the list (`traits.ts`, `MappingTab.svelte`); a vitest case.*
+- [x] **R12** A complete, current release build, proven as far as possible without installing it:
+  `bun run release` from `main` with R2–R11 in, the artifacts kept with their hashes, and the app
+  gate and an MCP session run on the release binaries *(as built 2026-12-01,
+  [plan](superpowers/plans/2026-12-01-r12-release-smoke.md)): artifacts from `a946a71` in
+  `G:\GameDev\lodestash-release-artifacts\1.0.0-a946a71\` (HANDOFF §3); the notices gained 9
+  crates (R3's `tracing-appender`, `symlink`; R4's `exr` and its 6), the allow-list held. The app
+  gate takes `LS_APP_BIN` (a release exe: its embedded UI, the `lodestash-mcp` beside it) and
+  checks on either build ABOUT's version, build and notices, the log file in the profile, and a
+  stdio MCP session; on a release, a windowed exe and the embedded UI. Found: the relink check
+  raced its own file moves against the Library's thumbnails (fixed in the gate); log files are
+  dated in UTC (documented, `the_files_date_is_utcs`). Install and uninstall remain R7's.*
 - [ ] **R7** The owner's: the clean-VM run (M10), the real-profile rehearsal (M13), the Codex pilot
   (S8), then publishing
 

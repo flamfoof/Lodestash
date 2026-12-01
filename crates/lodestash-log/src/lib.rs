@@ -3,7 +3,8 @@
 //!
 //! A release build of the app has no console, so `stderr` goes nowhere and a crash used to leave
 //! nothing behind. Both binaries now also write a daily file — `lodestash-app.<date>.log` and
-//! `lodestash-mcp.<date>.log` — and keep the last [`KEEP_FILES`] of each.
+//! `lodestash-mcp.<date>.log` — and keep the last [`KEEP_FILES`] of each. The date is UTC's, as
+//! are the times on the lines: `tracing-appender` rotates at UTC midnight.
 //!
 //! - **Where** ([`logs_dir_from`]): `%LOCALAPPDATA%\Lodestash\logs` for the person's own app; a
 //!   process under a `LODESTASH_*` profile override keeps its logs inside that profile, or keeps
@@ -620,5 +621,42 @@ mod tests {
         assert!(text.contains("handshake written"), "{text}");
         assert!(text.contains("token=\"[redacted]\""), "{text}");
         assert!(!text.contains("s3cr3t-value"), "{text}");
+    }
+
+    /// Today's date in UTC, `YYYY-MM-DD` (Howard Hinnant's `civil_from_days`).
+    fn utc_today() -> String {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        let z = secs.div_euclid(86_400) + 719_468;
+        let era = z.div_euclid(146_097);
+        let doe = z - era * 146_097;
+        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let day = doy - (153 * mp + 2) / 5 + 1;
+        let month = if mp < 10 { mp + 3 } else { mp - 9 };
+        let year = yoe + era * 400 + i64::from(month <= 2);
+        format!("{year:04}-{month:02}-{day:02}")
+    }
+
+    /// The docs say the file's day is UTC's (R12 found it on a machine west of Greenwich, in the
+    /// evening: the file was already dated tomorrow). This holds them to it.
+    #[test]
+    fn the_files_date_is_utcs() {
+        let dir = tempfile::tempdir().unwrap();
+        let before = utc_today();
+        let _writer = file_writer(Process::App, dir.path()).unwrap();
+        let after = utc_today();
+        let names: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        let dated = |d: &str| format!("{}.{d}.{FILE_SUFFIX}", Process::App.file_prefix());
+        assert!(
+            names.contains(&dated(&before)) || names.contains(&dated(&after)),
+            "{names:?}, UTC today {before}"
+        );
     }
 }

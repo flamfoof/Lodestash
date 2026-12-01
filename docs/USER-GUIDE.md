@@ -522,7 +522,9 @@ Attach:
    catalog schema).
 2. The log files from the days it happened: **Settings → ABOUT → Logs → Open folder**. The app
    writes `lodestash-app.<date>.log` and the MCP server writes `lodestash-mcp.<date>.log`. Seven
-   days of each are kept. A crash is recorded there too.
+   days of each are kept. A crash is recorded there too. The date in the name and the times
+   inside are UTC, not your clock: west of Greenwich, an evening's problem is in the file
+   already dated the next day.
 3. What you did and what you saw: a screenshot, and the code shown small on an error screen.
 
 Logs never contain tokens, API keys or passwords. They do contain the names and paths of your

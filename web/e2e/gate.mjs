@@ -3,6 +3,7 @@
 //
 //   node web/e2e/gate.mjs --gallery     the specimens, on fixtures (this file)
 //   node web/e2e/gate.mjs --app         the app, on the engine and a fixture catalog (lib/app.mjs)
+//   LS_APP_BIN=<lodestash-desktop.exe> node web/e2e/gate.mjs --app   the same, on a release binary
 //
 // `--gallery` builds web/, serves the build on loopback, opens each specimen page in headless Edge at the
 // contract's viewport (1440×900, DPR 1) and measures every element marked `data-anchor` with the
