@@ -56,9 +56,9 @@ pub use frame::{
     PAGE_SIZE_DEFAULT, PAGE_SIZE_MAX, PAGE_SIZE_MIN,
 };
 pub use identify::{
-    CloudEstimate, IdentifyBacklogArgs, IdentifyProgress, JobStatus, LibraryBacklog,
-    RetryStagesArgs, SetConfirmedArgs, StageFailureCount, StageFailureInfo, StageFailureList,
-    StageFailureRow, StageFailuresArgs,
+    AppraiseFocusArgs, CloudEstimate, IdentifyBacklogArgs, IdentifyProgress, JobStatus,
+    LibraryBacklog, RetryStagesArgs, SetConfirmedArgs, StageFailureCount, StageFailureInfo,
+    StageFailureList, StageFailureRow, StageFailuresArgs,
 };
 pub use library::{
     AssetDetail, AssetIdsArgs, AssetLink, AssetPage, AssetStats, AssetSummary, AssetTag, Closure,

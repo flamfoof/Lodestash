@@ -15,7 +15,8 @@
    * then what it did), its own arcane bar and **Stop** while it runs. Gold is the aggregate, arcane
    * the job. A job whose amount of work is not known draws a spinner, never an empty bar. A job
    * waiting for the person's approval has **Review…** in Stop's place (R9): it opens the approval
-   * prompt, where Deny is — stopping a request is denying it.
+   * prompt, where Deny is — stopping a request is denying it. Nothing runs while it waits, so it
+   * has no bar and no spinner.
    *
    * It holds nothing. `active` and `finished` are `list_jobs`' rows (the change feed's `jobs_gen`
    * re-reads them); **Stop** and **dismiss** are intents. Like the staging tray it is a dock, not
@@ -72,7 +73,7 @@
           <div class="body">
             <div class="label" title={job.label} data-anchor={at(i, "jobs.row.label")}>{job.label}</div>
             <div class="line" class:failed={job.state === "error"} data-anchor={at(i, "jobs.row.line")}>{rowLine(job)}</div>
-            {#if running}
+            {#if running && job.state !== "awaiting_approval"}
               <div class="bar">
                 {#if job.state === "running" && isMeasured(job)}
                   <ProgressBar value={job.done} max={job.total} label={job.label} valueText={stateLine(job)} tone="arcane" size="thin" hideLabel trackAttrs={{ "data-anchor": at(i, "jobs.row.bar") }} />

@@ -116,6 +116,26 @@
 - `Job::detail`'s frozen diff is still computed at park time and sent in `list_jobs`; nothing in
   the web reads it now.
 
+## Found while checking (not fixed: outside the card)
+
+- **The Mapping tab's raw-tag list can key two rows alike.** The app gate's first runs left the
+  approval states' agent tags in the profile (the reset now undoes them); the Mapping behaviour then
+  failed on Svelte's `each_key_duplicate`. A catalog where one word is a tag in two namespaces can
+  meet it too.
+- **Timing-sensitive tests under a loaded machine**: `tests_snapshots::concurrent_misses_load_one_snapshot`
+  (core) and `events::a_client_that_stops_reading_is_disconnected` (api) each failed once in a full
+  workspace run while a contract extraction or another run was busy, and passed alone three times
+  and in the final full run. The app gate's *a folder of missing files* behaviour failed once (404
+  thumbs on the moved frames) and passed in the three other runs.
+
 ## Gates
 
-(See the commit that ticks R9.)
+On the tree with `main` at `02a4018d` (R8) merged in. Rust 1.96.0, `CARGO_TARGET_DIR` the task's
+own: `cargo fmt --all --check` clean; `cargo clippy --workspace --all-targets --all-features` with
+`RUSTFLAGS=-D warnings` clean (0 warnings); `cargo test --workspace` 1150 passed, 0 failed, 26
+ignored (74 result lines). `bun run design:tokens` 365 tokens, 0 problems; `bun run design:contract`
+126 states, 1385 anchors; `bun run design:check` the same, matching; `bun run web:check` 494 files,
+0 errors, 0 warnings, check-styles 0, check-imports 0, generated.ts current. Vitest 80 files, 900
+tests passed. `node web/e2e/gate.mjs --gallery` 1694 checks, 0 failed; `node web/e2e/gate.mjs
+--app` 1408 checks, 0 failed. `node scripts/check-docs.mjs` 144 docs, 0 dead references (164
+warnings, as before); `node scripts/check-board.mjs` 765 citations, 0 stale. No conflict markers.

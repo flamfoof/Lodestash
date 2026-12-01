@@ -218,7 +218,11 @@ on every screen, for everyone. They are still never hidden by *screen*. DESIGN-G
 the ladder.
 
 An **unavailable** Library Source (§11.1) renders its diamond as a red `✕` and dims the row; it
-still selects.
+still selects. *(Drawn and built 2026-12-01 — plan [R8](superpowers/plans/2026-12-01-r8-spec-gaps.md)
+§2; contract state `library+unavailable`. A library row has no diamond, so the `✕` (danger, 10 px)
+stands before the name; the row's text is dim; the reason — *"<name> is unavailable — its folder
+cannot be reached; its assets are still listed"* — is its tooltip and part of its accessible name.
+From `list_sources`' `state`, re-read with the catalog.)*
 
 ### 0.3 Type tab row
 
@@ -534,7 +538,12 @@ The browse-everything grid. Composition top→bottom:
    stage failed on (`query_assets` `failed`, the cards' amber "!", ADR-0028); on, it is amber and
    the active-filter bar lists it as `! stage failed`.
 4. **Bulk bar** (when ≥1 card is check-picked): `N selected` + tag-name input + **+ Add tag** /
-   **− Remove tag** (skips Unidentified) + **⟡ Stage all** + ✕ Clear. Bulk tag edits are undoable.
+   **− Remove tag** (skips Unidentified) + **◆ Confirm** + **⟡ Stage all** + ✕ Clear. Bulk tag edits are undoable.
+   **◆ Confirm** (KANBAN R8, drawn and built 2026-12-01; `bulk.confirm` in `library+picks`) marks
+   every pick Confirmed — the person checked them (DATA-MODEL §8), Unidentified ones too — through
+   `set_confirmed`; on a set every pick of which is Confirmed already it reads and does **◇ Unconfirm**
+   (neutral, as − Remove tag), as Stage all toggles. Its toast offers Undo. The same on Favorites'
+   and Identify's bars.
    The name is read as the tag editor's field reads it (4a): `ns:value`, or a trait's name in the
    trait's own namespace, or a bare name in `free`; a namespace the person may not write in is said
    in a toast and nothing is sent.
@@ -775,6 +784,13 @@ dashboard you can walk away from:
   through shared state rather than an op, so browsing never queues behind a running pass, and the
   second tier is capped (500 ids) because the list is inlined into every queue query.
   Absent a focus the order is **newest first**, which is the third tier standing alone.
+  *(Wired 2026-12-01 — plan [R8](superpowers/plans/2026-12-01-r8-spec-gaps.md) §3; before it,
+  `Engine::set_appraise_focus` had no caller.)* The Library sends **`set_appraise_focus`** (a `Ui`
+  operation, ENGINE-API §2): `visible` the cards in view of the grid's scroller, in drawn order;
+  `filtered` the rest of the page — the part of the current filter the window holds. It is sent
+  400 ms after the page, a scroll or a resize settles, and only when it changed; other screens
+  leave it as it was. Tier 2 is the page, not the whole filter: the engine is not asked to resolve
+  a query for a hint.
 - **Where the backlog is**: one row per Library Source (name + a slate bar + remaining count) with
   its own **✦ Appraise** — a source or a pack is the unit people think in, not "all 3,912".
 - Any single asset jumps the queue with the per-card **✦** (§2.5); it returns Identified in place
@@ -1278,6 +1294,11 @@ traits all still work, which is the point of an index:
 
 - **Banner** (once, top of the Library, dismissible for the session): `✕ <name> is unavailable — N
   assets are still listed, but their files cannot be reached.` + declared path (mono) + **Relink…**
+  *(Drawn and built 2026-12-01 — plan [R8](superpowers/plans/2026-12-01-r8-spec-gaps.md) §2; state
+  `library+unavailable`: the danger band — the config notice's tone — over the Unidentified nudge,
+  one per unavailable library, its ✕ dismissing that library's for the session. **Relink…** opens
+  Settings → WATCHED SOURCES, as Quick Look's **Relink library…** does. Before R8 nothing showed
+  an unavailable library but its cards' plates.)*
 - **Sidebar facet** (§0.2): the diamond becomes a red `✕` and the row dims — shape, not colour alone
   (DESIGN-GUIDELINES §9). The row still selects; filtering to an unavailable library is legitimate.
 - **Cards / rows** (§2.5): the artwork becomes a stated `file unavailable` plate rather than a broken
@@ -1805,7 +1826,11 @@ Selected, one asset — top→bottom:
    first play; *"play to scrub the timeline"* hint before). One global audio at a time; switching
    assets/screens stops playback.
 3. **Identity**: type diamond + name; status line (gem + label + `· Type`); a 2px gradient rule in
-   the status color.
+   the status color. At the status line's far end, the person's **◆ Confirm** (gold), or on a
+   Confirmed asset **Unconfirm** (dim) — `set_confirmed` for this asset, its toast's Undo by
+   `op_id` (DATA-MODEL §8). Any status may be confirmed. *(Drawn and built 2026-12-01 — plan
+   [R8](superpowers/plans/2026-12-01-r8-spec-gaps.md) §1; `inspector.confirm` in `library+inspector`
+   (Unconfirm) and `library+inspector+failed` (◆ Confirm).)*
 4. **Stat block**: mono key/value rows (per-modality: Format/Tris/Materials/Rig/Size;
    Format/Duration/Sample rate/Channels/Size; Format/Resolution/Channels/Color space/Size — from
    INGESTION §4 metadata).
@@ -2266,7 +2291,9 @@ default — where §2 says 50; the engine's stored value is what the pager shows
 |---|---|
 | Library search (Tags/AI) | `search_assets` / `semantic_search` |
 | Identify all / a library / selected | `identify_backlog` (all, or `library_id`), `identify_asset` (a selection), `identify_progress`, `list_jobs`, `get_job_status` |
-| Confirm (the person checked these) | `set_confirmed` |
+| Confirm (the person checked these): the inspector's ◆ Confirm / Unconfirm, the bulk bar's ◆ Confirm / ◇ Unconfirm | `set_confirmed` (undo by its `op_id`) |
+| What the Library shows, appraised first (§3) | `set_appraise_focus` |
+| An unavailable library: the sidebar's ✕, the Library's band (§0.2, §11.1) | `list_sources` (`state`) |
 | Before a cloud run | `cloud_run_estimate` |
 | Trait quick-add, bulk tags, Edit tags… (§2 item 4a) | `tag_assets` / `untag_assets` (an agent's is `add_tag`); the editor's vocabulary `list_tags`, `list_traits` |
 | Add to collection… (§2 item 4b) | `list_collections`, `collection_add` / `collection_remove`, `create_collection` |

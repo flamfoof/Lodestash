@@ -7831,6 +7831,7 @@ pub(crate) fn record_op_in(
 pub mod backup;
 mod browse;
 mod collections;
+mod confirm;
 mod dismissals;
 mod excludes;
 mod failures;

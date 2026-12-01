@@ -235,6 +235,87 @@ async fn confirm_sets_the_status_and_clearing_restores_what_was_earned() {
     );
 }
 
+/// R8: Confirm is undoable (DESIGN-GUIDELINES §7) — its answer names the op, undo returns each
+/// asset it changed to the status its appraisal earned, redo confirms them again; an asset that
+/// was confirmed already is not part of the op, and asking for what is already so logs nothing.
+#[tokio::test]
+async fn confirm_is_undone_and_redone_by_its_op() {
+    let i = Ident::new().await;
+    let earned = i.status_of("ash.png").await;
+    i.post(
+        "/v1/assets/confirm",
+        json!({ "asset_ids": [i.id("cork.png")], "on": true }),
+    )
+    .await;
+
+    let (s, w) = i
+        .post(
+            "/v1/assets/confirm",
+            json!({ "asset_ids": [i.id("ash.png"), i.id("cork.png")], "on": true }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{w}");
+    assert_eq!(w["changed"], 1, "cork was confirmed already: {w}");
+    let op = w["op_id"].as_i64().expect("an undoable op");
+
+    let (s, u) = i.post("/v1/undo", json!({ "op_id": op })).await;
+    assert_eq!(s, StatusCode::OK, "{u}");
+    assert_eq!(i.status_of("ash.png").await, earned);
+    assert_eq!(i.status_of("cork.png").await, "confirmed", "not the op's");
+
+    let (s, r) = i.post("/v1/redo", json!({ "op_id": op })).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(i.status_of("ash.png").await, "confirmed");
+
+    let (_, again) = i
+        .post(
+            "/v1/assets/confirm",
+            json!({ "asset_ids": [i.id("ash.png")], "on": true }),
+        )
+        .await;
+    assert_eq!(
+        (again["changed"].clone(), again["op_id"].clone()),
+        (json!(0), Value::Null)
+    );
+}
+
+/// R8: the Library's focus (UI-SPEC §3) is the person's operation over HTTP — it answers, writes
+/// nothing, and has no MCP tool. Its lists are bounded, and a malformed one is refused.
+#[tokio::test]
+async fn the_appraise_focus_is_set_by_the_ui_and_writes_nothing() {
+    let i = Ident::new().await;
+    let (_, before) = i.get("/v1/identify/progress").await;
+    let (s, d) = i
+        .post(
+            "/v1/identify/focus",
+            json!({ "visible": [i.id("slate.png")], "filtered": [i.id("ash.png")] }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{d}");
+    assert_eq!(d, json!({}));
+    let (s, _) = i.post("/v1/identify/focus", json!({})).await;
+    assert_eq!(
+        s,
+        StatusCode::OK,
+        "both lists may be empty: newest first again"
+    );
+    let (s, _) = i
+        .post("/v1/identify/focus", json!({ "visible": "slate" }))
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (_, after) = i.get("/v1/identify/progress").await;
+    assert_eq!(
+        before["remaining"], after["remaining"],
+        "the focus changed the backlog"
+    );
+    let op = lodestash_protocol::find_op("set_appraise_focus").expect("in the catalog");
+    assert_eq!(
+        op.audience,
+        lodestash_protocol::Audience::Ui,
+        "never an agent's"
+    );
+}
+
 /// The estimate asks for a confirm only when a run would be billed: cloud tagging configured,
 /// at an endpoint not known to be free. Its call count is the queue under the per-run cap, and
 /// the key is never in it.

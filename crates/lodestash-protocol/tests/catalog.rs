@@ -186,6 +186,7 @@ fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
             "set_active_project",
             "set_active_taxonomy",
             "set_agent_tool",
+            "set_appraise_focus",
             "set_confirmed",
             "set_favorite",
             "set_package_keep_cached",

@@ -8,13 +8,17 @@ use lodestash_core::types::AssetStatus;
 use lodestash_protocol::dto::*;
 use lodestash_protocol::{codes, ApiError};
 
-use lodestash_core::catalog::{CatalogReader, StageFailure, StageKey};
+use lodestash_core::catalog::{AppraiseFocus, CatalogReader, StageFailure, StageKey};
 
 use super::{core_err, invalid};
 use crate::jobs::{Job, JobState};
 use crate::read_sql::{LibraryQuery, LibrarySort};
 use crate::writer::Op;
 use crate::{Engine, Origin};
+
+/// The most ids one tier of the appraisal focus keeps (UI-SPEC §3: the list is inlined into every
+/// queue query).
+pub(crate) const FOCUS_CAP: usize = 500;
 
 /// The label of the whole-backlog job — also how a second request finds the one already there.
 const WHOLE_BACKLOG: &str = "Identify the backlog";
@@ -324,6 +328,22 @@ impl Engine {
             },
             ("write_failed", "The confirmation was not saved."),
         )
+    }
+
+    /// `set_appraise_focus` (UI-SPEC §3): the screen's assets, then the rest of what is browsed,
+    /// go first in the next pass's queues. Shared state, never a writer command — browsing must
+    /// not wait behind a running pass — and order only. Each tier is cut to [`FOCUS_CAP`]: the
+    /// ids are inlined into every queue query, and a hint needs no more.
+    pub(crate) fn appraise_focus(&self, args: AppraiseFocusArgs) -> Result<Done, ApiError> {
+        let cap = |mut ids: Vec<i64>| {
+            ids.truncate(FOCUS_CAP);
+            ids
+        };
+        self.set_appraise_focus(AppraiseFocus {
+            visible: cap(args.visible),
+            filtered: cap(args.filtered),
+        });
+        Ok(Done {})
     }
 
     /// `cloud_run_estimate` (AI-PIPELINE §5.1): would an Identify run spend money, and on how

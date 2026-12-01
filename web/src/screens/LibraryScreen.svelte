@@ -17,6 +17,7 @@
   import LibraryToolbar from "../features/library/LibraryToolbar.svelte";
   import Pager from "../features/library/Pager.svelte";
   import UnidentifiedBanner from "../features/library/UnidentifiedBanner.svelte";
+  import UnavailableBanner, { type UnavailableLibrary } from "../features/library/UnavailableBanner.svelte";
   import type { LibraryView } from "../features/library/view";
   import QuickLook from "../features/quicklook/QuickLook.svelte";
   import type { Locator } from "../features/relink/locate.svelte";
@@ -71,6 +72,10 @@
     scope = "all libraries",
     unidentified = 0,
     nudgeDismissed = false,
+    unavailableLibraries = [],
+    onrelinklibrary,
+    ondismissunavailable,
+    onviewport,
     view,
     filters = NO_FILTERS,
     traitOptions = [],
@@ -159,6 +164,13 @@
     total?: number;
     /** What the result is drawn from: "all libraries", or a library's name. */
     scope?: string;
+    /** Libraries whose folder cannot be reached and whose band is not dismissed (UI-SPEC §11.1). */
+    unavailableLibraries?: readonly UnavailableLibrary[];
+    /** An unavailable library's Relink…: Settings → WATCHED SOURCES. */
+    onrelinklibrary?: (id: number) => void;
+    ondismissunavailable?: (id: number) => void;
+    /** The grid's cards in view, as they change (`AssetGrid` `onviewport`): what appraisal reaches first (UI-SPEC §3). */
+    onviewport?: (ids: number[] | null) => void;
     /** Unidentified assets in the library — the nudge. */
     unidentified?: number;
     nudgeDismissed?: boolean;
@@ -417,6 +429,7 @@
   {#if head}
     {@render head()}
   {:else}
+  <UnavailableBanner libraries={unavailableLibraries} onrelink={onrelinklibrary} ondismiss={ondismissunavailable} />
   {#if !nudgeDismissed}
     <UnidentifiedBanner count={unidentified} {onidentify} ondismiss={ondismissnudge} />
   {/if}
@@ -574,6 +587,7 @@
         {onpack}
         ontag={onsearchtag}
         onedge={crossPage}
+        {onviewport}
       />
     {/if}
 {/snippet}

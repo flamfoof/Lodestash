@@ -126,7 +126,16 @@
         <TypeMark tone={typeTone(asset.media_type)} size="md" />
         <PanelTitle text={asset.name} unknown={unidentified} data-anchor={anchor("inspector.name")} />
       </div>
-      <StatusLine {status} suffix={typeLabel(asset.media_type)} rule data-anchor={anchor("inspector.status")} ruleAttrs={{ "data-anchor": anchor("inspector.rule") }} />
+      <StatusLine {status} suffix={typeLabel(asset.media_type)} rule data-anchor={anchor("inspector.status")} ruleAttrs={{ "data-anchor": anchor("inspector.rule") }}>
+        {#snippet trailing()}
+          <!-- The person's Confirm (DATA-MODEL §8; KANBAN R8) — never an agent's. -->
+          {#if status === "confirmed"}
+            <TextLink tone="dim" hover="text" title="Back to the status its appraisal earned" onclick={() => run("confirm")} data-confirm="off" data-anchor={anchor("inspector.confirm")}>Unconfirm</TextLink>
+          {:else}
+            <TextLink tone="gold" hover="text" title="Mark it Confirmed — you have checked its tags" onclick={() => run("confirm")} data-confirm="on" data-anchor={anchor("inspector.confirm")}>◆ Confirm</TextLink>
+          {/if}
+        {/snippet}
+      </StatusLine>
     </header>
 
     <StatList rows={statRows(asset)} anchors={anchored ? { row: "inspector.stat", key: "inspector.stat.key", value: "inspector.stat.value" } : {}} />

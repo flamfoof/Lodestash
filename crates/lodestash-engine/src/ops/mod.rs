@@ -1176,6 +1176,10 @@ impl Operations for Engine {
         self.confirm(input)
     }
 
+    fn set_appraise_focus(&self, _: &Caller, input: AppraiseFocusArgs) -> Result<Done, ApiError> {
+        self.appraise_focus(input)
+    }
+
     fn cloud_run_estimate(&self, _: &Caller, _: NoInput) -> Result<CloudEstimate, ApiError> {
         self.cloud_estimate()
     }

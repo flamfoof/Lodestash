@@ -118,13 +118,25 @@ thumbnail, its measurements (size, triangles, length), duplicate checks and, wit
 **Identified** once it has both tags and an embedding.
 
 Appraisal runs in the background after a scan. You do not have to wait for it: browse, search and
-stage while it works. Search gets better as it goes. The top bar's **Identified** meter shows how far it has got, and the **Identify** screen
+stage while it works. Search gets better as it goes, and what the Library shows is appraised first:
+the cards on screen, then the rest of the page. The top bar's **Identified** meter shows how far it has got, and the **Identify** screen
 ("Appraise the Backlog") shows the backlog by library, with **⏸ Pause** / **▶ Resume** and
 **✦ Appraise** for one library. If an appraisal step fails for some assets, the screen says how
 many, and **Retry failed** tries them again.
 
 Without the local models, appraisal still makes thumbnails and measurements. Assets then stay
 Unidentified, and AI search cannot see them, until the models are installed.
+
+### Confirmed: you checked it
+
+**Confirmed** is the last status, and only you set it: it says you looked at an asset's tags and
+they are right. Appraisal never sets it, and neither does an agent, even one whose tag writes you
+approved. To confirm one asset, select it and click **◆ Confirm** at the end of its status line in
+the inspector. To confirm several, pick them and click **◆ Confirm** in the bar above the grid.
+When every pick is Confirmed already, the button reads **◇ Unconfirm**, and the inspector shows
+**Unconfirm**. Unconfirming returns an asset to the status its appraisal earned. Both are undone
+by **Undo** on their message, or `Ctrl+Z`. The sidebar's **Confirmed** filter lists what you have
+confirmed.
 
 ---
 
@@ -164,7 +176,8 @@ switch to Tags to sort.
 - **Type tabs** under the top bar: **All · Models · Materials · Sounds · Images** (Images also
   holds textures, sprites and fonts).
 - **The sidebar**: **STATUS** (All, Unidentified, Identified, Confirmed) and **LIBRARIES** (one row
-  per library). Clicking **Library** at the top of the sidebar clears every filter.
+  per library). Clicking **Library** at the top of the sidebar clears every filter. A library whose
+  folder cannot be reached has a red **✕** before its name and is dimmed; it can still be chosen.
 - **Favorites** in the toolbar shows only your starred assets. `F` stars or unstars the selection.
 - **⚑ Filters** in the toolbar: **TRAIT**, **TRIANGLES** (models), **FILE SIZE** (the S / M / L / XL
   badges, whose thresholds you set in **Settings → FILE-SIZE LABELS**) and **APPRAISAL**
@@ -520,7 +533,8 @@ folders and files, so read them before you share them.
 | **Lodestash is already open** | Another Lodestash has your catalog. If no window is open, an agent started one in the background. It closes 30 minutes after its last request, or quit the agent's host. |
 | **AI search needs a model** | Download the ONNX Runtime and a model in **Settings → IDENTIFY PROFILE** ([Local AI](#local-ai)). |
 | AI search misses assets you know are there | They are still Unidentified. The **Identify** screen shows the backlog. |
-| Cards show *file unavailable* | Quick Look (`Space`) on the card says why. If one file moved, **Locate…** finds it again. If the whole library's folder or drive is gone, plug it back in, or use **Relink library…** (it opens **Settings → WATCHED SOURCES**, where **Relink…** moves the library to its new folder). The assets stay listed meanwhile. |
+| A red band: *<library> is unavailable — N assets are still listed, but their files cannot be reached* | The library's folder or drive is gone. Plug the drive back in, or click **Relink…** on the band: it opens **Settings → WATCHED SOURCES**, where **Relink…** moves the library to its new folder. The library's row in the sidebar has a red **✕** meanwhile, and its cards show *file unavailable*. Everything Lodestash knows about the assets still reads, and nothing is removed. **✕** at the band's end hides it until you restart. |
+| Cards show *file unavailable* | Quick Look (`Space`) on the card says why. If one file moved, **Locate…** finds it again. If the whole library is gone, the band above says so (the row above). |
 | A pack says **archive missing** | **Retarget…** ([Packs](#a-packs-archive-moved-retarget)). |
 | An import did not show up in Unity | Switch to the Unity editor. Unity imports new files when it gets focus. |
 | Pink materials or missing meshes after an import | See *references could not be kept* under [When it is done](#when-it-is-done). |
@@ -537,6 +551,4 @@ folders and files, so read them before you share them.
 - **Unity: Level 1 only.** Lodestash copies files into the project. The editor plugin comes in 1.1.
   Prefabs, scripts and animators are not imported themselves.
 - **No Unreal or Godot support** yet.
-- **Assets cannot be marked Confirmed** in this version. The **Confirmed** filter lists only assets
-  confirmed in an earlier version.
 - **The MCP server over HTTP listens on this PC only.**

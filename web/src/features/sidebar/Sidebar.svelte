@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { NAV, type BadgeCounts, type NavId, type StatusFacet } from "../../app/shell";
+  import { NAV, type BadgeCounts, type LibraryOption, type NavId, type StatusFacet } from "../../app/shell";
   import { Badge, Button, Divider, IconButton, ListRow, Popover, Rail, RailHeading } from "../../ui";
 
   /**
@@ -22,7 +22,7 @@
     route: NavId;
     badges: BadgeCounts;
     status: { value: StatusFacet; counts: Record<StatusFacet, number> };
-    libraries: { value: string; options: { id: string; label: string; count: number }[] };
+    libraries: { value: string; options: LibraryOption[] };
     onnavigate?: (id: NavId) => void;
     onstatus?: (value: StatusFacet) => void;
     onlibrary?: (id: string) => void;
@@ -83,12 +83,17 @@
     <section class="group" aria-labelledby="{uid}-{anchored}-libraries">
       <RailHeading id="{uid}-{anchored}-libraries" text="LIBRARIES" />
       {#each libraries.options as lib (lib.id)}
+        {@const gone = anchored && lib.unavailable !== undefined}
+        <!-- A library whose folder cannot be reached: a red ✕, the row dimmed — it still selects (UI-SPEC §0.2). -->
         <ListRow
           variant="facet"
           label={lib.label}
           count={lib.count}
           current={lib.id === libraries.value}
+          unavailable={lib.unavailable}
           onclick={() => onlibrary?.(lib.id)}
+          data-anchor={gone ? "sidebar.library.unavailable" : undefined}
+          markAttrs={{ "data-anchor": gone ? "sidebar.library.unavailable.mark" : undefined }}
         />
       {/each}
     </section>

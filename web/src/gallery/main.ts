@@ -84,6 +84,8 @@ const LIBRARY: Record<string, LibraryProps> = {
   // `library+missing`: the Humble library, where ui_frame_gold's file cannot be reached — the plate;
   // `quicklook+unreachable`: its Quick Look — the panel over the hatched stage
   "#library-missing": { library: "4" },
+  // `library+unavailable` (KANBAN R8): the Humble library's folder gone — the band, the sidebar's ✕, the plates
+  "#library-unavailable": { libraryGone: "Humble" },
   "#quicklook-unreachable": { quickLook: 15 },
   // `quicklook+archive` (designs 10 §3): RPG SFX's archive gone — rock_pickup_01's Quick Look, Retarget…
   "#quicklook-archive": { archiveGone: "RPG SFX", quickLook: 8 },

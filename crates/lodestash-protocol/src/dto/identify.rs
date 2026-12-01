@@ -155,6 +155,19 @@ pub struct SetConfirmedArgs {
     pub on: bool,
 }
 
+/// `set_appraise_focus` (UI-SPEC §3): where the person is looking, so appraisal reaches it
+/// first. Order only: every unidentified asset stays in the queue.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct AppraiseFocusArgs {
+    /// The assets on screen now, in the order they are drawn — appraised first. At most 500.
+    #[serde(default)]
+    pub visible: Vec<i64>,
+    /// The rest of what the person is browsing (the page around the screen), in its own order —
+    /// appraised next. At most 500. Both empty: newest first again.
+    #[serde(default)]
+    pub filtered: Vec<i64>,
+}
+
 /// `cloud_run_estimate` — whether an Identify run would spend money, and on how much
 /// (AI-PIPELINE §5.1).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]

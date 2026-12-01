@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button, Icon, Input, Text, TextLink, Toolbar } from "../../ui";
-  import { intentFor, whyNot, type ActionArgs, type AssetActionId, type AssetIntent } from "../asset/actions";
+  import { allConfirmed, intentFor, whyNot, type ActionArgs, type AssetActionId, type AssetIntent } from "../asset/actions";
   import type { AssetSummary, ProjectRef } from "../asset/model";
   import { userStatus } from "../asset/present";
 
@@ -20,6 +20,9 @@
    *
    * With three or four picked it offers **⇔ Compare N** (`compare`; UI-SPEC §13): two picks open
    * Compare by themselves, more only when asked, so picking for a bulk action never reflows the grid.
+   *
+   * **◆ Confirm** marks every pick Confirmed — the person checked them (DATA-MODEL §8); on a set that
+   * is Confirmed already it reads and does **◇ Unconfirm** (KANBAN R8).
    *
    * **✎ Edit tags…** and **⟡ Collection…** open the tag editor and Add to collection… on the pick
    * set (UI-SPEC §2 items 4a, 4b) — the same intents the context menu sends.
@@ -52,6 +55,7 @@
 
   const ctx = $derived({ targets, project });
   const staged = $derived(targets.length > 0 && targets.every((a) => a.staged));
+  const confirmed = $derived(allConfirmed(targets));
   const skipped = $derived(targets.filter((a) => userStatus(a.status) === "unidentified").length);
   const skipNote = $derived(skipped > 0 ? ` — ${skipped} Unidentified ${skipped === 1 ? "is" : "are"} skipped` : "");
 
@@ -84,6 +88,12 @@
     </span>
     <Button variant="quiet-gold" size="bar" title="Add this tag to the selection{skipNote}" onclick={() => run("tag-add", { tag })} data-anchor="bulk.add">+ Add tag</Button>
     <Button size="bar" title="Remove this tag from the selection{skipNote}" onclick={() => run("tag-remove", { tag })} data-anchor="bulk.remove">− Remove tag</Button>
+    <!-- The person's Confirm (KANBAN R8): on every pick, or — when each is Confirmed — back to what its appraisal earned. -->
+    {#if confirmed}
+      <Button size="bar" title="Back to the status their appraisal earned" onclick={() => run("confirm")} data-bulk-confirm="off">◇ Unconfirm</Button>
+    {:else}
+      <Button variant="quiet-gold" size="bar" title="Mark the picks Confirmed — you have checked their tags" onclick={() => run("confirm")} data-bulk-confirm="on" data-anchor="bulk.confirm">◆ Confirm</Button>
+    {/if}
     {#if stageable}
       <Button variant="quiet-gold" size="bar" icon="action-stage" iconBox="8" onclick={() => run("stage")} data-anchor="bulk.stage">
         {staged ? "Unstage all" : "Stage all"}

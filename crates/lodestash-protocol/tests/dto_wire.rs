@@ -199,6 +199,7 @@ fn every_field_a_settings_write_may_omit_fails_closed() {
         "agent_bytes_released": ["visual"],
         "mcp_http_enabled": true, "mcp_http_port": 4320,
         "mcp_vocabulary_policy": "controlled",
+        "agent_producer_id": "codex@this-pc",
     });
     let fields = full.as_object().unwrap();
     let parsed: Settings = serde_json::from_value(full.clone()).unwrap();
@@ -228,6 +229,7 @@ fn every_field_a_settings_write_may_omit_fails_closed() {
             "mcp_http_port",
             "mcp_vocabulary_policy",
             "agent_destinations",
+            "agent_producer_id",
             // Absent is "no": nothing is removed, enabled, started or released.
             "clear_api_key",
             "api_tagging_enabled",
@@ -263,6 +265,10 @@ fn every_field_a_settings_write_may_omit_fails_closed() {
     assert!(!s.agents.mcp_http_enabled, "absent never starts a server");
     assert_eq!(s.agents.mcp_http_port, None, "unchanged");
     assert_eq!(s.agents.mcp_vocabulary_policy, None, "unchanged");
+    assert_eq!(
+        s.agents.agent_producer_id, None,
+        "unchanged — never a producer nobody chose"
+    );
     assert_eq!(
         s.agents.agent_destinations, None,
         "unchanged — never a new consent"

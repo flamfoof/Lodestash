@@ -11,6 +11,9 @@
    * - `facet` — a filter value: a diamond dot in its colour, label, a dim mono count; the chosen one
    *   is `aria-pressed` with the gold rail.
    * State is rail + fill + announced state, never colour alone.
+   * A facet whose subject cannot be reached (`unavailable`, the reason — a library whose folder is
+   * gone, UI-SPEC §0.2) draws a red ✕ before its label and dims; it still selects, and the reason
+   * is its tooltip and part of its name.
    * In the 48 px icon rail (a `rail` container narrower than 100 px) a nav row shows only its icon;
    * its label stays its accessible name and its tooltip, its count moves to the rail's flyout.
    */
@@ -21,6 +24,8 @@
     dot,
     count,
     current = false,
+    unavailable,
+    markAttrs = {},
     trailing,
     ...rest
   }: HTMLButtonAttributes & {
@@ -31,6 +36,10 @@
     dot?: string;
     count?: number | string;
     current?: boolean;
+    /** Why the facet's subject cannot be reached: drawn as a red ✕ and a dimmed row. */
+    unavailable?: string;
+    /** Reach the ✕ (the contract gate marks it). */
+    markAttrs?: Record<string, string | undefined>;
     trailing?: Snippet;
   } = $props();
 </script>
@@ -39,9 +48,11 @@
   type="button"
   class="row {variant}"
   class:current
+  class:unavailable={unavailable !== undefined}
   aria-current={variant === "nav" && current ? "page" : undefined}
   aria-pressed={variant === "facet" ? current : undefined}
-  title={variant === "nav" ? label : undefined}
+  aria-label={unavailable !== undefined ? `${label} — unavailable` : undefined}
+  title={variant === "nav" ? label : unavailable}
   {...rest}
 >
   {#if variant === "nav"}
@@ -49,6 +60,7 @@
   {:else if dot}
     <span class="dot" style:--row-dot={dot}></span>
   {/if}
+  {#if unavailable !== undefined}<span class="gone" aria-hidden="true" {...markAttrs}>✕</span>{/if}
   <span class="label">{label}</span>
   {#if count !== undefined}<span class="count">{count}</span>{/if}
   {#if trailing}<span class="trailing">{@render trailing()}</span>{/if}
@@ -88,6 +100,16 @@
   .current {
     color: var(--ls-text);
     border-left-color: var(--ls-gold);
+  }
+
+  .unavailable:not(.current) {
+    color: var(--ls-text-dim);
+  }
+
+  .gone {
+    flex: none;
+    font-size: var(--fs-10);
+    color: var(--ls-danger);
   }
 
   .nav.current {

@@ -30,6 +30,7 @@ export type AssetActionId =
   | "tag-add"
   | "tag-remove"
   | "identify"
+  | "confirm"
   | "find-similar"
   | "trash"
   | "delete"
@@ -41,7 +42,7 @@ export interface AssetIntent {
   readonly action: AssetActionId;
   /** The assets it acts on, in the order they were given. Never empty. */
   readonly ids: readonly number[];
-  /** `favorite` and `stage`: the state to set (a toggle resolved against the targets). */
+  /** `favorite`, `stage` and `confirm`: the state to set (a toggle resolved against the targets). */
   readonly on?: boolean;
   /** `tag-add` and `tag-remove`: the tag's name, trimmed. Its normal form is the engine's to decide. */
   readonly tag?: string;
@@ -78,6 +79,8 @@ export interface ActionDef {
 const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 const one = (ctx: ActionContext) => (ctx.targets.length === 1 ? undefined : "Select a single asset");
 const every = (ctx: ActionContext, flag: "favorite" | "staged") => ctx.targets.length > 0 && ctx.targets.every((a) => a[flag]);
+/** Every target is Confirmed already: the toggle reads, and does, Unconfirm. */
+export const allConfirmed = (targets: readonly AssetSummary[]) => targets.length > 0 && targets.every((a) => a.status === "confirmed");
 const unidentified = (a: AssetSummary) => userStatus(a.status) === "unidentified";
 const identified = (a: AssetSummary) => !unidentified(a);
 const plural = (ctx: ActionContext, singular: string) => (ctx.targets.length > 1 ? `${singular}s` : singular);
@@ -152,6 +155,13 @@ export const ACTIONS: Record<AssetActionId, ActionDef> = {
   identify: {
     label: (ctx) => (ctx.targets.every(unidentified) ? "Identify" : "Re-identify"),
     icon: "action-ai-sieve",
+  },
+  // The person's Confirm (DATA-MODEL §8; KANBAN R8): "I checked these tags". A toggle over the
+  // targets as ★ is; any status may be confirmed (Identify mode confirms what was hand-tagged), and
+  // Unconfirm returns each to what its appraisal earned. Never an agent's: no MCP tool sets it.
+  confirm: {
+    label: (ctx) => (allConfirmed(ctx.targets) ? "Unconfirm" : "Confirm"),
+    on: (ctx) => !allConfirmed(ctx.targets),
   },
   "find-similar": {
     label: () => "Find similar",

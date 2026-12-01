@@ -157,6 +157,8 @@ export const tagFacet = (counts: Pick<LibraryCounts, "tags"> | undefined): Trait
 export function libraryResources(client: Client) {
   return {
     counts: () => opResource(client, "library_counts", {}, ["catalog"]),
+    /** The libraries as sources, with whether each one's folder can be reached (UI-SPEC §11.1). */
+    sources: () => opResource(client, "list_sources", {}, ["catalog"]),
     /** The person's named collections — not the staging tray, which `list_collections` also lists. */
     collections: (): ResourceSpec<CollectionCard[]> => through(opResource(client, "list_collections", {}, ["catalog"]), (d) => d.collections.filter((c) => !c.is_staging)),
     page: (args: QueryAssetsArgs): ResourceSpec<LibraryPage> =>
@@ -190,6 +192,8 @@ export function libraryMutations(client: Client) {
   const catalog = ["catalog"] as const;
   return {
     favorite: opMutation(client, "set_favorite", catalog),
+    /** The person's Confirm (DATA-MODEL §8): `confirmed`, or back to what was earned. Undoable. */
+    confirm: opMutation(client, "set_confirmed", catalog),
     /** Remove (ADR-0027): out of the library, into the Trash, the file untouched. Undoable. */
     remove: opMutation(client, "trash_assets", catalog),
     restore: opMutation(client, "restore_assets", catalog),

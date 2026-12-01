@@ -802,14 +802,33 @@ agent ticks its own card, and no two batches in a wave share a file.
   account-sync tip and the old bytes switch gone; Backups marked `<!-- R5 -->` until R5 lands.
   README's **Install** section; `CHANGELOG.md` with 1.0.0's contents and known limits; HANDOFF
   §3 and §5 point at them. Docs only.)*
-- [ ] **R8** Spec gaps found writing the guide (R6's report, 2026-12-01) — the app falls short of
+- [x] **R8** Spec gaps found writing the guide (R6's report, 2026-12-01) — the app falls short of
   its own spec: (a) no way to mark an asset **Confirmed**, though the lifecycle ends there
   (DATA-MODEL §8) and the sidebar offers a Confirmed filter; (b) an unavailable library has no
   banner and no sidebar ✕ (UI-SPEC §11.1, §0.2); (c) appraisal does not follow the screen —
-  `Engine::set_appraise_focus` has no caller outside tests (UI-SPEC §3)
-- [ ] **R9** Agent approvals as specified (R6's report): the approval modal with a per-asset tag
+  `Engine::set_appraise_focus` has no caller outside tests (UI-SPEC §3). *As built 2026-12-01
+  ([plan](superpowers/plans/2026-12-01-r8-spec-gaps.md)), each drawn first (state
+  `library+unavailable`; anchors `inspector.confirm`, `bulk.confirm`): (a) the inspector's status
+  line ends in **◆ Confirm** / **Unconfirm** and the bulk bar gains **◆ Confirm** / **◇ Unconfirm**,
+  through the existing `Ui` `set_confirmed` — now logged (`Catalog::set_confirmed_logged`, op kind
+  `set_confirmed`, only the assets it changed) so Undo and Ctrl-Z reverse it; no MCP tool. (b) a
+  danger band per unavailable library over the Library (**Relink…** → Settings, ✕ for the
+  session) and a red ✕ on its dimmed sidebar row, from `list_sources`' `state`. (c) new `Ui` read
+  `set_appraise_focus` (`POST /v1/identify/focus`) feeds `Engine::set_appraise_focus`; the
+  Library sends the cards in view, then the rest of the page, 400 ms after it settles
+  (`features/library/focus.ts`).*
+- [x] **R9** Agent approvals as specified (R6's report): the approval modal with a per-asset tag
   diff (UI-SPEC §11.6b) — today a waiting job is a line in the jobs dock and AGENT REQUESTS shows
   only its label; and a setting for `agent_producer_id` instead of editing `config.json`
+  *(drawn and built 2026-12-01, [plan](superpowers/plans/2026-12-01-r9-approvals.md)): the
+  approval prompt (`ApprovalDialog`, `ApprovalFlow`) opens by itself on a waiting request, oldest
+  first, and from **Review…** in the jobs dock and AGENT REQUESTS; it shows the engine's new
+  `approval_preview` (`Ui`, read-only: per asset the agent's tags added / removed / kept against
+  what is stored now, the caption, other sources left, a stale revision) with Later, Deny and
+  Approve; Approve keeps the one-second focus guard, armed again when the prompt opens. Settings →
+  MCP → AGENT VOCABULARY's **Agent producer** writes `agent_producer_id` through `update_settings`
+  (`agent_producer_problem`: never one of the app's taggers' names), re-checked when a waiting
+  write is approved. States `approval`, `jobs+waiting`.)*
 - [ ] **R10** First appraisal at 100k takes about 19.5 h (R5's measurement, IDENTIFICATION-AND-SEARCH
   §9): the idle lane embeds about 1.5 vectors/s per space (8 assets every 4 s by design), and a kick
   spends 58 ms per unit re-counting the backlog for its progress bar. Raise the idle lane's pace
