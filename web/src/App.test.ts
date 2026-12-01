@@ -2591,3 +2591,109 @@ describe("Compare beyond the Library (UI-SPEC §13; designs 10 §1)", () => {
     expect(net.to("/v1/assets/trash")).toEqual([]); // asked first
   });
 });
+
+// R9 (UI-SPEC §11.6b): an agent's request opens the approval prompt by itself, with the diff the
+// engine worked out (`approval_preview`); Approve ignores its first second; Later leaves it waiting.
+import { vi as r9vi } from "vitest";
+import { approvals as r9approvals } from "./app/approvals.svelte";
+
+describe("an agent's request and the approval prompt (UI-SPEC §11.6b; R9)", () => {
+  async function flush() {
+    for (let i = 0; i < 6; i++) {
+      await settle();
+      flushSync();
+    }
+  }
+  const WAIT = { job_id: "w1", kind: "write_tags", label: "Write tags on 1 asset(s) as ai:codex@this-pc", origin: "agent", state: "awaiting_approval", done: 0, total: 0, cancellable: true, started_at_ms: 1 };
+  const PREVIEW = {
+    job_id: "w1",
+    kind: "write_tags",
+    label: WAIT.label,
+    origin: "agent",
+    asked_at_ms: 1,
+    producer: "ai:codex@this-pc",
+    assets_total: 1,
+    vocabulary: [],
+    files: null,
+    assets: [
+      {
+        asset_id: 1,
+        name: "Beaver_LowPoly",
+        media_type: "model_3d",
+        mode: "replace_producer",
+        other_tags: 2,
+        stale: false,
+        description: { before: null, after: "A low-poly beaver." },
+        tags: [
+          { namespace: "subject", value: "beaver", source: "ai:codex@this-pc", change: "keep", reason: null },
+          { namespace: "subject", value: "rodent", source: "ai:codex@this-pc", change: "add", reason: null },
+          { namespace: "subject", value: "dog", source: "ai:codex@this-pc", change: "remove", reason: null },
+        ],
+      },
+    ],
+  };
+  let decided: string[];
+  const panel = () => document.querySelector<HTMLElement>("[data-approval]");
+  const press = (attr: string) => document.querySelector<HTMLButtonElement>(`[${attr}]`)!.click();
+
+  beforeEach(() => {
+    decided = [];
+    r9approvals.close();
+    const base = net.respond!;
+    net.respond = (req) => {
+      const path = req.url.split("?")[0];
+      if (path === "/v1/jobs/w1/preview")
+        return server.jobs.active.length > 0 ? { json: PREVIEW } : { status: 409, json: { error: { code: "conflict", message: "this job is not waiting for approval — it is done" } } };
+      const answer = /^\/v1\/jobs\/w1\/(approve|deny)$/.exec(path);
+      if (answer) {
+        decided.push(answer[1]);
+        server.jobs = { active: [], recent: [] };
+        return { json: { job_id: "w1", kind: "write_tags", state: answer[1] === "approve" ? "queued" : "cancelled", progress: 0, summary: WAIT.label } };
+      }
+      return base(req);
+    };
+  });
+  afterEach(() => r9vi.restoreAllMocks());
+
+  it("a waiting request opens it by itself with what it would write; Approve ignores its first second, then approves, and it closes", async () => {
+    server.jobs = { active: [WAIT], recent: [] };
+    await ready();
+    await flush();
+    const p = panel()!;
+    expect(p).not.toBeNull();
+    expect(p.textContent).toContain("An agent is asking to write tags");
+    expect([...p.querySelectorAll<HTMLElement>("[data-change]")].map((c) => c.textContent)).toEqual(["subject:beaver", "+ subject:rodent", "− subject:dog"]);
+    expect(p.textContent).toContain("A low-poly beaver.");
+    expect(net.to("/v1/jobs/w1/preview").length).toBeGreaterThan(0);
+    press("data-approval-approve");
+    await flush();
+    expect(decided).toEqual([]); // landed as the prompt appeared: not the person's yes
+    const later = Date.now() + 1500;
+    r9vi.spyOn(Date, "now").mockImplementation(() => later);
+    press("data-approval-approve");
+    await flush();
+    expect(decided).toEqual(["approve"]);
+    expect(panel()).toBeNull();
+    expect(toasts()).toContain(`Approved: ${WAIT.label}`);
+  });
+
+  it("Later leaves it waiting in the dock; the dock's Review… opens it again, and Deny there denies", async () => {
+    server.jobs = { active: [WAIT], recent: [] };
+    await ready();
+    await flush();
+    press("data-approval-later");
+    await flush();
+    expect(panel()).toBeNull();
+    expect(decided).toEqual([]);
+    const row = document.querySelector<HTMLElement>('[data-jobs] [data-job="w1"]')!;
+    expect(row.textContent).toContain("waiting for your approval");
+    row.querySelector<HTMLButtonElement>("[data-jobs-review]")!.click();
+    await flush();
+    expect(panel()).not.toBeNull();
+    press("data-approval-deny");
+    await flush();
+    expect(decided).toEqual(["deny"]);
+    expect(panel()).toBeNull();
+    expect(toasts()).toContain(`Denied: ${WAIT.label}`);
+  });
+});

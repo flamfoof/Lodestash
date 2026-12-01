@@ -49,6 +49,7 @@ macro_rules! json_answers {
 
 json_answers!(
     AssetEvidence,
+    ApprovalPreview,
     Vocabulary,
     AssetPage,
     SimilarAssets,
@@ -676,6 +677,11 @@ operations! {
         "Approve a job that is waiting on the person; the work it parked starts.";
     deny_job: POST "/v1/jobs/{job_id}/deny" (JobArgs) -> JobStatus, Ui, Write,
         "Deny a job that is waiting on the person; it is cancelled for good.";
+    approval_preview: GET "/v1/jobs/{job_id}/preview" (JobArgs) -> ApprovalPreview, Ui, Read,
+        "What a job waiting on the person would do, worked out from its parked request against \
+         what the catalog holds now: per asset, the tags it adds, removes or keeps and the \
+         caption it writes; a proposal's vocabulary changes; an export's or import's \
+         destination. Writes, runs and decides nothing.";
     bridge_status: GET "/v1/bridge" (NoInput) -> BridgeStatus, Ui, Read,
         "What agents and the Unity plugin can reach: the port, the tool switches, byte release.";
     mcp_server_status: GET "/v1/settings/mcp" (NoInput) -> McpServerStatus, Ui, Read,

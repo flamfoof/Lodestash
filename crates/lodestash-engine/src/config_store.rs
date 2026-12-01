@@ -716,6 +716,7 @@ pub fn settings_of(c: &AppConfig) -> Settings {
             mcp_http_enabled: c.mcp_http_enabled,
             mcp_http_port: Some(c.mcp_http_port),
             mcp_vocabulary_policy: Some(c.vocabulary_policy().as_str().to_string()),
+            agent_producer_id: c.agent_producer_id.clone(),
         },
         storage: StorageSettings {
             cache_extracted: c.cache_extracted,
@@ -786,8 +787,14 @@ pub fn apply_cloud(s: CloudSettings, c: &mut AppConfig) {
 }
 
 /// `mcp_http_port` absent keeps the stored port; the engine refuses a port outside 1024–65535
-/// before it gets here (`Engine::save_settings`).
+/// before it gets here (`Engine::save_settings`). `agent_producer_id` absent keeps the stored id,
+/// blank clears it, anything else is stored trimmed — the engine refuses an id
+/// `agent_producer_problem` names before it gets here.
 pub fn apply_agents(s: AgentSettings, c: &mut AppConfig) {
+    if let Some(id) = s.agent_producer_id {
+        let id = id.trim();
+        c.agent_producer_id = (!id.is_empty()).then(|| id.to_string());
+    }
     c.mcp_disabled_tools = s.mcp_disabled_tools;
     c.mcp_bytes_enabled = s.mcp_bytes_enabled;
     if let Some(list) = s.agent_destinations {
@@ -1679,6 +1686,46 @@ mod tests {
             again.read(|c| c.vocabulary_policy()),
             VocabularyPolicy::Open
         );
+    }
+
+    /// The agent producer (R9) is a setting: read back as stored, kept by a write that leaves it
+    /// out, stored trimmed, cleared by a blank one — and written to `config.json`.
+    #[test]
+    fn the_agent_producer_is_a_setting_kept_trimmed_and_cleared_by_a_blank() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let path = dir.path().join("config.json");
+        let store = ConfigStore::open(&path, false);
+        assert_eq!(
+            store.settings().agents.agent_producer_id,
+            None,
+            "none by default"
+        );
+
+        let mut s = store.settings();
+        s.agents.agent_producer_id = Some("  codex@this-pc ".into());
+        let read = store.set_settings(s).expect("saved");
+        assert_eq!(
+            read.agents.agent_producer_id.as_deref(),
+            Some("codex@this-pc")
+        );
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved["agent_producer_id"], "codex@this-pc");
+
+        let mut s = store.settings();
+        s.agents.agent_producer_id = None;
+        let read = store.set_settings(s).expect("saved");
+        assert_eq!(
+            read.agents.agent_producer_id.as_deref(),
+            Some("codex@this-pc"),
+            "a write that leaves it out keeps it"
+        );
+
+        let mut s = store.settings();
+        s.agents.agent_producer_id = Some("   ".into());
+        let read = store.set_settings(s).expect("saved");
+        assert_eq!(read.agents.agent_producer_id, None, "a blank clears it");
+        assert_eq!(store.read(|c| c.agent_producer_id.clone()), None);
     }
 
     /// A brand-new config is `extend_with_approval`, and is written at once with that answer: a

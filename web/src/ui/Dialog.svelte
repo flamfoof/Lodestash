@@ -41,6 +41,11 @@
    * `stats` is Pack stats' (UI-SPEC §15, contract state `packstats`): 620 px of content inside 22 px
    * of padding and the hairline; its `description` is the mono line of facts under the title.
    *
+   * `scrimCloses={false}` keeps a click on the scrim from closing a dialog Escape still closes
+   * (the approval prompt, UI-SPEC §11.6b: no click-to-dismiss — a click that misses the panel is
+   * not an answer). `tone="warning"` draws the panel's hairline in the warning colour (the same
+   * prompt: something outside the app is asking).
+   *
    * `keys` are bound in the dialog's own keymap scope for as long as it is open (Quick Look's
    * Space and ← →): a handler that returns `false` leaves the key to whatever has focus.
    * `scrimAttrs` and `panelAttrs` reach the scrim and the panel (the contract gate marks them).
@@ -53,6 +58,8 @@
     size = "sm",
     bare = false,
     dismissable = true,
+    scrimCloses = true,
+    tone,
     closeButton = true,
     keys = {},
     scrimAttrs = {},
@@ -72,6 +79,10 @@
     size?: "sm" | "md" | "wide" | "wizard" | "frame" | "palette" | "ask" | "confirm" | "stats";
     bare?: boolean;
     dismissable?: boolean;
+    /** Whether a click on the scrim closes it (when `dismissable`); Escape is unaffected. */
+    scrimCloses?: boolean;
+    /** `warning`: the panel's hairline in the warning colour. */
+    tone?: "warning";
     /** Whether the title bar carries the ✕ (a dismissable dialog's; Escape and the scrim close it either way). */
     closeButton?: boolean;
     keys?: Record<string, KeyHandler>;
@@ -124,10 +135,11 @@
   <div class="layer" class:top={size === "palette"} {@attach modal}>
     <!-- The scrim is a pointer target only; Escape is its keyboard equivalent. -->
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="scrim" class:frame={size === "frame"} class:light={size === "palette"} onclick={() => dismissable && close()} {...scrimAttrs}></div>
+    <div class="scrim" class:frame={size === "frame"} class:light={size === "palette"} onclick={() => dismissable && scrimCloses && close()} {...scrimAttrs}></div>
     <div
       class="panel {size}"
       class:bare
+      class:warning={tone === "warning"}
       role="dialog"
       aria-modal="true"
       aria-label={bare ? title : undefined}
@@ -298,6 +310,10 @@
     box-shadow: none; /* the clipped corners would cut a shadow off */
     clip-path: polygon(var(--space-16) 0, 100% 0, 100% calc(100% - var(--space-16)), calc(100% - var(--space-16)) 100%, 0 100%, 0 var(--space-16));
     animation-duration: var(--dur-300);
+  }
+
+  .panel.warning {
+    border-color: var(--ls-warning-a45);
   }
 
   .bare {

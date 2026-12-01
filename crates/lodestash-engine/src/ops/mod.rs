@@ -20,6 +20,7 @@
 //! reaches the engine).
 
 mod analysis;
+mod approval;
 mod bridge;
 mod collections;
 mod connect;
@@ -1531,6 +1532,11 @@ impl Operations for Engine {
 
     fn deny_job(&self, _: &Caller, input: JobArgs) -> Result<JobStatus, ApiError> {
         self.decide(&input.job_id, false)
+    }
+
+    // What a waiting request would do — reads only (R9, `approval.rs`).
+    fn approval_preview(&self, _: &Caller, input: JobArgs) -> Result<ApprovalPreview, ApiError> {
+        self.approval_preview(&input.job_id)
     }
 
     fn bridge_status(&self, _: &Caller, _: NoInput) -> Result<BridgeStatus, ApiError> {

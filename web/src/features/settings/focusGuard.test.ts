@@ -34,6 +34,17 @@ describe("focus guard (Approve's clickjacking guard)", () => {
     expect(guard.ready()).toBe(true);
   });
 
+  it("arming it by hand starts the same wait — the approval prompt opening by itself (R9)", () => {
+    const { guard, tick } = setup();
+    expect(guard.ready()).toBe(true);
+    guard.arm();
+    expect(guard.ready()).toBe(false);
+    tick(FOCUS_GRACE_MS - 1);
+    expect(guard.ready()).toBe(false);
+    tick(1);
+    expect(guard.ready()).toBe(true);
+  });
+
   it("once disposed, it hears nothing", () => {
     const { guard, win } = setup();
     guard.dispose();

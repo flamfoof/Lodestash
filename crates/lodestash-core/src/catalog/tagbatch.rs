@@ -22,6 +22,56 @@ pub fn ai_source(producer_id: &str) -> String {
     format!("ai:{producer_id}")
 }
 
+/// Longest agent producer id a person may set (ENGINE-API §8.3, `agent_producer_id`).
+pub const MAX_AGENT_PRODUCER_CHARS: usize = 64;
+
+/// Producers Lodestash's own taggers write as (ADR-0017), which an agent must never be credited
+/// as: a `replace_producer` write under one of them would replace that tagger's tags. Exact names…
+pub const RESERVED_PRODUCERS: &[&str] = &[
+    "legacy",
+    "legacy-agent",
+    "siglip-zeroshot",
+    "clap-zeroshot",
+    "filename",
+];
+/// …and the prefixes of the endpoint-named ones (`ollama@localhost:11434`).
+pub const RESERVED_PRODUCER_PREFIXES: &[&str] = &["ollama@", "openai-compatible@"];
+
+/// Why `id` cannot be the agent producer — the person's `agent_producer_id` — or `None` when it
+/// can: 1 to [`MAX_AGENT_PRODUCER_CHARS`] of `A–Z a–z 0–9 . _ @ : + -` (what [`source_problem`]
+/// admits in a source), and no name Lodestash's own taggers write as. Case is ignored for the
+/// reserved names: `SigLIP-ZeroShot` is the same tagger to a person reading the tag's source.
+pub fn agent_producer_problem(id: &str) -> Option<String> {
+    let n = id.chars().count();
+    if n == 0 {
+        return Some("an agent producer needs a name".to_string());
+    }
+    if n > MAX_AGENT_PRODUCER_CHARS {
+        return Some(format!(
+            "an agent producer is at most {MAX_AGENT_PRODUCER_CHARS} characters ({n} given)"
+        ));
+    }
+    if let Some(c) = id
+        .chars()
+        .find(|c| !(c.is_ascii_alphanumeric() || "._@:+-".contains(*c)))
+    {
+        return Some(format!(
+            "{c:?} cannot be in an agent producer — use letters, digits and . _ @ : + -"
+        ));
+    }
+    let lower = id.to_ascii_lowercase();
+    if RESERVED_PRODUCERS.contains(&lower.as_str())
+        || RESERVED_PRODUCER_PREFIXES
+            .iter()
+            .any(|p| lower.starts_with(p))
+    {
+        return Some(format!(
+            "{id:?} is a name Lodestash's own taggers write as — choose another, e.g. codex@this-pc"
+        ));
+    }
+    None
+}
+
 /// Every AI association source: namespaced producers, the legacy key, and the bare `ai` that
 /// pre-M26 rows (and older fixtures) carry.
 pub fn is_ai_source(source: &str) -> bool {

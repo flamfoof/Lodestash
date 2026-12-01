@@ -112,19 +112,34 @@ enum Entry {
 }
 
 impl Engine {
-    /// The producer this host's agent is configured as — the reviewer of a review, the author of
-    /// a proposal. Refused when none is configured.
-    fn configured_producer(&self) -> Result<String, ApiError> {
-        self.config_store()
+    /// The producer this host's agent is configured as — the author of a tag write, the reviewer
+    /// of a review, the proposer of vocabulary. Refused when none is set, and when the one stored
+    /// is not a producer an agent may be (a `config.json` edited by hand to one of the app's own
+    /// taggers' names): fail closed (ADR-0024), never credit an agent as Lodestash's own tagger.
+    pub(crate) fn configured_producer(&self) -> Result<String, ApiError> {
+        let id = self
+            .config_store()
             .read(|c| c.agent_producer_id.clone())
-            .filter(|p| !p.trim().is_empty())
+            .map(|p| p.trim().to_string())
+            .filter(|p| !p.is_empty())
             .ok_or_else(|| {
                 ApiError::new(
                     "producer_not_configured",
-                    "no agent producer is configured in Lodestash (agent_producer_id), so there \
-                     is no one to attribute this to",
+                    "no agent producer is set in Lodestash, so there is no one to attribute this \
+                     to — the person sets one in Settings → MODEL CONTEXT PROTOCOL (Agent \
+                     producer)",
                 )
-            })
+            })?;
+        if let Some(why) = lodestash_core::catalog::agent_producer_problem(&id) {
+            return Err(ApiError::new(
+                "producer_not_configured",
+                format!(
+                    "the agent producer stored in Lodestash cannot be used: {why} — the person \
+                     sets another in Settings → MODEL CONTEXT PROTOCOL (Agent producer)"
+                ),
+            ));
+        }
+        Ok(id)
     }
 
     /// `get_vocabulary` (ENGINE-API §8.5): one page of the traits, then the taxonomy's

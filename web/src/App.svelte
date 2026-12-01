@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ApprovalFlow from "./app/ApprovalFlow.svelte";
   import EngineScreen from "./app/EngineScreen.svelte";
   import JobFollower from "./app/JobFollower.svelte";
   import LibraryApp from "./app/LibraryApp.svelte";
@@ -13,7 +14,8 @@
    * stale library is left on screen as if it were current.
    *
    * The jobs a screen asked to hear the end of are followed here, beside the screens rather than
-   * in one (`JobFollower`): leaving a screen does not lose what its job did.
+   * in one (`JobFollower`): leaving a screen does not lose what its job did. So is the agent
+   * approval prompt (`ApprovalFlow`, UI-SPEC §11.6b): a request opens it over whatever is shown.
    *
    * `services` is made by `main.ts` before this mounts: the change feed is already listening.
    */
@@ -25,6 +27,7 @@
 {#if view.kind === "ready"}
   <LibraryApp {services} />
   <JobFollower {services} />
+  <ApprovalFlow {services} />
 {:else}
   <EngineScreen {view} onretry={() => void services.probe()} onrestore={(file) => services.restoreBackup(file)} />
 {/if}

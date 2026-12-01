@@ -23,6 +23,11 @@ export function frameResources(client: Client) {
     jobs: () => opResource(client, "list_jobs", {}, ["jobs"]),
     /** The switcher's rows. A project's registration and its active flag are catalog state. */
     projects: () => opResource(client, "list_projects", {}, ["catalog"]),
+    /**
+     * What a waiting agent request would do (R9, `approval_preview`): re-read when the catalog
+     * moves — the diff is against what is stored now — and when the jobs do (an answer ends it).
+     */
+    approvalPreview: (job_id: string) => opResource(client, "approval_preview", { job_id }, ["catalog", "jobs"]),
   };
 }
 
@@ -37,5 +42,8 @@ export function frameMutations(client: Client) {
     exportTo: opMutation(client, "export_asset", jobs),
     importTo: opMutation(client, "import_to_project", jobs),
     importStaged: opMutation(client, "import_staged", jobs),
+    // The person's answer to a waiting agent request (UI-SPEC §11.6b): the job moves on or ends.
+    approve: opMutation(client, "approve_job", jobs),
+    deny: opMutation(client, "deny_job", jobs),
   };
 }

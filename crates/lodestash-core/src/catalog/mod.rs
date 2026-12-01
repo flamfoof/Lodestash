@@ -7916,10 +7916,11 @@ pub use snapshots::{
     stale_snapshot_serves, EmbeddingSnapshot, SNAPSHOT_REBUILD_EVERY,
 };
 pub use tagbatch::{
-    ai_source, assignment_problem, is_ai_source, source_problem, validate_assignments, AssetTagRow,
-    HistoryOrigin, TagBatch, TagBatchItem, TagBatchOutcome, TagMode, TagReceipt, TagReceiptKey,
-    TagReviewAction, TagReviewBatch, TagReviewDecision, TagReviewRecord, AI_NAMESPACES,
-    HUMAN_NAMESPACES, LEGACY_AI_SOURCE, MAX_AI_ASSIGNMENTS, MAX_AI_PER_NAMESPACE, MAX_BATCH_ASSETS,
-    MAX_DESCRIPTION_CHARS, MAX_LABEL_CHARS,
+    agent_producer_problem, ai_source, assignment_problem, is_ai_source, source_problem,
+    validate_assignments, AssetTagRow, HistoryOrigin, TagBatch, TagBatchItem, TagBatchOutcome,
+    TagMode, TagReceipt, TagReceiptKey, TagReviewAction, TagReviewBatch, TagReviewDecision,
+    TagReviewRecord, AI_NAMESPACES, HUMAN_NAMESPACES, LEGACY_AI_SOURCE, MAX_AGENT_PRODUCER_CHARS,
+    MAX_AI_ASSIGNMENTS, MAX_AI_PER_NAMESPACE, MAX_BATCH_ASSETS, MAX_DESCRIPTION_CHARS,
+    MAX_LABEL_CHARS, RESERVED_PRODUCERS, RESERVED_PRODUCER_PREFIXES,
 };
 pub use vocabulary::{VocabularyChange, VocabularyGuard, VocabularyPolicy, VocabularyProposal};

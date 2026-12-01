@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { AgentDestination, AgentTool, McpServerStatus } from "../../api/generated";
   import { Banner, Button, CopyField, Input, SectionCard, SectionHeading, SegmentedControl, SettingRow, SettingWell, StatePill, Switch, Text } from "../../ui";
-  import { agentToolLine, agentToolsCount, bytesSummary, destinationAdded, destinationEdit, mcpHostCommands, mcpLine, mcpPill, mcpPort, mcpTokenHome, NEW_DESTINATION, VOCABULARY_POLICIES, vocabularyLine, type VocabularyPolicy } from "./settings";
+  import { agentToolLine, agentToolsCount, bytesSummary, destinationAdded, destinationEdit, mcpHostCommands, mcpLine, mcpPill, mcpPort, mcpTokenHome, NEW_DESTINATION, producerLine, producerProblem, VOCABULARY_POLICIES, vocabularyLine, type VocabularyPolicy } from "./settings";
 
   /**
    * MODEL CONTEXT PROTOCOL (UI-SPEC §11.5): the app's MCP server over HTTP. The pill and the line
@@ -20,6 +20,9 @@
    *
    * **AGENT VOCABULARY** (ENGINE-API §8.5) is the person's `mcp_vocabulary_policy` — Open · Extend
    * with approval · Controlled, for every agent plane like the switches — with a line per stop.
+   * Above it, **Agent producer** (R9; ENGINE-API §8.3): the name an agent's tag writes, reviews and
+   * proposals are credited to, as `ai:<name>` — typed, checked as the engine checks it, and
+   * **Save**d with the settings; blank clears it, and agents can then write no tags.
    *
    * **FILE BYTES TO AGENTS** (ADR-0032): **Send file bytes to agents** is the master switch
    * (`mcp_bytes_enabled`); off, everything under it is inert and agents get metadata only. Then
@@ -55,6 +58,8 @@
     ontool,
     policy = null,
     onpolicy,
+    producer = null,
+    onproducer,
     destinations = null,
     released = [],
     bytesOn = false,
@@ -84,6 +89,10 @@
     /** The vocabulary policy as stored; null while the settings are read. */
     policy?: VocabularyPolicy | null;
     onpolicy?: (policy: VocabularyPolicy) => void;
+    /** The agent producer as stored (`""`: none); null while the settings are read. */
+    producer?: string | null;
+    /** Store this producer (`""` clears it). */
+    onproducer?: (id: string) => void;
     /** The agent destinations as stored (ADR-0032); null while the settings are read. */
     destinations?: AgentDestination[] | null;
     /** What an agent receives now, as the engine answers it (`agent_bytes_released`). */
@@ -127,6 +136,21 @@
   function review() {
     reviewing = carried;
     document.getElementById(`${uid}-dest-${carried}`)?.focus();
+  }
+
+  /** What is typed in the producer field, seeded from what is stored. */
+  let producerTyped = $state("");
+  let producerSeeded = $state<string | null>(null);
+  $effect(() => {
+    if (producer === null || producer === producerSeeded) return;
+    producerTyped = producer;
+    producerSeeded = producer;
+  });
+  const producerRefusal = $derived(producerProblem(producerTyped));
+  const producerChanged = $derived(producer !== null && producerTyped.trim() !== producer);
+  function saveProducer(event: Event) {
+    event.preventDefault();
+    if (producerChanged && !producerRefusal) onproducer?.(producerTyped.trim());
   }
 
   let typed = $state("");
@@ -204,6 +228,16 @@
     {#if policy}
       <div class="tools" data-mcp-vocabulary>
         <SectionHeading text="AGENT VOCABULARY" size="sm" flush textAttrs={{ "data-anchor": "settings.mcp.vocab.label" }} />
+        {#if producer !== null}
+          <form onsubmit={saveProducer} data-mcp-producer>
+            <SettingWell title="Agent producer" titleId="{uid}-producer" line={producerRefusal ?? producerLine(producer)} lineTone={producerRefusal ? "warning" : "dim"} attrs={{ well: "settings.mcp.producer", title: "settings.mcp.producer.title", line: "settings.mcp.producer.line" }}>
+              {#snippet control()}
+                <Input id="{uid}-producer-field" label="Agent producer" hideLabel size="row" fill placeholder="a name — e.g. codex@this-pc" bind:value={producerTyped} disabled={busy} autocomplete="off" aria-invalid={producerRefusal ? "true" : undefined} data-mcp-producer-field data-anchor="settings.mcp.producer.field" />
+                <Button size="sm" type="submit" disabled={busy || !producerChanged || producerRefusal !== null} data-anchor="settings.mcp.producer.save">Save</Button>
+              {/snippet}
+            </SettingWell>
+          </form>
+        {/if}
         <SettingWell title="Tags an agent may write" titleId="{uid}-vocab" line={vocabularyLine(policy)} attrs={{ well: "settings.mcp.vocab", title: "settings.mcp.vocab.title", line: "settings.mcp.vocab.line" }}>
           {#snippet control()}<span class="end"><SegmentedControl size="xs" label="Tags an agent may write" options={VOCABULARY_POLICIES} value={policy} onchange={(v) => onpolicy?.(v)} anchors={{ on: "settings.mcp.vocab.on", off: "settings.mcp.vocab.off" }} /></span>{/snippet}
         </SettingWell>

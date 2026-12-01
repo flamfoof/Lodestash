@@ -200,6 +200,119 @@ export interface AppPlaceArgs {
   place: AppPlace;
 }
 
+/** One asset of a waiting request, and what approving would do to it. */
+export interface ApprovalAsset {
+  asset_id: number;
+  /**
+   * The caption it would write, when that differs from the stored one; `null` when it leaves
+   * the caption as it is.
+   */
+  description?: ApprovalDescription | null;
+  /** model_3d | texture | audio | image | sprite | material | font; `null` with `name`. */
+  media_type?: string | null;
+  /** A tag write's mode: append | replace_producer; `null` for any other request. */
+  mode?: string | null;
+  /** Its name; `null` when the catalog no longer has it (approving would be refused). */
+  name?: string | null;
+  /** Tags other sources hold on the asset, which this request does not touch. */
+  other_tags: number;
+  /**
+   * The asset changed since the agent read it (its annotation revision moved): approving would
+   * be refused `revision_conflict` and write nothing.
+   */
+  stale: boolean;
+  /**
+   * The associations it adds, removes or keeps — only of the source the request writes as (a
+   * write) or names (a review). Every other source's tags stay as they are: `other_tags`.
+   */
+  tags: ApprovalTag[];
+}
+
+/** A caption a waiting request would write. */
+export interface ApprovalDescription {
+  after: string;
+  /** What is stored now; `null` when the asset has none. */
+  before?: string | null;
+}
+
+/** Where a waiting export or import would copy files to. */
+export interface ApprovalFiles {
+  /** export | import. */
+  action: string;
+  /** The export's folder, or the import's project and the folder in it. */
+  destination: string;
+  /** Each asset's materials and textures come too. */
+  with_dependencies: boolean;
+}
+
+/**
+ * `approval_preview` (UI-SPEC §11.6b; ENGINE-API §2 "Server-side confirmation"): what a request
+ * waiting on the person would do, worked out from the parked request against what the catalog
+ * holds **now**. Reading it writes nothing, runs nothing and decides nothing — the job stays
+ * `awaiting_approval` until `approve_job` or `deny_job`. Added 2026-12-01 (R9).
+ */
+export interface ApprovalPreview {
+  /** When it was asked, Unix milliseconds. */
+  asked_at_ms?: number | null;
+  /**
+   * Per asset, in the request's order: a tag write's or review's tag and caption changes; an
+   * export's or import's assets, with no tag changes. At most [`APPROVAL_PREVIEW_ASSETS`].
+   */
+  assets: ApprovalAsset[];
+  /** How many assets the request names; `assets` lists the first of them. */
+  assets_total: number;
+  /** Where an export's or import's files would go; `null` otherwise. */
+  files?: ApprovalFiles | null;
+  job_id: string;
+  /** write_tags | review_tags | propose_vocabulary_changes | export | import. */
+  kind: string;
+  /** The job's one-line summary (its jobs-tray label). */
+  label: string;
+  /** Who asked: agent (what the gate parks is an agent's) | user | background. */
+  origin: string;
+  /**
+   * What the change is credited to, as a source (`ai:<producer>`): the author of a tag write,
+   * the reviewer of a review, the proposer of vocabulary. `null` for an export or import.
+   */
+  producer?: string | null;
+  /** A vocabulary proposal's changes, in its order; empty otherwise. */
+  vocabulary: ApprovalVocabularyChange[];
+}
+
+/** One association a waiting request would change, or keep. */
+export interface ApprovalTag {
+  /**
+   * add (not there now) | remove (there now, gone after) | keep (there now and after: a write
+   * that repeats it, a review that accepts it).
+   */
+  change: string;
+  namespace: string;
+  /** A review decision's reason; `null` for a write. */
+  reason?: string | null;
+  /** The association's source: the producer a write is credited to, or the one a review names. */
+  source: string;
+  value: string;
+}
+
+/** One change a waiting vocabulary proposal asks for. */
+export interface ApprovalVocabularyChange {
+  /** trait | category. */
+  kind: string;
+  /** A trait's usage note, or why a category is asked for. */
+  note?: string | null;
+  /**
+   * Where a category would go: its taxonomy's name, then its parent's path
+   * (`Starter / Nature/Rocks`); `null` for a trait.
+   */
+  parent?: string | null;
+  /** A trait's media type; `null` for every type, and for a category. */
+  scope?: string | null;
+  /** A trait taught to identification: later identify runs may propose it. */
+  teach: boolean;
+  /** A trait's `namespace:value`; a category's label. */
+  term: string;
+}
+
 /** One asset by id — `get_asset`, `get_asset_preview`, `suggest_tags`, `asset_file`. */
 export interface AssetArgs {
   /** The asset's catalog id. */
@@ -2504,6 +2617,17 @@ export interface Settings {
    */
   agent_destinations?: AgentDestination[] | null;
   /**
+   * **Agent producer** (UI-SPEC §11.5; ENGINE-API §8.3): the name an agent's tag writes,
+   * reviews and vocabulary proposals are credited to, as `ai:<id>` — e.g. `codex@this-pc`.
+   * Without one, `write_tags`, `review_tags` and `propose_vocabulary_changes` answer
+   * `producer_not_configured`. `null` on a read when none is set. On a write, absent (or `null`)
+   * keeps the stored id, `""` (or blank) clears it, and any other value is trimmed and must be
+   * 1–64 of `A–Z a–z 0–9 . _ @ : + -`, and not a name Lodestash's own taggers write as
+   * (`legacy`, `legacy-agent`, `siglip-zeroshot`, `clap-zeroshot`, `filename`, `ollama@…`,
+   * `openai-compatible@…`) — otherwise `400 invalid_argument`. Added 2026-12-01 (R9).
+   */
+  agent_producer_id?: string | null;
+  /**
    * The OpenAI-compatible endpoint. Always present on a read. On a write, absent (or `null`)
    * keeps the stored endpoint — it is never swapped for another the stored key would then be
    * sent to.
@@ -3675,6 +3799,8 @@ export interface Operations {
   approve_job: { input: JobArgs; output: JobStatus };
   /** Deny a job that is waiting on the person; it is cancelled for good. */
   deny_job: { input: JobArgs; output: JobStatus };
+  /** What a job waiting on the person would do, worked out from its parked request against what the catalog holds now: per asset, the tags it adds, removes or keeps and the caption it writes; a proposal's vocabulary changes; an export's or import's destination. Writes, runs and decides nothing. */
+  approval_preview: { input: JobArgs; output: ApprovalPreview };
   /** What agents and the Unity plugin can reach: the port, the tool switches, byte release. */
   bridge_status: { input: NoInput; output: BridgeStatus };
   /** The app's MCP server over HTTP: switched on or not, its port and endpoint, whether it is listening or why not. Never the access token. */
@@ -3884,6 +4010,7 @@ export const OPERATIONS = {
   test_tagger: { method: "POST", path: "/v1/settings/test-tagger", audience: "ui", effect: "read", bytes: false },
   approve_job: { method: "POST", path: "/v1/jobs/{job_id}/approve", audience: "ui", effect: "write", bytes: false },
   deny_job: { method: "POST", path: "/v1/jobs/{job_id}/deny", audience: "ui", effect: "write", bytes: false },
+  approval_preview: { method: "GET", path: "/v1/jobs/{job_id}/preview", audience: "ui", effect: "read", bytes: false },
   bridge_status: { method: "GET", path: "/v1/bridge", audience: "ui", effect: "read", bytes: false },
   mcp_server_status: { method: "GET", path: "/v1/settings/mcp", audience: "ui", effect: "read", bytes: false },
   reveal_mcp_token: { method: "POST", path: "/v1/settings/mcp/token", audience: "ui", effect: "read", bytes: false },

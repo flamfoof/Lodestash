@@ -156,6 +156,16 @@ pub struct AgentSettings {
     /// `null`) keeps the stored policy; any other value is `400 invalid_argument`.
     #[serde(default)]
     pub mcp_vocabulary_policy: Option<String>,
+    /// **Agent producer** (UI-SPEC §11.5; ENGINE-API §8.3): the name an agent's tag writes,
+    /// reviews and vocabulary proposals are credited to, as `ai:<id>` — e.g. `codex@this-pc`.
+    /// Without one, `write_tags`, `review_tags` and `propose_vocabulary_changes` answer
+    /// `producer_not_configured`. `null` on a read when none is set. On a write, absent (or `null`)
+    /// keeps the stored id, `""` (or blank) clears it, and any other value is trimmed and must be
+    /// 1–64 of `A–Z a–z 0–9 . _ @ : + -`, and not a name Lodestash's own taggers write as
+    /// (`legacy`, `legacy-agent`, `siglip-zeroshot`, `clap-zeroshot`, `filename`, `ollama@…`,
+    /// `openai-compatible@…`) — otherwise `400 invalid_argument`. Added 2026-12-01 (R9).
+    #[serde(default)]
+    pub agent_producer_id: Option<String>,
 }
 
 /// One agent destination (ADR-0032): an agent host the person names, and what it may receive.

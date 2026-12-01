@@ -75,6 +75,7 @@
     onretarget,
     onapprove,
     ondeny,
+    onreview,
     onundoimport,
     onundoexport,
     onmcpreveal,
@@ -139,6 +140,8 @@
     onretarget?: (pack: WorkspacePack) => void;
     onapprove?: (job: JobRow) => void;
     ondeny?: (job: JobRow) => void;
+    /** **Review…** on a waiting request: the approval prompt, with what it would write (R9). */
+    onreview?: (job: JobRow) => void;
     onundoimport?: (batch: ImportBatch) => void;
     onundoexport?: (batch: ExportBatch) => void;
     onmcpreveal?: () => void;
@@ -327,6 +330,8 @@
           ontool={onmcptool}
           policy={vocabularyPolicy(settings.mcp_vocabulary_policy)}
           onpolicy={(p) => onsettings?.({ mcp_vocabulary_policy: p })}
+          producer={settings.agent_producer_id ?? ""}
+          onproducer={(id) => onsettings?.({ agent_producer_id: id })}
           destinations={settings.agent_destinations ?? null}
           released={settings.agent_bytes_released ?? []}
           bytesOn={settings.mcp_bytes_enabled ?? false}
@@ -457,6 +462,7 @@
             {@const first = i === 0}
             <SettingRow single title={job.label} line="asked by {job.origin}" attrs={first ? { row: "requests.row", line: "requests.row.line" } : {}}>
               {#snippet control()}
+                {#if onreview}<Button size="line" aria-label="Review {job.label}" onclick={() => onreview(job)} data-requests-review data-anchor={first ? "requests.review" : undefined}>Review…</Button>{/if}
                 <Button size="line" disabled={isBusy(`job:${job.job_id}`)} onclick={() => ondeny?.(job)} data-anchor={first ? "requests.deny" : undefined}>Deny</Button>
                 <Button size="row" variant="outline-success" disabled={isBusy(`job:${job.job_id}`)} onclick={() => approve(job)} data-anchor={first ? "requests.approve" : undefined}>Approve</Button>
               {/snippet}

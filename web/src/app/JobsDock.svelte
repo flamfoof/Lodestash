@@ -5,6 +5,7 @@
   import { useResource } from "../data/query.svelte";
   import { unseen } from "../features/jobs/jobs";
   import JobsTray from "../features/jobs/JobsTray.svelte";
+  import { approvals } from "./approvals.svelte";
   import type { Services } from "./services.svelte";
 
   /**
@@ -47,4 +48,4 @@
   }
 </script>
 
-<JobsTray {active} {finished} {stopping} onstop={stop} ondismiss={dismiss} />
+<JobsTray {active} {finished} {stopping} onstop={stop} onreview={(job) => approvals.show(job.job_id)} ondismiss={dismiss} />

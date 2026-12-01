@@ -87,6 +87,7 @@ fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
             "answer_drop",
             "api_presets",
             "app_info",
+            "approval_preview",
             "approve_job",
             "asset_detail",
             "asset_material_maps",
@@ -223,9 +224,14 @@ fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
         // ALLOWED ACTIONS: an agent that could switch tools would set its own permissions.
         "list_agent_tools",
         "set_agent_tool",
+        // What a waiting request would write is shown to the person deciding it (R9); an agent
+        // reading it would learn nothing it did not send, but approving is not its business.
+        "approval_preview",
     ] {
         assert_eq!(find_op(name).unwrap().audience, Audience::Ui, "{name}");
     }
+    // Previewing a request decides nothing: it reads.
+    assert_eq!(find_op("approval_preview").unwrap().effect, Effect::Read);
     // Delete is the person's alone (ADR-0027): never an agent or plugin operation.
     assert_eq!(
         find_op("delete_asset_files").unwrap().audience,

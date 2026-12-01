@@ -13,6 +13,7 @@
   import { settingsWrite } from "../features/settings/settings";
   import SettingsScreen from "../screens/SettingsScreen.svelte";
   import { ConfirmDialog } from "../ui";
+  import { approvals } from "./approvals.svelte";
   import RetargetFlow from "./RetargetFlow.svelte";
   import type { Services } from "./services.svelte";
 
@@ -328,6 +329,7 @@
   onretarget={(pack) => void retargeting?.retarget(pack)}
   onapprove={(j) => void decide(j, true)}
   ondeny={(j) => void decide(j, false)}
+  onreview={(j) => approvals.show(j.job_id)}
   onundoimport={(b) => void undo("import", b)}
   onundoexport={(b) => void undo("export", b)}
   onmcpreveal={() => void mcpTokenNow().then((t) => (mcpToken = t))}

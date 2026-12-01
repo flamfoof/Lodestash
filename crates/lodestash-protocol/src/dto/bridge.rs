@@ -239,3 +239,109 @@ pub struct UndoneBatch {
     #[serde(default)]
     pub kept: usize,
 }
+
+/// `approval_preview` (UI-SPEC §11.6b; ENGINE-API §2 "Server-side confirmation"): what a request
+/// waiting on the person would do, worked out from the parked request against what the catalog
+/// holds **now**. Reading it writes nothing, runs nothing and decides nothing — the job stays
+/// `awaiting_approval` until `approve_job` or `deny_job`. Added 2026-12-01 (R9).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ApprovalPreview {
+    pub job_id: String,
+    /// write_tags | review_tags | propose_vocabulary_changes | export | import.
+    pub kind: String,
+    /// The job's one-line summary (its jobs-tray label).
+    pub label: String,
+    /// Who asked: agent (what the gate parks is an agent's) | user | background.
+    pub origin: String,
+    /// When it was asked, Unix milliseconds.
+    pub asked_at_ms: Option<i64>,
+    /// What the change is credited to, as a source (`ai:<producer>`): the author of a tag write,
+    /// the reviewer of a review, the proposer of vocabulary. `null` for an export or import.
+    pub producer: Option<String>,
+    /// Per asset, in the request's order: a tag write's or review's tag and caption changes; an
+    /// export's or import's assets, with no tag changes. At most [`APPROVAL_PREVIEW_ASSETS`].
+    pub assets: Vec<ApprovalAsset>,
+    /// How many assets the request names; `assets` lists the first of them.
+    pub assets_total: usize,
+    /// A vocabulary proposal's changes, in its order; empty otherwise.
+    pub vocabulary: Vec<ApprovalVocabularyChange>,
+    /// Where an export's or import's files would go; `null` otherwise.
+    pub files: Option<ApprovalFiles>,
+}
+
+/// Most assets an [`ApprovalPreview`] lists — a tag request's whole batch (ENGINE-API §8.3).
+pub const APPROVAL_PREVIEW_ASSETS: usize = 100;
+
+/// One asset of a waiting request, and what approving would do to it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ApprovalAsset {
+    pub asset_id: i64,
+    /// Its name; `null` when the catalog no longer has it (approving would be refused).
+    pub name: Option<String>,
+    /// model_3d | texture | audio | image | sprite | material | font; `null` with `name`.
+    pub media_type: Option<String>,
+    /// A tag write's mode: append | replace_producer; `null` for any other request.
+    pub mode: Option<String>,
+    /// The associations it adds, removes or keeps — only of the source the request writes as (a
+    /// write) or names (a review). Every other source's tags stay as they are: `other_tags`.
+    pub tags: Vec<ApprovalTag>,
+    /// The caption it would write, when that differs from the stored one; `null` when it leaves
+    /// the caption as it is.
+    pub description: Option<ApprovalDescription>,
+    /// Tags other sources hold on the asset, which this request does not touch.
+    pub other_tags: usize,
+    /// The asset changed since the agent read it (its annotation revision moved): approving would
+    /// be refused `revision_conflict` and write nothing.
+    pub stale: bool,
+}
+
+/// One association a waiting request would change, or keep.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ApprovalTag {
+    pub namespace: String,
+    pub value: String,
+    /// The association's source: the producer a write is credited to, or the one a review names.
+    pub source: String,
+    /// add (not there now) | remove (there now, gone after) | keep (there now and after: a write
+    /// that repeats it, a review that accepts it).
+    pub change: String,
+    /// A review decision's reason; `null` for a write.
+    pub reason: Option<String>,
+}
+
+/// A caption a waiting request would write.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ApprovalDescription {
+    /// What is stored now; `null` when the asset has none.
+    pub before: Option<String>,
+    pub after: String,
+}
+
+/// One change a waiting vocabulary proposal asks for.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ApprovalVocabularyChange {
+    /// trait | category.
+    pub kind: String,
+    /// A trait's `namespace:value`; a category's label.
+    pub term: String,
+    /// A trait's media type; `null` for every type, and for a category.
+    pub scope: Option<String>,
+    /// A trait taught to identification: later identify runs may propose it.
+    pub teach: bool,
+    /// A trait's usage note, or why a category is asked for.
+    pub note: Option<String>,
+    /// Where a category would go: its taxonomy's name, then its parent's path
+    /// (`Starter / Nature/Rocks`); `null` for a trait.
+    pub parent: Option<String>,
+}
+
+/// Where a waiting export or import would copy files to.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ApprovalFiles {
+    /// export | import.
+    pub action: String,
+    /// The export's folder, or the import's project and the folder in it.
+    pub destination: String,
+    /// Each asset's materials and textures come too.
+    pub with_dependencies: bool,
+}

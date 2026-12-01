@@ -35,10 +35,11 @@ pub use analysis::{
     WritableNamespaces,
 };
 pub use bridge::{
-    AssetRelinkArgs, AssetRelinkVerdict, BatchArgs, BatchesArgs, BridgeStatus, ExportBatch,
-    ExportBatches, FolderRelinkArgs, FolderRelinkVerdict, ImportBatch, ImportBatches,
-    ImportBatchesArgs, MatchCount, MissingFileRow, MissingFiles, MissingFilesArgs, RelinkArgs,
-    RelinkLeft, RetargetArgs, UndoneBatch,
+    ApprovalAsset, ApprovalDescription, ApprovalFiles, ApprovalPreview, ApprovalTag,
+    ApprovalVocabularyChange, AssetRelinkArgs, AssetRelinkVerdict, BatchArgs, BatchesArgs,
+    BridgeStatus, ExportBatch, ExportBatches, FolderRelinkArgs, FolderRelinkVerdict, ImportBatch,
+    ImportBatches, ImportBatchesArgs, MatchCount, MissingFileRow, MissingFiles, MissingFilesArgs,
+    RelinkArgs, RelinkLeft, RetargetArgs, UndoneBatch, APPROVAL_PREVIEW_ASSETS,
 };
 pub use collections::{
     CollectionArgs, CollectionCard, CollectionCreated, CollectionList, CollectionThumb,

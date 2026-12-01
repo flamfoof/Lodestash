@@ -6,19 +6,22 @@
    * destination: the same recessed box as a `SettingRow`, its name and its control on one line
    * (`control` fills what the name leaves), and the line saying what it does under both, across
    * the box. `titleId` is the name's id, for the control's `labelledby`. `attrs` marks the box, the
-   * name and the line for the contract gate.
+   * name and the line for the contract gate. `lineTone="warning"` says the line is a refusal (the
+   * agent producer typed is not one the engine takes).
    */
   let {
     title,
     line,
     titleId,
     control,
+    lineTone = "dim",
     attrs = {},
   }: {
     title: string;
     line?: string;
     titleId?: string;
     control?: Snippet;
+    lineTone?: "dim" | "warning";
     attrs?: Partial<Record<"well" | "title" | "line", string | undefined>>;
   } = $props();
 </script>
@@ -28,7 +31,7 @@
     <span class="title" id={titleId} data-anchor={attrs.title}>{title}</span>
     {@render control?.()}
   </div>
-  {#if line}<div class="line"><span data-anchor={attrs.line}>{line}</span></div>{/if}
+  {#if line}<div class="line" class:warning={lineTone === "warning"}><span data-anchor={attrs.line}>{line}</span></div>{/if}
 </div>
 
 <style>
@@ -56,5 +59,9 @@
   .line {
     font-size: var(--fs-10);
     color: var(--ls-text-dim);
+  }
+
+  .line.warning {
+    color: var(--ls-warning);
   }
 </style>

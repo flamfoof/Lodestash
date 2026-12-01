@@ -185,6 +185,34 @@ export function vocabularyLine(policy: VocabularyPolicy): string {
   }
 }
 
+/** Longest agent producer the engine takes (`MAX_AGENT_PRODUCER_CHARS`, ENGINE-API §8.3). */
+export const PRODUCER_MAX = 64;
+/** Names the app's own taggers write as (ADR-0017): an agent is never credited as one of them. */
+const RESERVED_PRODUCERS = ["legacy", "legacy-agent", "siglip-zeroshot", "clap-zeroshot", "filename"];
+const RESERVED_PREFIXES = ["ollama@", "openai-compatible@"];
+
+/**
+ * Why a typed agent producer cannot be saved, or null when it can (blank clears it) — the
+ * engine's rule (`agent_producer_problem`), said before the round trip; the engine checks again.
+ */
+export function producerProblem(typed: string): string | null {
+  const id = typed.trim();
+  if (id === "") return null;
+  if ([...id].length > PRODUCER_MAX) return `At most ${PRODUCER_MAX} characters.`;
+  const bad = [...id].find((c) => !/[A-Za-z0-9._@:+-]/.test(c));
+  if (bad !== undefined) return `“${bad}” cannot be in a producer — use letters, digits and . _ @ : + -`;
+  const lower = id.toLowerCase();
+  if (RESERVED_PRODUCERS.includes(lower) || RESERVED_PREFIXES.some((p) => lower.startsWith(p))) return "That is a name Lodestash's own taggers write as — choose another.";
+  return null;
+}
+
+/** The Agent producer well's line: what it is for, and what follows from its absence. */
+export function producerLine(stored: string | null | undefined): string {
+  return stored
+    ? `An agent's tags, reviews and proposals are credited to ai:${stored}.`
+    : "What an agent's tags are credited to, as ai:<name>. Until it is set, agents cannot write or review tags.";
+}
+
 /** The stored word as a policy; a word this UI does not know is the closed one, as the engine reads it. */
 export const vocabularyPolicy = (stored: string | null | undefined): VocabularyPolicy | null =>
   stored == null ? null : stored === "open" || stored === "extend_with_approval" ? stored : "controlled";

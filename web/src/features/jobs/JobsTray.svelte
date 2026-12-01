@@ -13,7 +13,9 @@
    * anything measured runs, the gold meter over all of it. Then a well per job: its mark (◌ while
    * it waits or runs, ✓ done, ◼ stopped, ✕ failed), its label, a mono line (who asked and how far;
    * then what it did), its own arcane bar and **Stop** while it runs. Gold is the aggregate, arcane
-   * the job. A job whose amount of work is not known draws a spinner, never an empty bar.
+   * the job. A job whose amount of work is not known draws a spinner, never an empty bar. A job
+   * waiting for the person's approval has **Review…** in Stop's place (R9): it opens the approval
+   * prompt, where Deny is — stopping a request is denying it.
    *
    * It holds nothing. `active` and `finished` are `list_jobs`' rows (the change feed's `jobs_gen`
    * re-reads them); **Stop** and **dismiss** are intents. Like the staging tray it is a dock, not
@@ -24,6 +26,7 @@
     finished,
     stopping = [],
     onstop,
+    onreview,
     ondismiss,
   }: {
     /** Jobs that have not finished, in the order they started. */
@@ -33,6 +36,8 @@
     /** Ids of jobs a Stop has been asked for and not yet answered. */
     stopping?: readonly string[];
     onstop?: (job: JobRow) => void;
+    /** Open the approval prompt on a job waiting for the person (UI-SPEC §11.6b). */
+    onreview?: (job: JobRow) => void;
     ondismiss?: () => void;
   } = $props();
 
@@ -77,7 +82,9 @@
               </div>
             {/if}
           </div>
-          {#if running && job.cancellable}
+          {#if job.state === "awaiting_approval" && onreview}
+            <Button size="line" onclick={() => onreview(job)} aria-label="Review {job.label}" data-jobs-review data-anchor={at(i, "jobs.review")}>Review…</Button>
+          {:else if running && job.cancellable}
             <Button size="line" disabled={stopping.includes(job.job_id)} onclick={() => onstop?.(job)} aria-label="Stop {job.label}" data-anchor={at(i, "jobs.stop")}>Stop</Button>
           {/if}
         </li>

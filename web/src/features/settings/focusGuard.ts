@@ -11,6 +11,12 @@ export const FOCUS_GRACE_MS = 1000;
 
 export interface FocusGuard {
   ready(): boolean;
+  /**
+   * Start the grace now, as if the window had just appeared: the approval prompt calls it when it
+   * opens (R9) — a prompt that opens by itself as a request arrives lands under a pointer and a
+   * keyboard aimed at whatever was there a moment before, just as a raised window does.
+   */
+  arm(): void;
   dispose(): void;
 }
 
@@ -31,6 +37,7 @@ export function focusGuard(
   doc.addEventListener("visibilitychange", visible);
   return {
     ready: () => now() - shown >= grace,
+    arm,
     dispose: () => {
       win.removeEventListener("focus", arm);
       doc.removeEventListener("visibilitychange", visible);

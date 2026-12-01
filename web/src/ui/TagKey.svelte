@@ -7,6 +7,11 @@
    * `ai` a model's (arcane outline), `imported` an importer's (slate outline), and `offer` a tag
    * the vocabulary offers to add (a dashed outline; a `<button>` when `onclick` is given). Who
    * wrote a tag is also said in words beside it — never by the colour alone.
+   *
+   * The approval prompt's diff (UI-SPEC §11.6b, R9; contract state `approval`): `add` a tag a
+   * request would add (green hairline), `remove` one it would take off (red hairline, struck
+   * through), `keep` one that is there before and after (slate) — the label carries `+` / `−`, so
+   * the change is said in more than its colour.
    */
   let {
     label,
@@ -15,7 +20,7 @@
     ...rest
   }: HTMLAttributes<HTMLElement> & {
     label: string;
-    tone?: "mine" | "ai" | "imported" | "offer";
+    tone?: "mine" | "ai" | "imported" | "offer" | "add" | "remove" | "keep";
     onclick?: (event: MouseEvent) => void;
   } = $props();
 </script>
@@ -57,6 +62,22 @@
   .offer {
     color: var(--ls-text-muted);
     border: 1px dashed var(--ls-border-strong);
+  }
+
+  .add {
+    color: var(--ls-success);
+    border-color: var(--ls-success-a45);
+  }
+
+  .remove {
+    color: var(--ls-danger);
+    border-color: var(--ls-danger-a40);
+    text-decoration: line-through;
+  }
+
+  .keep {
+    color: var(--ls-text-muted);
+    border-color: var(--ls-border-strong);
   }
 
   button.offer:hover:not([aria-disabled="true"]) {

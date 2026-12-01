@@ -719,3 +719,428 @@ async fn add_tag_is_held_to_the_vocabulary_policy() {
         "{tags}"
     );
 }
+
+/// A request as the person's own session makes it (the UI's cookie, the app's origin).
+async fn as_person(
+    f: &Fixture,
+    method: axum::http::Method,
+    uri: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    let session = common::sign_in(f).await;
+    let origin = (method != axum::http::Method::GET).then_some(common::ORIGIN);
+    common::send(f.app(), common::ui(method, uri, &session, origin, body)).await
+}
+
+fn sorted_tags(detail: &Value) -> Vec<(String, String)> {
+    let mut tags: Vec<(String, String)> = detail["tag_provenance"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| {
+            (
+                t["source"].as_str().unwrap().into(),
+                t["value"].as_str().unwrap().into(),
+            )
+        })
+        .collect();
+    tags.sort();
+    tags
+}
+
+/// The approval prompt's preview (UI-SPEC §11.6b, R9): what a waiting `write_tags` would do —
+/// per asset, the tags of the one producer it writes as that it adds, removes and keeps, the
+/// caption it writes, and how many other sources' tags it leaves — worked out against what is
+/// stored **now**. Reading it writes nothing and decides nothing; it is the person's alone; a
+/// decided job has none. An asset that changed since the agent read it says so.
+#[tokio::test]
+async fn a_waiting_writes_preview_is_its_diff_against_what_is_stored_and_applies_nothing() {
+    use axum::http::Method;
+    let (f, model, picture) = library();
+    f.open_vocabulary();
+    // The producer already holds `old` and `tower` on the model.
+    f.engine
+        .writer()
+        .run(lodestash_engine::writer::Op::TagBatch {
+            batch: ai_batch(model, "ai:codex@test", &["old", "tower"]),
+        })
+        .unwrap();
+    let (model_before, picture_before) = (detail(&f, model).await, detail(&f, picture).await);
+    let body = json!({"request_id": RID_1, "assets": [
+        {"asset_id": model, "expected_revision": model_before["annotation_revision"],
+         "producer_id": "codex@test", "mode": "replace_producer",
+         "tags": [{"namespace": "subject", "value": "tower"},
+                  {"namespace": "Subject", "value": "Stone_Arch"},
+                  {"namespace": "subject", "value": " stone arch "}],
+         "description": "A square tower."},
+        {"asset_id": picture, "expected_revision": picture_before["annotation_revision"],
+         "producer_id": "codex@test", "mode": "append",
+         "tags": [{"namespace": "material", "value": "brick"}]}]});
+    let (s, parked) = f.post("/v1/tags/batch", body).await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{parked}");
+    let id = parked["job_id"].as_str().unwrap().to_string();
+    let uri = format!("/v1/jobs/{id}/preview");
+
+    let (s, p) = as_person(&f, Method::GET, &uri, None).await;
+    assert_eq!(s, StatusCode::OK, "{p}");
+    assert_eq!(
+        (&p["kind"], &p["producer"], &p["origin"], &p["assets_total"]),
+        (
+            &json!("write_tags"),
+            &json!("ai:codex@test"),
+            &json!("agent"),
+            &json!(2)
+        )
+    );
+    let changes = |a: &Value| -> Vec<(String, String)> {
+        a["tags"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| {
+                assert_eq!(t["source"], "ai:codex@test", "{t}");
+                (
+                    t["change"].as_str().unwrap().into(),
+                    format!(
+                        "{}:{}",
+                        t["namespace"].as_str().unwrap(),
+                        t["value"].as_str().unwrap()
+                    ),
+                )
+            })
+            .collect()
+    };
+    let m = &p["assets"][0];
+    assert_eq!(
+        (&m["asset_id"], &m["name"]),
+        (&json!(model), &json!("tower.obj"))
+    );
+    assert_eq!(
+        changes(m),
+        vec![
+            ("keep".into(), "subject:tower".into()),
+            ("add".into(), "subject:Stone Arch".into()),
+            ("remove".into(), "subject:old".into()),
+        ],
+        "two spellings of one label are one; replace_producer drops `old`"
+    );
+    assert_eq!(
+        m["other_tags"], 3,
+        "ai:stub's two and the person's one stay"
+    );
+    assert_eq!(
+        m["description"],
+        json!({"before": null, "after": "A square tower."})
+    );
+    assert_eq!(
+        (&m["mode"], &m["stale"]),
+        (&json!("replace_producer"), &json!(false))
+    );
+    let pic = &p["assets"][1];
+    assert_eq!(changes(pic), vec![("add".into(), "material:brick".into())]);
+    assert_eq!(
+        (&pic["description"], &pic["stale"]),
+        (&Value::Null, &json!(false))
+    );
+
+    // Nothing was applied: the tags and revisions as they were, the job still waiting.
+    let model_now = detail(&f, model).await;
+    assert_eq!(sorted_tags(&model_now), sorted_tags(&model_before));
+    assert_eq!(
+        model_now["annotation_revision"],
+        model_before["annotation_revision"]
+    );
+    assert_eq!(model_now["description"], model_before["description"]);
+    assert_eq!(
+        detail(&f, picture).await["annotation_revision"],
+        picture_before["annotation_revision"]
+    );
+    let (_, status) = f.get(&format!("/v1/jobs/{id}")).await;
+    assert_eq!(status["state"], "awaiting_approval", "{status}");
+
+    // The agent cannot read it: approving is the person's business.
+    let (s, e) = f.get(&uri).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{e}");
+
+    // Approved, exactly that is written — and approval confirms nothing.
+    let done = approve(&f, &parked).await;
+    assert_eq!(done["result"]["changed_assets"], json!([model, picture]));
+    let after = detail(&f, model).await;
+    let tags = sorted_tags(&after);
+    assert!(
+        tags.contains(&("ai:codex@test".into(), "Stone Arch".into())),
+        "{tags:?}"
+    );
+    assert!(
+        !tags.contains(&("ai:codex@test".into(), "old".into())),
+        "{tags:?}"
+    );
+    assert_eq!(after["description"], "A square tower.");
+    assert_eq!(
+        after["status"], model_before["status"],
+        "approving never confirms"
+    );
+
+    // A decided job has nothing to preview; an unknown one is not found.
+    let (s, e) = as_person(&f, Method::GET, &uri, None).await;
+    assert_eq!(
+        (s, code(&e)),
+        (StatusCode::CONFLICT, Some("conflict")),
+        "{e}"
+    );
+    let (s, e) = as_person(&f, Method::GET, "/v1/jobs/write_tags_00/preview", None).await;
+    assert_eq!(
+        (s, code(&e)),
+        (StatusCode::NOT_FOUND, Some("job_not_found")),
+        "{e}"
+    );
+
+    // Against what is stored now: the producer's `brick` written since the request is kept, not
+    // added — and the picture changed since the agent read it, so approving would be refused.
+    let rev = detail(&f, picture).await["annotation_revision"].clone();
+    let (_, parked) = f
+        .post(
+            "/v1/tags/batch",
+            json!({"request_id": RID_2, "assets": [
+                {"asset_id": picture, "expected_revision": rev, "producer_id": "codex@test",
+                 "mode": "append", "tags": [{"namespace": "material", "value": "brick"},
+                                            {"namespace": "material", "value": "clay"}]}]}),
+        )
+        .await;
+    let id = parked["job_id"].as_str().unwrap().to_string();
+    f.engine
+        .writer()
+        .run(lodestash_engine::writer::Op::TagBatch {
+            batch: ai_batch(picture, "ai:codex@test", &["clay"]),
+        })
+        .unwrap();
+    let (s, p) = as_person(&f, Method::GET, &format!("/v1/jobs/{id}/preview"), None).await;
+    assert_eq!(s, StatusCode::OK, "{p}");
+    let pic = &p["assets"][0];
+    assert_eq!(
+        changes(pic),
+        vec![
+            ("keep".into(), "material:brick".into()),
+            ("add".into(), "material:clay".into()),
+        ],
+        "`clay` was written under `subject`, so the proposal's `material:clay` is still new"
+    );
+    assert_eq!(pic["stale"], true, "{pic}");
+    let (s, denied) = as_person(
+        &f,
+        Method::POST,
+        &format!("/v1/jobs/{id}/deny"),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(
+        (s, &denied["state"]),
+        (StatusCode::OK, &json!("cancelled")),
+        "{denied}"
+    );
+}
+
+/// A review and a proposal preview as what they would do: a rejection removes the one
+/// association it names (with its reason), an acceptance keeps it; a proposal's changes are
+/// listed with where a category would go.
+#[tokio::test]
+async fn a_waiting_review_and_proposal_preview_their_decisions_and_changes() {
+    use axum::http::Method;
+    let (f, model, _) = library();
+    f.open_vocabulary();
+    let v = vocabulary(&f).await["revision"].clone();
+    let rev = detail(&f, model).await["annotation_revision"].clone();
+    let (s, parked) = f
+        .post(
+            "/v1/tags/review",
+            json!({"request_id": RID_3, "vocabulary_revision": v, "assets": [{
+                "asset_id": model, "expected_revision": rev, "decisions": [
+                    {"namespace": "subject", "value": "tower", "source": "ai:stub",
+                     "action": "accept", "reason": "the views show a tower"},
+                    {"namespace": "subject", "value": "wrong", "source": "ai:stub",
+                     "action": "reject", "reason": "nothing is wrong"}]}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{parked}");
+    let id = parked["job_id"].as_str().unwrap();
+    let (s, p) = as_person(&f, Method::GET, &format!("/v1/jobs/{id}/preview"), None).await;
+    assert_eq!(s, StatusCode::OK, "{p}");
+    assert_eq!(
+        (&p["kind"], &p["producer"]),
+        (&json!("review_tags"), &json!("ai:codex@test"))
+    );
+    let a = &p["assets"][0];
+    let got: Vec<(&str, &str, &str, &str)> = a["tags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| {
+            (
+                t["change"].as_str().unwrap(),
+                t["value"].as_str().unwrap(),
+                t["source"].as_str().unwrap(),
+                t["reason"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            ("keep", "tower", "ai:stub", "the views show a tower"),
+            ("remove", "wrong", "ai:stub", "nothing is wrong"),
+        ]
+    );
+    assert_eq!(
+        (&a["other_tags"], &a["stale"]),
+        (&json!(1), &json!(false)),
+        "the person's `wrong` stays"
+    );
+    f.engine.deny_job(id);
+
+    let (s, created) = as_person(
+        &f,
+        Method::POST,
+        "/v1/taxonomies",
+        Some(json!({"name": "Kit"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{created}");
+    let (_, list) = as_person(&f, Method::GET, "/v1/taxonomies", None).await;
+    let taxonomy = list["taxonomies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "Kit")
+        .and_then(|t| t["id"].as_i64())
+        .expect("the taxonomy");
+    let v = vocabulary(&f).await["revision"].clone();
+    let (s, parked) = f
+        .post(
+            "/v1/vocabulary/proposals",
+            json!({"request_id": RID_4, "expected_revision": v, "changes": [
+                {"kind": "trait", "namespace": "subject", "value": "tower", "scope": "model_3d",
+                 "usage_note": "a tall narrow building", "teach": true},
+                {"kind": "category", "taxonomy_id": taxonomy, "parent_id": null, "label": "Ruins",
+                 "reason": "broken buildings"}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{parked}");
+    let id = parked["job_id"].as_str().unwrap();
+    let (s, p) = as_person(&f, Method::GET, &format!("/v1/jobs/{id}/preview"), None).await;
+    assert_eq!(s, StatusCode::OK, "{p}");
+    assert_eq!(
+        p["vocabulary"],
+        json!([
+            {"kind": "trait", "term": "subject:tower", "scope": "model_3d", "teach": true,
+             "note": "a tall narrow building", "parent": null},
+            {"kind": "category", "term": "Ruins", "scope": null, "teach": false,
+             "note": "broken buildings", "parent": "Kit"},
+        ])
+    );
+    assert!(p["assets"].as_array().unwrap().is_empty());
+    assert!(
+        vocabulary(&f).await["traits"]
+            .as_array()
+            .unwrap()
+            .is_empty(),
+        "nothing applied"
+    );
+}
+
+/// The agent producer is the person's setting (R9): set through `update_settings`, refused when
+/// it is one of the app's own taggers' names, read back by the bridge status — and checked again
+/// when a waiting write is approved: renamed meanwhile, the write fails and nothing is written.
+#[tokio::test]
+async fn the_agent_producer_is_set_in_settings_and_checked_again_at_approval() {
+    use axum::http::Method;
+    let (f, model, _) = library();
+    f.open_vocabulary();
+    let (_, settings) = as_person(&f, Method::GET, "/v1/settings", None).await;
+    assert_eq!(settings["agent_producer_id"], "codex@test");
+    let with = |id: Value| {
+        let mut s = settings.clone();
+        s["agent_producer_id"] = id;
+        s
+    };
+    for bad in [
+        "siglip-zeroshot",
+        "ollama@localhost:11434",
+        "codex on my pc",
+    ] {
+        let (s, e) = as_person(&f, Method::PUT, "/v1/settings", Some(with(json!(bad)))).await;
+        assert_eq!(
+            (s, code(&e)),
+            (StatusCode::BAD_REQUEST, Some("invalid_argument")),
+            "{bad}: {e}"
+        );
+    }
+    let (s, stored) = as_person(
+        &f,
+        Method::PUT,
+        "/v1/settings",
+        Some(with(json!(" codex@pc "))),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{stored}");
+    assert_eq!(stored["agent_producer_id"], "codex@pc");
+    let (_, bridge) = as_person(&f, Method::GET, "/v1/bridge", None).await;
+    assert_eq!(bridge["agent_producer"], "codex@pc");
+
+    let rev = detail(&f, model).await["annotation_revision"].clone();
+    let body = |producer: &str| {
+        json!({"request_id": RID_1, "assets": [{"asset_id": model, "expected_revision": rev,
+               "producer_id": producer, "mode": "append",
+               "tags": [{"namespace": "subject", "value": "keep"}]}]})
+    };
+    let (s, e) = f.post("/v1/tags/batch", body("codex@test")).await;
+    assert_eq!(
+        (s, code(&e)),
+        (StatusCode::FORBIDDEN, Some("producer_mismatch")),
+        "{e}"
+    );
+    let (s, parked) = f.post("/v1/tags/batch", body("codex@pc")).await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{parked}");
+
+    let (s, _) = as_person(
+        &f,
+        Method::PUT,
+        "/v1/settings",
+        Some(with(json!("claude@pc"))),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let id = parked["job_id"].as_str().unwrap();
+    f.engine.approve_job(id);
+    let failed = f.settle(id).await;
+    assert_eq!(failed["state"], "error", "{failed}");
+    assert!(
+        failed["error"]
+            .as_str()
+            .unwrap()
+            .contains("producer_mismatch"),
+        "{failed}"
+    );
+    assert!(!sorted_tags(&detail(&f, model).await)
+        .iter()
+        .any(|(s, _)| s == "ai:codex@pc"));
+
+    // Cleared, no agent can write.
+    let (s, cleared) = as_person(&f, Method::PUT, "/v1/settings", Some(with(json!("")))).await;
+    assert_eq!(
+        (s, &cleared["agent_producer_id"]),
+        (StatusCode::OK, &Value::Null)
+    );
+    let (s, e) = f
+        .post(
+            "/v1/tags/batch",
+            json!({"request_id": RID_2, "assets": [{"asset_id": model,
+              "expected_revision": rev, "producer_id": "claude@pc", "mode": "append",
+              "tags": [{"namespace": "subject", "value": "keep"}]}]}),
+        )
+        .await;
+    assert_eq!(
+        (s, code(&e)),
+        (StatusCode::CONFLICT, Some("producer_not_configured")),
+        "{e}"
+    );
+}

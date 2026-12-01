@@ -203,17 +203,7 @@ impl Engine {
                 req.request_id
             )));
         }
-        let producer = self
-            .config_store()
-            .read(|c| c.agent_producer_id.clone())
-            .filter(|p| !p.trim().is_empty())
-            .ok_or_else(|| {
-                ApiError::new(
-                    "producer_not_configured",
-                    "no agent producer is configured in Lodestash (agent_producer_id), so there \
-                     is no producer to attribute these tags to",
-                )
-            })?;
+        let producer = self.configured_producer()?;
         if req.assets.is_empty() || req.assets.len() > MAX_BATCH_ASSETS {
             return Err(invalid(format!(
                 "{} assets; a batch holds 1 to {MAX_BATCH_ASSETS}",
@@ -388,6 +378,21 @@ impl Engine {
         // The tool switched off while the request waited: the person's later "no" wins.
         if job.origin == crate::changes::Origin::Agent && !self.agent_tool_enabled("write_tags") {
             return job.fail("tool_disabled: write_tags was switched off before it ran");
+        }
+        // The producer is checked again (ENGINE-API §8.3, "revalidate at execution time"): a person
+        // who renamed or cleared it while the request waited did not mean the old name to be
+        // credited with it.
+        if job.origin == crate::changes::Origin::Agent {
+            match self.configured_producer() {
+                Ok(p) if req.assets.iter().all(|a| a.producer_id == p) => {}
+                Ok(p) => {
+                    return job.fail(format!(
+                        "producer_mismatch: the agent producer is {p:?} now, not the one this \
+                         request was made as"
+                    ))
+                }
+                Err(e) => return job.fail(format!("{}: {}", e.code, e.message)),
+            }
         }
         let request_id = req.request_id.clone();
         let policy = self.config_store().read(|c| c.vocabulary_policy());

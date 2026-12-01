@@ -26,6 +26,7 @@ export { default as ConfirmDialog } from "./ConfirmDialog.svelte";
 export { default as ContextMenu } from "./ContextMenu.svelte";
 export { default as CopyField } from "./CopyField.svelte";
 export { default as Dialog } from "./Dialog.svelte";
+export { default as DiffWell } from "./DiffWell.svelte";
 export { default as DialogHead } from "./DialogHead.svelte";
 export { default as Divider } from "./Divider.svelte";
 export { default as DockTab } from "./DockTab.svelte";

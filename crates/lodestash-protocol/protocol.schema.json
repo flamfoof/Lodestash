@@ -6233,6 +6233,14 @@
               "null"
             ]
           },
+          "agent_producer_id": {
+            "default": null,
+            "description": "**Agent producer** (UI-SPEC §11.5; ENGINE-API §8.3): the name an agent's tag writes,\nreviews and vocabulary proposals are credited to, as `ai:<id>` — e.g. `codex@this-pc`.\nWithout one, `write_tags`, `review_tags` and `propose_vocabulary_changes` answer\n`producer_not_configured`. `null` on a read when none is set. On a write, absent (or `null`)\nkeeps the stored id, `\"\"` (or blank) clears it, and any other value is trimmed and must be\n1–64 of `A–Z a–z 0–9 . _ @ : + -`, and not a name Lodestash's own taggers write as\n(`legacy`, `legacy-agent`, `siglip-zeroshot`, `clap-zeroshot`, `filename`, `ollama@…`,\n`openai-compatible@…`) — otherwise `400 invalid_argument`. Added 2026-12-01 (R9).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "api_base_url": {
             "default": null,
             "description": "The OpenAI-compatible endpoint. Always present on a read. On a write, absent (or `null`)\nkeeps the stored endpoint — it is never swapped for another the stored key would then be\nsent to.",
@@ -7362,6 +7370,14 @@
               "null"
             ]
           },
+          "agent_producer_id": {
+            "default": null,
+            "description": "**Agent producer** (UI-SPEC §11.5; ENGINE-API §8.3): the name an agent's tag writes,\nreviews and vocabulary proposals are credited to, as `ai:<id>` — e.g. `codex@this-pc`.\nWithout one, `write_tags`, `review_tags` and `propose_vocabulary_changes` answer\n`producer_not_configured`. `null` on a read when none is set. On a write, absent (or `null`)\nkeeps the stored id, `\"\"` (or blank) clears it, and any other value is trimmed and must be\n1–64 of `A–Z a–z 0–9 . _ @ : + -`, and not a name Lodestash's own taggers write as\n(`legacy`, `legacy-agent`, `siglip-zeroshot`, `clap-zeroshot`, `filename`, `ollama@…`,\n`openai-compatible@…`) — otherwise `400 invalid_argument`. Added 2026-12-01 (R9).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "api_base_url": {
             "default": null,
             "description": "The OpenAI-compatible endpoint. Always present on a read. On a write, absent (or `null`)\nkeeps the stored endpoint — it is never swapped for another the stored key would then be\nsent to.",
@@ -7604,6 +7620,14 @@
             },
             "type": [
               "array",
+              "null"
+            ]
+          },
+          "agent_producer_id": {
+            "default": null,
+            "description": "**Agent producer** (UI-SPEC §11.5; ENGINE-API §8.3): the name an agent's tag writes,\nreviews and vocabulary proposals are credited to, as `ai:<id>` — e.g. `codex@this-pc`.\nWithout one, `write_tags`, `review_tags` and `propose_vocabulary_changes` answer\n`producer_not_configured`. `null` on a read when none is set. On a write, absent (or `null`)\nkeeps the stored id, `\"\"` (or blank) clears it, and any other value is trimmed and must be\n1–64 of `A–Z a–z 0–9 . _ @ : + -`, and not a name Lodestash's own taggers write as\n(`legacy`, `legacy-agent`, `siglip-zeroshot`, `clap-zeroshot`, `filename`, `ollama@…`,\n`openai-compatible@…`) — otherwise `400 invalid_argument`. Added 2026-12-01 (R9).",
+            "type": [
+              "string",
               "null"
             ]
           },
@@ -16068,6 +16092,294 @@
       },
       "path": "/v1/jobs/{job_id}/deny",
       "summary": "Deny a job that is waiting on the person; it is cancelled for good."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One job by id — `get_job_status`, `cancel_job`.",
+        "properties": {
+          "job_id": {
+            "description": "Job id returned by a long-running tool.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "title": "JobArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "approval_preview",
+      "output": {
+        "$defs": {
+          "ApprovalAsset": {
+            "description": "One asset of a waiting request, and what approving would do to it.",
+            "properties": {
+              "asset_id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "description": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ApprovalDescription"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The caption it would write, when that differs from the stored one; `null` when it leaves\nthe caption as it is."
+              },
+              "media_type": {
+                "description": "model_3d | texture | audio | image | sprite | material | font; `null` with `name`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "mode": {
+                "description": "A tag write's mode: append | replace_producer; `null` for any other request.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "description": "Its name; `null` when the catalog no longer has it (approving would be refused).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "other_tags": {
+                "description": "Tags other sources hold on the asset, which this request does not touch.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "stale": {
+                "description": "The asset changed since the agent read it (its annotation revision moved): approving would\nbe refused `revision_conflict` and write nothing.",
+                "type": "boolean"
+              },
+              "tags": {
+                "description": "The associations it adds, removes or keeps — only of the source the request writes as (a\nwrite) or names (a review). Every other source's tags stay as they are: `other_tags`.",
+                "items": {
+                  "$ref": "#/$defs/ApprovalTag"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "asset_id",
+              "tags",
+              "other_tags",
+              "stale"
+            ],
+            "type": "object"
+          },
+          "ApprovalDescription": {
+            "description": "A caption a waiting request would write.",
+            "properties": {
+              "after": {
+                "type": "string"
+              },
+              "before": {
+                "description": "What is stored now; `null` when the asset has none.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "after"
+            ],
+            "type": "object"
+          },
+          "ApprovalFiles": {
+            "description": "Where a waiting export or import would copy files to.",
+            "properties": {
+              "action": {
+                "description": "export | import.",
+                "type": "string"
+              },
+              "destination": {
+                "description": "The export's folder, or the import's project and the folder in it.",
+                "type": "string"
+              },
+              "with_dependencies": {
+                "description": "Each asset's materials and textures come too.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "action",
+              "destination",
+              "with_dependencies"
+            ],
+            "type": "object"
+          },
+          "ApprovalTag": {
+            "description": "One association a waiting request would change, or keep.",
+            "properties": {
+              "change": {
+                "description": "add (not there now) | remove (there now, gone after) | keep (there now and after: a write\nthat repeats it, a review that accepts it).",
+                "type": "string"
+              },
+              "namespace": {
+                "type": "string"
+              },
+              "reason": {
+                "description": "A review decision's reason; `null` for a write.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "source": {
+                "description": "The association's source: the producer a write is credited to, or the one a review names.",
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "namespace",
+              "value",
+              "source",
+              "change"
+            ],
+            "type": "object"
+          },
+          "ApprovalVocabularyChange": {
+            "description": "One change a waiting vocabulary proposal asks for.",
+            "properties": {
+              "kind": {
+                "description": "trait | category.",
+                "type": "string"
+              },
+              "note": {
+                "description": "A trait's usage note, or why a category is asked for.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "parent": {
+                "description": "Where a category would go: its taxonomy's name, then its parent's path\n(`Starter / Nature/Rocks`); `null` for a trait.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "scope": {
+                "description": "A trait's media type; `null` for every type, and for a category.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "teach": {
+                "description": "A trait taught to identification: later identify runs may propose it.",
+                "type": "boolean"
+              },
+              "term": {
+                "description": "A trait's `namespace:value`; a category's label.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "term",
+              "teach"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`approval_preview` (UI-SPEC §11.6b; ENGINE-API §2 \"Server-side confirmation\"): what a request\nwaiting on the person would do, worked out from the parked request against what the catalog\nholds **now**. Reading it writes nothing, runs nothing and decides nothing — the job stays\n`awaiting_approval` until `approve_job` or `deny_job`. Added 2026-12-01 (R9).",
+        "properties": {
+          "asked_at_ms": {
+            "description": "When it was asked, Unix milliseconds.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "assets": {
+            "description": "Per asset, in the request's order: a tag write's or review's tag and caption changes; an\nexport's or import's assets, with no tag changes. At most [`APPROVAL_PREVIEW_ASSETS`].",
+            "items": {
+              "$ref": "#/$defs/ApprovalAsset"
+            },
+            "type": "array"
+          },
+          "assets_total": {
+            "description": "How many assets the request names; `assets` lists the first of them.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "files": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ApprovalFiles"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where an export's or import's files would go; `null` otherwise."
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "kind": {
+            "description": "write_tags | review_tags | propose_vocabulary_changes | export | import.",
+            "type": "string"
+          },
+          "label": {
+            "description": "The job's one-line summary (its jobs-tray label).",
+            "type": "string"
+          },
+          "origin": {
+            "description": "Who asked: agent (what the gate parks is an agent's) | user | background.",
+            "type": "string"
+          },
+          "producer": {
+            "description": "What the change is credited to, as a source (`ai:<producer>`): the author of a tag write,\nthe reviewer of a review, the proposer of vocabulary. `null` for an export or import.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "vocabulary": {
+            "description": "A vocabulary proposal's changes, in its order; empty otherwise.",
+            "items": {
+              "$ref": "#/$defs/ApprovalVocabularyChange"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "job_id",
+          "kind",
+          "label",
+          "origin",
+          "assets",
+          "assets_total",
+          "vocabulary"
+        ],
+        "title": "ApprovalPreview",
+        "type": "object"
+      },
+      "path": "/v1/jobs/{job_id}/preview",
+      "summary": "What a job waiting on the person would do, worked out from its parked request against what the catalog holds now: per asset, the tags it adds, removes or keeps and the caption it writes; a proposal's vocabulary changes; an export's or import's destination. Writes, runs and decides nothing."
     },
     {
       "audience": "ui",

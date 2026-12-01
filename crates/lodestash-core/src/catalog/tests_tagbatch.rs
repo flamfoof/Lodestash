@@ -1095,3 +1095,44 @@ fn a_malformed_tag_batch_is_invalid() {
     }
     assert!(rows(&c, a).is_empty(), "a refused batch wrote nothing");
 }
+
+/// The person's `agent_producer_id` (R9): a name a source can carry, and never one of Lodestash's
+/// own taggers — an agent credited as `siglip-zeroshot` could replace that tagger's tags.
+#[test]
+fn an_agent_producer_is_a_plain_name_no_tagger_of_ours_writes_as() {
+    for ok in [
+        "codex@this-pc",
+        "codex",
+        "claude.desktop",
+        "host_1:4319",
+        "a+b-c",
+    ] {
+        assert_eq!(agent_producer_problem(ok), None, "{ok}");
+        assert_eq!(
+            source_problem(&ai_source(ok)),
+            None,
+            "{ok} is a writable source"
+        );
+    }
+    assert_eq!(
+        agent_producer_problem(&"x".repeat(MAX_AGENT_PRODUCER_CHARS)),
+        None
+    );
+    let long = "x".repeat(MAX_AGENT_PRODUCER_CHARS + 1);
+    for bad in [
+        "",
+        long.as_str(),
+        "codex on this pc",
+        "codex/pc",
+        "codëx",
+        "legacy",
+        "Legacy-Agent",
+        "siglip-zeroshot",
+        "CLAP-ZEROSHOT",
+        "filename",
+        "ollama@localhost:11434",
+        "openai-compatible@api.example.com",
+    ] {
+        assert!(agent_producer_problem(bad).is_some(), "{bad:?} refused");
+    }
+}

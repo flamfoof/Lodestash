@@ -1141,6 +1141,15 @@ impl Engine {
                 )));
             }
         }
+        // A blank id clears it; any other is held to the producer rule (R9) — never one of the
+        // app's own taggers' names, which a `replace_producer` write would then replace.
+        let producer = settings.agents.agent_producer_id.as_deref().map(str::trim);
+        if let Some(why) = producer
+            .filter(|id| !id.is_empty())
+            .and_then(lodestash_core::catalog::agent_producer_problem)
+        {
+            return Err(super::invalid(format!("agent_producer_id: {why}")));
+        }
         if let Some(list) = settings.agents.agent_destinations.as_deref() {
             if list.len() > MAX_AGENT_DESTINATIONS {
                 return Err(super::invalid(format!(
