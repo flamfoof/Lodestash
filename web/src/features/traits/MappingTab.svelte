@@ -132,7 +132,7 @@
     <div class="panes">
       <FormCard heading="RAW TAGS" description="Your tags as they are, with the category an exact-tag rule sends each to." attrs={{ card: "mapping.raw", heading: "mapping.raw.heading" }}>
         <ul class="list raw" aria-label="Raw tags">
-          {#each raw as tag, i (tag.name)}
+          {#each raw as tag, i (tag.key)}
             <li class="tag-row" data-raw-tag={tag.name} data-anchor={i === firstMapped ? "mapping.raw.row" : undefined}>
               <span class="tag-name" data-anchor={i === firstMapped ? "mapping.raw.name" : undefined}>{tag.name}</span>
               <span class="tag-count" data-anchor={i === firstMapped ? "mapping.raw.count" : undefined}>{tag.count}</span>

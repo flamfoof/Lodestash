@@ -51,6 +51,12 @@ describe("the Traits view model", () => {
     ]);
   });
 
+  it("one word in two namespaces, or as a trait and a tag, is two rows with two keys", () => {
+    const rows = rawTags([tag("red", 1)], [tag("red", 3, { namespace: "color" }), tag("red", 2)], []);
+    expect(rows.map((r) => r.name)).toEqual(["red", "red", "red"]);
+    expect(new Set(rows.map((r) => r.key)).size).toBe(3);
+  });
+
   it("an exact-tag rule is written with the tag's namespace, as the engine stores the tag", () => {
     const known = [tag("rock", 3), tag("metal", 1, { namespace: "material" })];
     expect(rulePattern("exact_tag", " rock ", known)).toBe("free:rock");

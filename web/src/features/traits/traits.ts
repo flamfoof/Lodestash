@@ -83,6 +83,9 @@ export const promoteRows = (tags: readonly TraitDef[]): PromoteRow[] =>
   tags.filter((t) => t.count > 0 && ((t.manual_count ?? 0) > 0 || (t.ai_count ?? t.count) >= 2)).map((tag) => ({ tag, label: `+ ${tag.name} · ${tag.count}` }));
 
 export interface RawTagRow {
+  /** Unique per row: one word can sit in two namespaces (`color:red`, `free:red`) or be both a
+   * trait and a tag, so the name alone is not a key. */
+  key: string;
   name: string;
   count: number;
   isTrait: boolean;
@@ -111,7 +114,7 @@ export function rawTags(traits: readonly TraitDef[], tags: readonly TraitDef[], 
   const mapped = (t: TraitDef) => exact.get(`${(t.namespace || "free").toLowerCase()}:${t.name.toLowerCase()}`) ?? null;
   return [...traits.map((t) => ({ t, isTrait: true })), ...tags.map((t) => ({ t, isTrait: false }))]
     .sort((a, b) => b.t.count - a.t.count || a.t.name.localeCompare(b.t.name))
-    .map(({ t, isTrait }) => ({ name: t.name, count: t.count, isTrait, mappedTo: mapped(t) }));
+    .map(({ t, isTrait }) => ({ key: `${isTrait ? "trait" : "tag"}|${(t.namespace || "free").toLowerCase()}:${t.name.toLowerCase()}`, name: t.name, count: t.count, isTrait, mappedTo: mapped(t) }));
 }
 
 export interface CategoryNode {
