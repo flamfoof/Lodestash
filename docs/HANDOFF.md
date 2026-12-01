@@ -56,10 +56,10 @@ branches off `main` and merges back locally.
   `cargo install cargo-about --locked --version 0.9.3 --features cli`. The version is Cargo's
   `[workspace.package]` (1.0.0; `web/package.json` must agree). Unsigned unless
   `LODESTASH_SIGN_COMMAND` is set (ADR-0039). A bare `cargo build --release` skips the UI and
-  the window says "This build has no interface". **The current build** (card R12, from `a946a71`)
-  is kept outside the repo in `G:\GameDev\lodestash-release-artifacts\1.0.0-a946a71\`: the
-  installer, the portable zip and a `.sha256` of each (the older `lodestash-r1-artifacts` is
-  superseded). A release is smoke-tested without installing it by the app gate on the portable
+  the window says "This build has no interface". **The current build** (card R19, from `86184d2`)
+  is kept outside the repo in `G:\GameDev\lodestash-release-artifacts\1.0.0-86184d2\`: the
+  installer, the portable zip and a `.sha256` of each (R12's `1.0.0-a946a71\` and the older
+  `lodestash-r1-artifacts` are superseded). A release is smoke-tested without installing it by the app gate on the portable
   zip's exe (`LS_APP_BIN`; the desktop README's "Smoke-testing a release"). What it does, what install and uninstall leave
   behind, and where the notices are: the desktop README's "Running it" and "Install and
   uninstall"; why: TECH-STACK §5 "Packaging" and §6.

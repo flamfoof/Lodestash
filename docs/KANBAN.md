@@ -959,6 +959,16 @@ agent ticks its own card, and no two batches in a wave share a file.
   loopback endpoint). Test's tooltip is `testTitle`, with a DEVIATIONS row. Docs: AI-PIPELINE §2,
   §5.1 (R17's recorded gap removed), DATA-MODEL §8.1, MODEL-GUIDE's cloud steps, USER-GUIDE §5,
   CHANGELOG.*
+- [x] **R19** A current 1.0.0 release from `main` with R13–R18 in, re-proven the way R12 did it:
+  `bun run release`, the artifacts kept with their hashes, the app gate on the portable zip's exe
+  and the stdio MCP session on the release `lodestash-mcp` *(as built 2026-12-01,
+  [plan](superpowers/plans/2026-12-01-r19-release-rebuild.md)): artifacts from `86184d2` in
+  `G:\GameDev\lodestash-release-artifacts\1.0.0-86184d2\` (HANDOFF §3); the notices are
+  byte-identical to R12's (448 crates; R16's `test-util` is a dev feature, `Cargo.lock`
+  unchanged), the allow-list held. Release gate 1,429 checks, 0 failed (106 states, 1,238 of
+  1,238 anchors); nothing to fix. R14's Read-only and own-token path ran on the release over
+  `--http`; its stdio side and R18's lane following the switch are the Rust tests', not the
+  release gate's.*
 - [ ] **R7** The owner's: the clean-VM run (M10), the real-profile rehearsal (M13), the Codex pilot
   (S8), then publishing
 
