@@ -1021,6 +1021,14 @@ agent ticks its own card, and no two batches in a wave share a file.
   temp dir, opened by the release `--serve` under every `LODESTASH_*` override: `ready` at schema
   44, `catalog.db.v31.bak` beside it with every table row-for-row the v1 file's, and tags,
   collections and favourites read back unchanged through `/v1`. Nothing to fix.*
+- [ ] **R24** Code quality, the engine side ([review](reviews/2026-12-01-code-quality-review.md),
+  Agent A's batch): F3 — clearing the API key reports it gone when the credential store refused;
+  the uncalled functions and test-only `Op` variants; stale symbol references and egui-era
+  comments; lock handling in `changes.rs` / `snapshots.rs`; one test kit for the helpers copied
+  across test files
+- [ ] **R25** Code quality, the shell side (the review, Agent B's batch): F1 — the release exe
+  embeds the gallery and 3.3 MB of source maps; F4, F5 — root strays and six unused workspace
+  dependencies; manifests; the duplicated handshake path and struct; web dead code; TECH-STACK gaps
 - [ ] **R7** The owner's: the clean-VM run (M10), the real-profile rehearsal (M13), the Codex pilot
   (S8), then publishing
 

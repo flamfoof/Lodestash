@@ -142,8 +142,13 @@ test --workspace` (5 min 40 s).
 
 - **Why the runner's font fetch failed** is not known — not reproduced in 945 launches; the fix
   makes it moot rather than explaining it.
-- **React still comes from unpkg** on every state (the prototype's runtime): a network dependency
-  of the extractor this card did not remove.
+- ~~**React still comes from unpkg** on every state (the prototype's runtime): a network dependency
+  of the extractor this card did not remove.~~ *Removed 2026-12-01*, after a slow unpkg answer
+  timed `settings+cloud` out in the pre-CI check: the runtime's three pinned scripts (React,
+  ReactDOM, Babel — `runtimeScripts` reads them and their sha384 from `support.js`) are fetched at
+  most once, kept in a disk cache, verified against the pin on every read, and served to the page
+  by a route (`runtimeScript`, `scripts/design/lib/prototype.mjs`; `prototype.test.mjs`). A run
+  asks unpkg three times at most, not three times a state.
 - **The Linux paths are unrun here** (no Linux toolchain on this machine): the zbus call compiles
   only on Linux; CI's Ubuntu leg builds and tests it.
 - **The plugin's other silent case** — a bus that refuses the name for another reason — still

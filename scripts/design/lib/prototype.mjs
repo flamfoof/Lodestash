@@ -6,6 +6,8 @@ import { createRequire } from "node:module";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import http from "node:http";
 import fs from "node:fs";
+import os from "node:os";
+import crypto from "node:crypto";
 import path from "node:path";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -28,6 +30,57 @@ export function loadPlaywright() {
     }
   }
   throw new Error(`playwright-core not found under: ${roots.join(", ")} — run bun install in web/`);
+}
+
+/**
+ * The three scripts the prototype's runtime (`docs/design/support.js`, `src/cdn.ts`) loads from
+ * unpkg, with the integrity it pins them to. They are fetched from the network once and kept on
+ * disk, verified against that integrity every time they are read, and served to the page from
+ * there — so a run asks unpkg at most three times instead of three times for each of ~130 states.
+ * A slow unpkg answer timed a state out on 2026-12-01 (`settings+cloud`, 30 s).
+ */
+export function runtimeScripts() {
+  const src = fs.readFileSync(path.join(DESIGN_DIR, "support.js"), "utf8");
+  const found = [...src.matchAll(/var (\w+)_URL = "(https:\/\/unpkg\.com\/[^"]+)";\s*var \1_SRI = "sha384-([^"]+)";/g)];
+  if (found.length === 0) throw new Error("support.js: no pinned unpkg scripts found — did its CDN block change?");
+  return found.map(([, , url, sha384]) => ({ url, sha384 }));
+}
+
+const RUNTIME_CACHE = process.env.LS_DESIGN_RUNTIME_CACHE ?? path.join(os.tmpdir(), "lodestash-design-runtime");
+const runtimeBodies = new Map();
+
+const sha384 = (bytes) => crypto.createHash("sha384").update(bytes).digest("base64");
+
+/** One pinned runtime script's bytes: from memory, else the disk cache, else unpkg (3 tries). */
+export async function runtimeScript({ url, sha384: want }, fetchImpl = fetch) {
+  if (runtimeBodies.has(url)) return runtimeBodies.get(url);
+  const file = path.join(RUNTIME_CACHE, want.replace(/[^A-Za-z0-9]/g, "_") + ".js");
+  let body = null;
+  try {
+    const cached = fs.readFileSync(file);
+    if (sha384(cached) === want) body = cached;
+  } catch {
+    /* not cached yet */
+  }
+  let last = null;
+  for (let attempt = 0; body === null && attempt < 3; attempt++) {
+    try {
+      const res = await fetchImpl(url, { signal: AbortSignal.timeout(20000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const got = Buffer.from(await res.arrayBuffer());
+      if (sha384(got) !== want) throw new Error("the bytes do not match the integrity support.js pins");
+      body = got;
+      fs.mkdirSync(RUNTIME_CACHE, { recursive: true });
+      const tmp = `${file}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, got);
+      fs.renameSync(tmp, file);
+    } catch (e) {
+      last = e;
+    }
+  }
+  if (body === null) throw new Error(`the prototype's runtime script ${url} could not be had: ${last?.message ?? last}`);
+  runtimeBodies.set(url, body);
+  return body;
 }
 
 /** The bundled fonts, wherever the UI keeps them. */
@@ -117,6 +170,20 @@ export async function openPrototype({ viewport = VIEWPORT } = {}) {
     route.fulfill({ status: 200, contentType: "text/css", body: localFontCss() }),
   );
   await page.route(/fonts\.gstatic\.com/, (route) => route.abort());
+  // The runtime's React, ReactDOM and Babel: verified local copies, never unpkg per state. The
+  // page still checks each against its integrity, which needs the CORS header.
+  const pinned = new Map();
+  for (const script of runtimeScripts()) pinned.set(script.url, await runtimeScript(script));
+  await page.route(/^https:\/\/unpkg\.com\//, (route) => {
+    const body = pinned.get(route.request().url());
+    if (!body) return route.abort();
+    return route.fulfill({
+      status: 200,
+      contentType: "text/javascript; charset=utf-8",
+      headers: { "access-control-allow-origin": "*" },
+      body,
+    });
+  });
   // Virtual time (`stopClock`) unless LS_VIRTUAL_TIME=0 asks for the wall clock, to compare. The
   // clock starts at a fixed moment and runs while the page loads and boots.
   const virtual = process.env.LS_VIRTUAL_TIME !== "0";

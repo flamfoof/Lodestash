@@ -56,3 +56,6 @@ node_modules/
 # Per-run e2e reports (TECH-STACK §5.2) — local evidence, not source.
 /test-reports/
 [INFO] Recording command outcome: printf
+
+# reasonix's local state and pasted attachments: screenshots of the person's own library
+.reasonix/
