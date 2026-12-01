@@ -44,7 +44,10 @@ pub use collections::{
     CollectionArgs, CollectionCard, CollectionCreated, CollectionList, CollectionThumb,
     CreateCollectionArgs, RenameCollectionArgs,
 };
-pub use common::{AssetArgs, FileAnswer, JobArgs, NoInput, SlotArgs, StatusReport};
+pub use common::{
+    AssetArgs, CatalogBackup, DamagedCatalog, FileAnswer, JobArgs, NoInput, RestoreBackupArgs,
+    SlotArgs, StatusReport,
+};
 pub use discovery::{GetAssetsArgs, ListAssetsArgs, ListLibrariesArgs, SearchArgs, SimilarArgs};
 pub use frame::{
     JobRow, Jobs, OpenUrlArgs, ProjectArgs, UiFolder, UiGridSize, UiLayout, UiPrefs, UiPrefsPatch,

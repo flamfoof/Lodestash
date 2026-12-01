@@ -171,6 +171,7 @@ fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
             "rename_collection",
             "rescan_source",
             "restore_assets",
+            "restore_catalog_backup",
             "restore_duplicate_group",
             "restore_link",
             "resume_identify",

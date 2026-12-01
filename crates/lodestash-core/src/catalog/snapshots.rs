@@ -14,9 +14,23 @@
 //! - **Eligibility is not cached.** Trash, status, sources and tags change constantly and have
 //!   nothing to do with the vectors; the caller passes the ids that are eligible *now*, and scoring
 //!   happens over that set ([`crate::vector::BruteForceIndex::knn_eligible`]).
+//!
+//! **A bounded rebuild while appraisal writes (S9, M12).** Every embedding write moves the
+//! generation, and an appraisal writes one slice after another — so every AI search during a first
+//! appraisal rebuilt the snapshot: at 100k assets about [`snapshot_builds`]-per-query, each a read
+//! of every vector of the model (IDENTIFICATION-AND-SEARCH §9 has the numbers). A catalog can
+//! therefore bound how often a model's snapshot is rebuilt ([`Catalog::bound_snapshot_rebuilds`];
+//! the engine's reader does, at [`crate::catalog::SNAPSHOT_REBUILD_EVERY`]): a snapshot younger
+//! than the bound is served although the generation has moved, and the next query after the bound
+//! rebuilds it. Its staleness is of the same class as the eligibility rule above, and safe for the
+//! same reason: what can be stale is only the **vectors** — an asset embedded in the last few
+//! seconds is not yet ranked, or is ranked by the vector it had — never **which assets may be
+//! returned**, which is read fresh on every query. A quiet catalog's generation does not move, so
+//! nothing is stale; without a bound (the default) every moved generation rebuilds at once.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use super::*;
 use crate::vector::BruteForceIndex;
@@ -46,26 +60,70 @@ const MAX_RESIDENT: usize = 3;
 
 type Key = (String, String);
 
+/// How often the engine's reader rebuilds one model's snapshot while its generation keeps moving
+/// (S9): at most once per this, serving the last snapshot in between.
+pub const SNAPSHOT_REBUILD_EVERY: Duration = Duration::from_secs(10);
+
 struct Resident {
     snapshot: Arc<EmbeddingSnapshot>,
     /// Monotonic tick of the last read, for the eviction above.
     used: u64,
+    /// When it was built, for the rebuild bound.
+    built: Instant,
 }
 
-fn cache() -> &'static Mutex<(HashMap<Key, Resident>, u64)> {
-    static CACHE: OnceLock<Mutex<(HashMap<Key, Resident>, u64)>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new((HashMap::new(), 0)))
+#[derive(Default)]
+struct Cache {
+    resident: HashMap<Key, Resident>,
+    tick: u64,
+    /// Per catalog file: rebuild a model's snapshot at most once per this ([`Catalog::bound_snapshot_rebuilds`]).
+    bounds: HashMap<String, Duration>,
+}
+
+fn cache() -> &'static Mutex<Cache> {
+    static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(Cache::default()))
 }
 
 /// Drop every resident snapshot — for a test that needs a cold process. Nothing in the app calls it.
 pub fn clear_resident_snapshots() {
-    cache().lock().expect("snapshot cache").0.clear();
+    cache().lock().expect("snapshot cache").resident.clear();
+}
+
+/// Drop the resident snapshots of the catalog at `path` — the file was replaced (a restore,
+/// ADR-0041), so a generation number it held means nothing for the new one.
+pub fn forget_resident_snapshots(path: &Path) {
+    let db = std::fs::canonicalize(path)
+        .unwrap_or_else(|_| path.to_path_buf())
+        .to_string_lossy()
+        .into_owned();
+    cache()
+        .lock()
+        .expect("snapshot cache")
+        .resident
+        .retain(|(k, _), _| *k != db);
 }
 
 /// How many snapshots are resident right now (tests, and the memory report).
 pub fn resident_snapshot_count() -> usize {
-    cache().lock().expect("snapshot cache").0.len()
+    cache().lock().expect("snapshot cache").resident.len()
 }
+
+/// How many times a query was answered from a snapshot older than the generation, inside the
+/// rebuild bound (S9) — the measurement's other counter.
+pub fn stale_snapshot_serves() -> u64 {
+    STALE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+static STALE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// How many snapshots this process has built from the catalog — every model, every catalog. A
+/// measurement's counter (the scale rehearsal, M12): each build reads every vector of a model.
+pub fn snapshot_builds() -> u64 {
+    BUILDS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+static BUILDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 impl Catalog {
     /// This model's embedding generation (M30). `0` when the model has never been written, which is
@@ -82,7 +140,25 @@ impl Catalog {
             .map_err(|e| CoreError::Catalog(format!("embedding generation: {e}")))
     }
 
-    /// The resident snapshot of `model_id`, built if this generation has not been loaded yet.
+    /// Rebuild a model's snapshot of this catalog at most once per `every` while its generation
+    /// keeps moving, serving the last one in between (S9; the module's doc says why that is
+    /// safe). Process-wide for this catalog file; `Duration::ZERO` — the default — rebuilds on
+    /// every moved generation. An in-memory catalog caches nothing, so it has no bound.
+    pub fn bound_snapshot_rebuilds(&self, every: Duration) {
+        if let Some(db) = self.db_path.as_ref() {
+            let db = db.to_string_lossy().into_owned();
+            let mut guard = cache().lock().expect("snapshot cache");
+            if every.is_zero() {
+                guard.bounds.remove(&db);
+            } else {
+                guard.bounds.insert(db, every);
+            }
+        }
+    }
+
+    /// The resident snapshot of `model_id`, built if this generation has not been loaded yet —
+    /// or, under a rebuild bound ([`Self::bound_snapshot_rebuilds`]), the resident one while it is
+    /// younger than the bound.
     ///
     /// The generation and the vectors are read in one transaction, so a write landing mid-load
     /// cannot produce a snapshot labelled with a generation it does not contain. Concurrent misses
@@ -96,37 +172,44 @@ impl Catalog {
         else {
             return Ok(Arc::new(self.build_snapshot(model_id)?));
         };
-        let key: Key = (db, model_id.to_string());
         let generation = self.embedding_generation(model_id)?;
         let mut guard = cache().lock().expect("snapshot cache");
-        guard.1 += 1;
-        let tick = guard.1;
-        if let Some(resident) = guard.0.get_mut(&key) {
+        let bound = guard.bounds.get(&db).copied().unwrap_or(Duration::ZERO);
+        let key: Key = (db, model_id.to_string());
+        guard.tick += 1;
+        let tick = guard.tick;
+        if let Some(resident) = guard.resident.get_mut(&key) {
             if resident.snapshot.generation == generation {
                 resident.used = tick;
+                return Ok(resident.snapshot.clone());
+            }
+            if resident.built.elapsed() < bound {
+                resident.used = tick;
+                STALE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 return Ok(resident.snapshot.clone());
             }
         }
         // Built while holding the cache: every waiter behind this one finds the fresh snapshot
         // rather than starting a second read of the same table.
         let snapshot = Arc::new(self.build_snapshot(model_id)?);
-        guard.0.insert(
+        guard.resident.insert(
             key,
             Resident {
                 snapshot: snapshot.clone(),
                 used: tick,
+                built: Instant::now(),
             },
         );
-        while guard.0.len() > MAX_RESIDENT {
+        while guard.resident.len() > MAX_RESIDENT {
             let Some(oldest) = guard
-                .0
+                .resident
                 .iter()
                 .min_by_key(|(_, r)| r.used)
                 .map(|(k, _)| k.clone())
             else {
                 break;
             };
-            guard.0.remove(&oldest);
+            guard.resident.remove(&oldest);
         }
         Ok(snapshot)
     }
@@ -163,6 +246,7 @@ impl Catalog {
                 .map_err(|e| CoreError::Catalog(format!("snapshot row: {e}")))?;
             Ok((generation, items))
         })?;
+        BUILDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         tracing::debug!(
             model = %model_id,
             generation,

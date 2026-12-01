@@ -408,6 +408,11 @@ operations! {
     dismiss_config_recovered: POST "/v1/status/dismiss-config-recovered" (NoInput) -> StatusReport, Ui, Write,
         "The person has seen that their unreadable config was set aside and the app started on \
          defaults; stop reporting it. Answers the engine's status.";
+    restore_catalog_backup: POST "/v1/status/restore-catalog-backup" (RestoreBackupArgs) -> StatusReport, Ui, Write,
+        "The catalog failed its integrity check at start (`catalog_damaged`): restore the backup \
+         the status offers, as the person asked. The damaged file is moved aside, never deleted, \
+         the backup is copied into place and the catalog opens. Refused while the catalog is \
+         not damaged. Answers the engine's status.";
 
     query_assets: GET "/v1/library/assets" (QueryAssetsArgs) -> AssetPage, Ui, Read,
         "The Library grid: the live library (or the Trash) filtered, sorted and paged by cursor, \

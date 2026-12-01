@@ -82,6 +82,11 @@ pointer to it.
   exits with code 3 rather than write over that instance's handshake, and the window shows the
   reason on its own page and binds nothing. Any other start failure is served, so a client can
   read it (`GET /v1/status`); the window shows it too.
+- A catalog that fails its integrity check (`catalog_damaged`;
+  [ADR-0041](decisions/ADR-0041-daily-catalog-backups-and-an-integrity-check.md), DATA-MODEL §13)
+  is served the same way, and the window signs in to the UI instead of showing its own page: the
+  engine screen offers the newest good backup and the person restores it
+  (`restore_catalog_backup`, §2). Until then no read is served and no write is taken.
 - **Overrides** (tests, the web gate): `LODESTASH_CATALOG` (the catalog file),
   `LODESTASH_CONFIG_DIR` (a private config — its cloud key stays in its file and Delete uses a
   folder, never the OS keychain or recycle bin), `LODESTASH_CACHE_DIR`, `LODESTASH_ENGINE_JSON`
@@ -258,8 +263,9 @@ side-effecting routes are flagged; the server **confirms and sandboxes them rega
 | `get_job_status` | `GET /v1/jobs/{id}` | progress/result for long ops |
 | `cancel_job` | `POST /v1/jobs/{id}/cancel` | idempotent; job flips to `cancelled` |
 | `get_server_info` | `GET /v1/server-info` | app + schema + API version |
-| — `get_status` | `GET /v1/status` | the engine's state — `{state: starting\|migrating\|ready\|failed, …, config_recovered, config_unreadable}` (`from`/`to` while migrating, `code`/`message` when failed). Either caller; not a tool and not on the allow-list; answers while the library cannot be read |
+| — `get_status` | `GET /v1/status` | the engine's state — `{state: starting\|migrating\|ready\|failed, …, config_recovered, config_unreadable, catalog_damaged}` (`from`/`to` while migrating, `code`/`message` when failed; `catalog_damaged: {problems, backup: {file, kind, taken_at} \| null}` while the code is `catalog_damaged`, else `null`). Either caller; not a tool and not on the allow-list; answers while the library cannot be read |
 | — (UI) `dismiss_config_recovered` | `POST /v1/status/dismiss-config-recovered` | the person has seen that the config was reset; answers the engine status. The UI session only (§1) |
+| — (UI) `restore_catalog_backup` | `POST /v1/status/restore-catalog-backup` | `{file}` — the person restores a damaged catalog from the backup `get_status` offers: the damaged file is moved aside (never deleted), the backup is copied into place and opened. Refused (`restore_failed`) for a name that is not one of the catalog's good backups, and while the catalog is not damaged; answers the engine status. The UI session only (§1); [ADR-0041](decisions/ADR-0041-daily-catalog-backups-and-an-integrity-check.md) |
 | — | `GET /v1/events` | the change feed (SSE) — below. Either caller; the adapter's own route, not a catalog operation |
 
 **The UI's own operations** (`Audience::Ui`, v2 plan Task 3.6; the UI session only — a bearer

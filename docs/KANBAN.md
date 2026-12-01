@@ -777,8 +777,18 @@ agent ticks its own card, and no two batches in a wave share a file.
   (`models::installs`, the query slot and the idle lane) — `tests/runtime_after_install.rs`. `image`
   gains `hdr` and `exr`; float pictures are tone-mapped at the decode seam (`raster::tone_map`,
   extended Reinhard) — `an_hdr_previews_tone_mapped`, `an_exr_previews_…`. The clean-VM proof is R7's.*
-- [ ] **R5** Batch 5 — scale and data safety: the 100k rehearsal (M12), snapshot churn bounded (S9),
-  daily catalog backups and an integrity check (S2)
+- [x] **R5** Batch 5 — scale and data safety: the 100k rehearsal (M12), snapshot churn bounded (S9),
+  daily catalog backups and an integrity check (S2). *As built 2026-12-01
+  ([plan](superpowers/plans/2026-12-01-r5-scale-safety.md)): `tests/scale_rehearsal.rs` (ignored)
+  measures 100k synthetic files — numbers and budgets in IDENTIFICATION-AND-SEARCH §9. The churn was
+  real (42–49 snapshot rebuilds a minute while a kick wrote vectors, median AI search 368–496 ms);
+  the engine's readers now rebuild at most every 10 s (`bound_snapshot_rebuilds`; 6 a minute,
+  median 250–260 ms). A daily `VACUUM INTO <catalog>.daily-<stamp>.bak` on a quiet writer, newest 3
+  kept, migration backups out of reach; `quick_check` before the open, a damaged catalog starts
+  `catalog_damaged` and the person restores the offered backup (`restore_catalog_backup`, the
+  damaged file moved aside) —
+  [ADR-0041](decisions/ADR-0041-daily-catalog-backups-and-an-integrity-check.md), drawn as
+  `damaged` / `damaged+ask`.*
 - [ ] **R6** Batch 6 — words: the user guide and README's install section (M11), the changelog (S6)
 - [ ] **R7** The owner's: the clean-VM run (M10), the real-profile rehearsal (M13), the Codex pilot
   (S8), then publishing

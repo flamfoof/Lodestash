@@ -58,7 +58,7 @@ pub struct StatusReport {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to: Option<u32>,
     /// When `failed`: catalog_locked | schema_too_new | catalog_open_failed | catalog_unreadable
-    /// | no_catalog_location. Absent otherwise.
+    /// | catalog_damaged | no_catalog_location. Absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
     /// When `failed`: what to do about it. Absent otherwise.
@@ -69,4 +69,38 @@ pub struct StatusReport {
     pub config_recovered: Option<String>,
     /// Why the config cannot be loaded, while it cannot; settings are not saved until it can.
     pub config_unreadable: Option<String>,
+    /// While `failed` with `catalog_damaged`: what the integrity check found and the backup a
+    /// restore would bring in (`restore_catalog_backup`). `null` otherwise. (Optional in the
+    /// schema, so a body from before it fits; always sent.)
+    #[serde(default)]
+    pub catalog_damaged: Option<DamagedCatalog>,
+}
+
+/// A catalog that failed `PRAGMA quick_check` at start (DATA-MODEL §13, ADR-0041).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DamagedCatalog {
+    /// What SQLite said about the file, its first lines.
+    pub problems: Vec<String>,
+    /// The newest backup beside the catalog that passes the same check; `null` when there is
+    /// none.
+    pub backup: Option<CatalogBackup>,
+}
+
+/// A backup of the catalog, beside it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CatalogBackup {
+    /// Its file name — what `restore_catalog_backup` names.
+    pub file: String,
+    /// daily | migration.
+    pub kind: String,
+    /// When it was taken, seconds since 1970-01-01 UTC.
+    pub taken_at: u64,
+}
+
+/// `restore_catalog_backup`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RestoreBackupArgs {
+    /// The backup's file name, as `get_status`'s `catalog_damaged.backup.file` gives it.
+    pub file: String,
 }

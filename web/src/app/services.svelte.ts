@@ -11,7 +11,7 @@
 // operation's, and it is a toast.
 
 import { ApiError, api, type Client } from "../api/client";
-import { asStatus, type DropSignal, type StatusReport } from "../api/events";
+import { asStatus, type CatalogBackupOffer, type DropSignal, type StatusReport } from "../api/events";
 import { connectLive, type LiveOptions } from "../data/live";
 import { Mutations, opUndo } from "../data/mutations";
 import { QueryCache } from "../data/query.svelte";
@@ -25,8 +25,9 @@ export type EngineView =
   | { kind: "ready" }
   | { kind: "starting" }
   | { kind: "migrating"; from: number; to: number }
-  /** The engine started and cannot serve: its stable code and what to do. */
-  | { kind: "failed"; code: string; message: string }
+  /** The engine started and cannot serve: its stable code and what to do. A damaged catalog
+   * (`catalog_damaged`) carries the newest good backup, or `null` when there is none. */
+  | { kind: "failed"; code: string; message: string; backup?: CatalogBackupOffer | null }
   /** No answer at all: the app is not running, or is restarting. */
   | { kind: "unreachable"; message: string }
   /** The session cookie is gone or was never set. */
@@ -61,6 +62,7 @@ export class EngineState {
     if (r.state === "ready") return { kind: "ready" };
     if (r.state === "starting") return { kind: "starting" };
     if (r.state === "migrating") return { kind: "migrating", from: r.from, to: r.to };
+    if (r.code === "catalog_damaged") return { kind: "failed", code: r.code, message: r.message, backup: r.catalog_damaged?.backup ?? null };
     return { kind: "failed", code: r.code, message: r.message };
   }
 }
@@ -97,6 +99,9 @@ export interface Services {
   report(error: ApiError): void;
   /** The person has read that their config was set aside: stop reporting it. */
   dismissRecovered(): void;
+  /** The person confirmed restoring the damaged catalog from `file` (ADR-0041). Resolves to the
+   * refusal's sentence when the engine said no, `null` once it answered with its new status. */
+  restoreBackup(file: string): Promise<string | null>;
   /** Stop listening (tests; the app never does). */
   close(): void;
 }
@@ -178,6 +183,23 @@ export function createServices(options: ServiceOptions = {}): Services {
     );
   }
 
+  /** `restore_catalog_backup` answers the engine's status once the restored catalog opened. */
+  function restoreBackup(file: string): Promise<string | null> {
+    return client.call("restore_catalog_backup", { file }, { signal: new AbortController().signal }).then(
+      (answer) => {
+        const next = asStatus(answer.data);
+        if (next) engine.status(next);
+        else void probe();
+        return null;
+      },
+      (e: unknown) => {
+        const error = asApiError(e);
+        const why = typeof error.detail === "string" ? error.detail : null;
+        return why ? `${error.message} ${why}` : error.message;
+      },
+    );
+  }
+
   return {
     client,
     cache,
@@ -190,6 +212,7 @@ export function createServices(options: ServiceOptions = {}): Services {
     probe,
     report,
     dismissRecovered,
+    restoreBackup,
     close: () => {
       feed.close();
       prefs.close();

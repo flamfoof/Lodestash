@@ -5,6 +5,7 @@ import ConnectSpecimen from "./ConnectSpecimen.svelte";
 import DialogSpecimen from "./DialogSpecimen.svelte";
 import DropSpecimen from "./DropSpecimen.svelte";
 import DuplicatesSpecimen from "./DuplicatesSpecimen.svelte";
+import EngineScreen from "../app/EngineScreen.svelte";
 import Gallery from "./Gallery.svelte";
 import LibrarySpecimen from "./LibrarySpecimen.svelte";
 import OnboardingSpecimen from "./OnboardingSpecimen.svelte";
@@ -174,6 +175,16 @@ function page() {
   const job = /^#jobs(?:-(done|stopped))?$/.exec(location.hash);
   if (job) return mount(UnitySpecimen, { target: target!, props: { pack: "open", jobs: (job[1] ?? "running") as "running" | "done" | "stopped" } });
   // contract state `traits`: the prototype's vocabulary; and the Mapping tab (not in the prototype)
+  // `damaged`, `damaged+ask` (ADR-0041): the engine screen on a catalog that failed its integrity
+  // check, offering the prototype's backup (a daily copy taken 1 Dec 2026, 09:30 on this machine's
+  // clock); `-ask` presses Restore this backup… — the confirm.
+  if (location.hash === "#damaged" || location.hash === "#damaged-ask") {
+    const backup = { file: "catalog.db.daily-20261201-093000.bak", kind: "daily", taken_at: new Date(2026, 11, 1, 9, 30).getTime() / 1000 };
+    const view = { kind: "failed" as const, code: "catalog_damaged", message: "", backup };
+    const app = mount(EngineScreen, { target: target!, props: { view, onrestore: async () => null } });
+    if (location.hash === "#damaged-ask") queueMicrotask(() => document.querySelector<HTMLElement>('[data-anchor="engine.restore"]')?.click());
+    return app;
+  }
   if (location.hash === "#traits") return mount(TraitsSpecimen, { target: target! });
   // contract states `traits+mapping`, `traits+mapping+rules`: the prototype's Fantasy RPG; and its Rock chosen
   if (location.hash === "#traits-mapping") return mount(TraitsSpecimen, { target: target!, props: { tab: "mapping" } });

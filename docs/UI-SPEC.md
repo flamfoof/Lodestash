@@ -93,7 +93,15 @@ Below the 900 × 600 floor the frame stops shrinking and the page scrolls. The f
   or the window refused (wrong address or origin) — the whole window is the engine screen
   (`web/src/app/EngineScreen.svelte`): what is happening, a spinner while it is working, **Try
   again** where something can be done. A screen mounts only on a ready engine and unmounts when the
-  engine goes away, so a stale library is never left on screen as if it were current. A failure an
+  engine goes away, so a stale library is never left on screen as if it were current.
+  **A damaged catalog** (`catalog_damaged`, [ADR-0041](decisions/ADR-0041-daily-catalog-backups-and-an-integrity-check.md))
+  is the one failure the window signs in for: the engine screen says *Your library’s catalog is
+  damaged*, names the newest good backup and when it was taken, and offers **Restore this
+  backup…** (gold), which asks first — the destructive confirm, *Restore the backup from
+  {day}?*, Cancel focused — because what changed after the backup is not in it. Restoring moves
+  the damaged file aside and opens the backup; the screen gives way to the library. With no good
+  backup it says so and offers nothing. Drawn in the prototype (contract states `damaged`,
+  `damaged+ask`). A failure an
   operation answers that looks blocking (`unavailable`, say) first asks the engine its status: if it
   is ready, the failure was that operation's and is a toast (`web/src/app/services.svelte.ts`).
 - **One way to the data.** Every read and write is a `/v1` operation through one client
