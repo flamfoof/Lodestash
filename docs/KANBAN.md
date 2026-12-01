@@ -1010,6 +1010,17 @@ agent ticks its own card, and no two batches in a wave share a file.
   (`exportLine`: *· 1 saved under a new name — its name was taken*, still green). The agent's
   approved export runs the same copy. Also: what was written before a failed write is now recorded.
   Not done: an exported copy no longer keeps its source's modification time (plan choice 3).*
+- [x] **R23** The final 1.0.0 build from `main` with R20–R22 in, re-proven the way R19 did it,
+  and the release exe proven to upgrade a v31 catalog — the owner's real one is schema 31
+  *(as built 2026-12-01, [plan](superpowers/plans/2026-12-01-r23-final-build.md)): artifacts from
+  `64277d9` in `G:\GameDev\lodestash-release-artifacts\1.0.0-64277d9\` (HANDOFF §3); the notices
+  byte-identical to R19's (448 crates, no `Cargo.lock` or manifest change), the allow-list held.
+  Release gate 1,430 checks, 0 failed (106 states, 1,238 of 1,238 anchors); ABOUT reads catalog
+  schema 44; the stdio MCP session on the release `lodestash-mcp` answered. A catalog written by
+  `v1-final`'s own `lodestash-core` (tags, collections, favourites, a rating, a confirmation) in a
+  temp dir, opened by the release `--serve` under every `LODESTASH_*` override: `ready` at schema
+  44, `catalog.db.v31.bak` beside it with every table row-for-row the v1 file's, and tags,
+  collections and favourites read back unchanged through `/v1`. Nothing to fix.*
 - [ ] **R7** The owner's: the clean-VM run (M10), the real-profile rehearsal (M13), the Codex pilot
   (S8), then publishing
 

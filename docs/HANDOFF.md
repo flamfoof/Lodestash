@@ -56,10 +56,10 @@ branches off `main` and merges back locally.
   `cargo install cargo-about --locked --version 0.9.3 --features cli`. The version is Cargo's
   `[workspace.package]` (1.0.0; `web/package.json` must agree). Unsigned unless
   `LODESTASH_SIGN_COMMAND` is set (ADR-0039). A bare `cargo build --release` skips the UI and
-  the window says "This build has no interface". **The current build** (card R19, from `86184d2`)
-  is kept outside the repo in `G:\GameDev\lodestash-release-artifacts\1.0.0-86184d2\`: the
-  installer, the portable zip and a `.sha256` of each (R12's `1.0.0-a946a71\` and the older
-  `lodestash-r1-artifacts` are superseded). A release is smoke-tested without installing it by the app gate on the portable
+  the window says "This build has no interface". **The current build** (card R23, from `64277d9`)
+  is kept outside the repo in `G:\GameDev\lodestash-release-artifacts\1.0.0-64277d9\`: the
+  installer, the portable zip and a `.sha256` of each (R19's `1.0.0-86184d2\`, R12's
+  `1.0.0-a946a71\` and the older `lodestash-r1-artifacts` are superseded). A release is smoke-tested without installing it by the app gate on the portable
   zip's exe (`LS_APP_BIN`; the desktop README's "Smoke-testing a release"). What it does, what install and uninstall leave
   behind, and where the notices are: the desktop README's "Running it" and "Install and
   uninstall"; why: TECH-STACK §5 "Packaging" and §6.
@@ -220,11 +220,14 @@ and MCP over HTTP ([transport](superpowers/plans/2026-11-22-v2-p8-mcp-http.md),
 - **The contract gate's steps 2 and 3** — a screenshot baseline and a side-by-side report — are
   not built (spec §10.4 *As built*).
 - **Release 1.0** — the board's Release lane in [`KANBAN.md`](KANBAN.md). Every agent card is
-  done (R1–R6, R8–R19, 2026-11-30 → 2026-12-01): the installer and notices, Level 1 with GUIDs,
+  done (R1–R6, R8–R23, 2026-11-30 → 2026-12-01): the installer and notices, Level 1 with GUIDs,
   logs and ABOUT, the runtime after download, scale and daily backups, the user words, the spec
   gaps, approvals, appraisal pace, one encode, agent safety, the model-change re-index, the load
-  flakes, the model docs, the AI bugs. The current build is §3's `1.0.0-86184d2`, smoke-tested on
-  its own binaries (R19). **Left: R7, the owner's** — install, launch and uninstall on a clean
+  flakes, the model docs, the AI bugs, and the pre-release review's fixes — undo and Overwrite
+  keep changed files (R20, M44), an agent's `add_tag` gated and its identify never billed (R21),
+  export never replaces a file (R22). The current build is §3's `1.0.0-64277d9` (R23), smoke-tested
+  on its own binaries, and its exe proven to upgrade a catalog v1-final wrote (v31 → v44, the
+  `.v31.bak` beside it, tags, collections and favourites read back unchanged). **Left: R7, the owner's** — install, launch and uninstall on a clean
   Windows VM; the first launch on the real profile after the backups in §6; confirm the MIT
   licence (ADR-0039); then publish. CI is paused until then (§4).
 - **The owner's**: Codex registration and the ten-model pilot
