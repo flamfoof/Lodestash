@@ -59,6 +59,13 @@ branches off `main` and merges back locally.
   the window says "This build has no interface". What it does, what install and uninstall leave
   behind, and where the notices are: the desktop README's "Running it" and "Install and
   uninstall"; why: TECH-STACK §5 "Packaging" and §6.
+- **What a 1.0 user reads** (card R6, 2026-12-01): [`USER-GUIDE.md`](USER-GUIDE.md) — install
+  and the SmartScreen step, uninstall and what *Delete the application data* removes, first run,
+  search, local AI, Unity Level 1, packs, Remove vs Delete, agents, data, troubleshooting —
+  README's **Install** section, and [`../CHANGELOG.md`](../CHANGELOG.md) (1.0.0's contents and
+  known limits; the release page's notes come from it). Settings → ABOUT's *User guide ↗* opens
+  the guide on `main`. A change a user would notice updates the guide and the changelog in the
+  same commit.
 - **Never on your real library.** The `LODESTASH_CATALOG`, `LODESTASH_CONFIG_DIR`,
   `LODESTASH_CACHE_DIR`, `LODESTASH_ENGINE_JSON`, `LODESTASH_WEB_DIST` and `LODESTASH_MODELS_DIR`
   overrides and what each changes: the desktop README's "Not your real library". Two more that
@@ -203,6 +210,10 @@ and MCP over HTTP ([transport](superpowers/plans/2026-11-22-v2-p8-mcp-http.md),
   handoff; designs 12 §4 — runs on Linux under a display and a session bus, CI's advisory step).
 - **The contract gate's steps 2 and 3** — a screenshot baseline and a side-by-side report — are
   not built (spec §10.4 *As built*).
+- **Release 1.0** — the board's Release lane in [`KANBAN.md`](KANBAN.md). R1–R4 and R6 are
+  done; the release words exist (R6: the user guide, README's Install, `CHANGELOG.md`). The
+  guide's *Backups* paragraph is marked `<!-- R5 -->` until R5's daily backups land. Left: R5, and
+  R7 — the owner's clean-VM run, rehearsal and publishing.
 - **The owner's**: Codex registration and the ten-model pilot
   ([MCP-ASSET-ANALYSIS](MCP-ASSET-ANALYSIS.md)); the first launch on the real profile (§6); the
   open questions in §6.

@@ -1,6 +1,6 @@
 # Lodestash — Local Game-Asset Identifier, Viewer & Retriever
 
-> Last reviewed: 2026-11-21 (docs map, stack table and run line reconciled with v2 on `rewrite/v2`).
+> Last reviewed: 2026-12-01 (an Install section for users, card R6; docs map, stack table and run line reconciled with v2 on 2026-11-21).
 
 > **Lodestash** = *lodestone* (it guides you to the right asset) + *stash* (the asset store you draw from).
 
@@ -9,6 +9,25 @@ A **local-first desktop application** that catalogs, previews, tags, and — mos
 planned but secondary — Unity is the primary target.)
 
 It runs entirely on your PC. Nothing about your asset libraries has to leave the machine.
+
+---
+
+## Install
+
+**Lodestash 1.0 is for 64-bit Windows.** Download `Lodestash_<version>_x64-setup.exe` from the
+[GitHub Releases page](https://github.com/flamfoof/Lodestash/releases) and run it. It installs for
+your Windows user only, with no administrator prompt.
+
+1.0 is **not code-signed** yet, so Windows SmartScreen warns the first time: click **More info**,
+then **Run anyway**. Lodestash never updates itself. Run the next release's installer over it, and
+your library and settings are kept.
+
+- **How to use it:** the [user guide](docs/USER-GUIDE.md) covers install and uninstall, first run,
+  search, the local AI models, Unity imports, packs, agents (MCP), your data and troubleshooting.
+- **What 1.0 does and does not do:** [`CHANGELOG.md`](CHANGELOG.md). The capabilities listed below
+  are the design. Some of them come in later releases (the Unity editor plugin in 1.1; Unreal later).
+
+The rest of this page is for contributors: the design, the stack, and how to build and run it.
 
 ---
 
@@ -89,7 +108,7 @@ alternatives (egui, pure-Python/PySide6).
 |---|---|
 | Language (core) | **Rust** (a UnityPy Python sidecar is designed, not built — ARCHITECTURE §1) |
 | GUI | **Svelte 5** web client (`web/`) of the app's `/v1` API, in a **Tauri 2** window (WebView2) or a browser — ADR-0001, ADR-0021 |
-| 3D previews | CPU-rasterised multiview renders (`lodestash-ingest`); the v2 UI's orbit viewport is not rebuilt yet |
+| 3D previews | CPU-rasterised multiview renders (`lodestash-ingest`) for thumbnails; an orbit viewport in Quick Look |
 | Audio | **rodio**/**symphonia** decode in the engine (waveforms, CLAP); playback in the web UI |
 | Images | **image** + **image_dds** (BCn/DDS) + **psd** |
 | Catalog DB | **SQLite** (WAL) — single file |
@@ -125,7 +144,7 @@ manual two-process form, are in
 
 | Doc | Contents |
 |---|---|
-| [`docs/USER-GUIDE.md`](docs/USER-GUIDE.md) | **Start here:** step-by-step guide for users (download-don't-import, run identification first, search, import) |
+| [`docs/USER-GUIDE.md`](docs/USER-GUIDE.md) | **Start here, as a user:** the 1.0 guide — install (and SmartScreen), uninstall, first run, search, local AI, Unity Level 1 imports, packs, Remove vs Delete, agents (MCP), your data, troubleshooting |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System architecture as built (v2): the two deliverables, crates, threads, data flow, the language decision & alternatives |
 | [`docs/INGESTION.md`](docs/INGESTION.md) | Import pipeline, Unity formats (primary), Unreal formats (planned), viewers/players, thumbnailing |
 | [`docs/AI-PIPELINE.md`](docs/AI-PIPELINE.md) | Tagging & embeddings per modality; local-vs-API abstraction |

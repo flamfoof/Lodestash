@@ -786,7 +786,12 @@ agent ticks its own card, and no two batches in a wave share a file.
   extended Reinhard) — `an_hdr_previews_tone_mapped`, `an_exr_previews_…`. The clean-VM proof is R7's.*
 - [ ] **R5** Batch 5 — scale and data safety: the 100k rehearsal (M12), snapshot churn bounded (S9),
   daily catalog backups and an integrity check (S2)
-- [ ] **R6** Batch 6 — words: the user guide and README's install section (M11), the changelog (S6)
+- [x] **R6** Batch 6 — words: the user guide and README's install section (M11), the changelog (S6)
+  *(written 2026-12-01, [plan](superpowers/plans/2026-12-01-r6-words.md)): `docs/USER-GUIDE.md`
+  rewritten for a person — eleven task sections, every quoted label grepped in `web/src`; the
+  account-sync tip and the old bytes switch gone; Backups marked `<!-- R5 -->` until R5 lands.
+  README's **Install** section; `CHANGELOG.md` with 1.0.0's contents and known limits; HANDOFF
+  §3 and §5 point at them. Docs only.)*
 - [ ] **R7** The owner's: the clean-VM run (M10), the real-profile rehearsal (M13), the Codex pilot
   (S8), then publishing
 
