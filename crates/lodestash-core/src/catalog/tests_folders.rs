@@ -5,18 +5,7 @@
 //! bytes), a file at the library's top — and of pack assets, which browse under their pack's name.
 
 use super::*;
-
-fn rec(rel_path: &str, media: &str) -> CrawlRecord {
-    CrawlRecord {
-        workspace_rel: None,
-        content_hash: None,
-        rel_path: rel_path.into(),
-        name: rel_path.rsplit('/').next().unwrap_or(rel_path).into(),
-        media_type: media.into(),
-        size_bytes: 1,
-        mtime: 1,
-    }
-}
+use crate::testkit::rec;
 
 /// Library "Lib": loose files in nested folders, and a pack "Pack" with two in-pack assets under
 /// `Assets/…`. Library "Other": one file at its top.

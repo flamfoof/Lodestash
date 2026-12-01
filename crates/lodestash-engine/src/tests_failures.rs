@@ -120,7 +120,7 @@ fn tags(cfg: &EngineConfig, asset_id: i64) -> Vec<(String, String)> {
 }
 
 fn identify_all(engine: &Engine) {
-    engine.writer().run(Op::IdentifyAll).expect("identify all");
+    crate::testkit::identify_all(engine).expect("identify all");
 }
 
 fn idle(engine: &Engine) {

@@ -3,17 +3,13 @@
 //! `lodestash-api/tests/bridge.rs` on real files.
 
 use super::*;
+use crate::testkit::Record;
 
+/// A ten-byte image with content `hash`.
 fn rec(rel: &str, hash: &str) -> CrawlRecord {
-    CrawlRecord {
-        workspace_rel: None,
-        content_hash: Some(hash.to_string()),
-        rel_path: rel.to_string(),
-        name: rel.rsplit('/').next().unwrap_or(rel).to_string(),
-        media_type: "image".to_string(),
-        size_bytes: 10,
-        mtime: 1,
-    }
+    crate::testkit::rec(rel, "image")
+        .sized(10)
+        .hashed(Some(hash))
 }
 
 /// A library scanned once with `first`, then again with `then` — what goes missing in between.

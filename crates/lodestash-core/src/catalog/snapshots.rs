@@ -93,8 +93,25 @@ impl SnapshotCache {
         Self(Mutex::new(Cache::default()))
     }
 
+    /// The cache, whoever held it last. A snapshot is built while this is held (so the waiters
+    /// behind it find the fresh one), and it enters the cache only after it is whole: a build
+    /// that panicked left the cache as it was. Panicking on the poison instead would fail every
+    /// later semantic search in the process — the cache is shared — until a restart.
     fn lock(&self) -> std::sync::MutexGuard<'_, Cache> {
-        self.0.lock().expect("snapshot cache")
+        self.0.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Poison the cache's lock, as a panic while it was held would.
+    #[cfg(test)]
+    pub(crate) fn poison(&self) {
+        let panicked = std::thread::scope(|s| {
+            s.spawn(|| {
+                let _held = self.0.lock().unwrap();
+                panic!("a holder of the snapshot cache panics");
+            })
+            .join()
+        });
+        assert!(panicked.is_err() && self.0.is_poisoned());
     }
 }
 

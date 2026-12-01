@@ -12,23 +12,12 @@ use lodestash_protocol::{Caller, Operations};
 use serde_json::Value;
 
 use crate::appraise::Models;
+use crate::testkit::rec;
 use crate::{Engine, EngineStatus};
 
 /// Ten pictures whose embeddings turn away from the query a step at a time, a model sitting on it,
 /// and `rock.png`, which has no embedding — found by name alone when the text is `ock`.
 const PLATES: usize = 10;
-
-fn rec(name: &str, media: &str) -> CrawlRecord {
-    CrawlRecord {
-        workspace_rel: None,
-        content_hash: None,
-        rel_path: name.into(),
-        name: name.into(),
-        media_type: media.into(),
-        size_bytes: 1,
-        mtime: 1,
-    }
-}
 
 /// The stand-in's space, and where it puts every query.
 const SPACE: &str = "stand-in";

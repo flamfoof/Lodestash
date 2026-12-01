@@ -660,19 +660,11 @@ pub fn drain_tags(
     tracing::info!(tags = tagged, model = %model_id, "tagging pass finished");
 }
 
-/// The cached preview PNG for `source`, decoded. `None` when the file can't be previewed at all
-/// (an audio clip, an unreadable model) — the caller then tags from the name alone.
-pub fn tag_preview(
-    source: &std::path::Path,
-    cache_dir: &std::path::Path,
-    px: u32,
-) -> Option<image::RgbaImage> {
-    tag_preview_with(source, cache_dir, px, &std::collections::BTreeMap::new())
-}
-
-/// [`tag_preview`] painted with what the model wears (v1 plan S08): the tagger is looking for
-/// "rusty barrel", and the rust is in the texture. A model nothing paints, or one too big to
-/// rasterise whole, falls back to the untextured render rather than losing its preview.
+/// The cached preview PNG for `source`, decoded and painted with what the model wears (v1 plan
+/// S08): the tagger is looking for "rusty barrel", and the rust is in the texture. A model nothing
+/// paints, or one too big to rasterise whole, falls back to the untextured render rather than
+/// losing its preview. `None` when the file can't be previewed at all (an audio clip, an
+/// unreadable model) — the caller then tags from the name alone.
 pub fn tag_preview_with(
     source: &std::path::Path,
     cache_dir: &std::path::Path,

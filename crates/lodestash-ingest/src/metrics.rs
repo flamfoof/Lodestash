@@ -1,9 +1,9 @@
 //! Technical-facet extraction: what a file measurably *is* (DATA-MODEL §14).
 //!
 //! Triangle counts and pixel dimensions only — audio duration needs a decoder, and the one this
-//! workspace already has (`rodio`) lives with the player in `lodestash-ui`, so the UI fills that
-//! field in. Everything here is read-only on the source file and returns `None` rather than an
-//! error: a facet that can't be measured is simply unknown (§14).
+//! workspace has (`rodio`) is the engine's, so the engine's metrics stage fills that field in
+//! (its `measure_audio`). Everything here is read-only on the source file and returns `None`
+//! rather than an error: a facet that can't be measured is simply unknown (§14).
 
 use std::path::Path;
 
@@ -218,20 +218,6 @@ pub fn pixel_format(path: &Path) -> Option<String> {
             )
         }
     }
-}
-
-/// Triangles across every mesh in the file. Needs a full parse — the same one the thumbnail and
-/// multiview renders do, and there is no cheaper header answer for FBX/OBJ/glTF. Given a `cache_dir`
-/// it parses through the shared parse-once mesh cache (`mesh::load_cached`), so this scan-time count
-/// **warms** the cache that browse-time thumbnails then read — the parse happens once, not per
-/// consumer (TECH-STACK §7).
-pub fn triangle_count(path: &Path, cache_dir: Option<&Path>) -> Option<i64> {
-    let meshes = match cache_dir {
-        Some(dir) => crate::mesh::load_cached(path, dir).ok()?,
-        None => crate::mesh::load_any(path, &std::collections::BTreeMap::new()).ok()?,
-    };
-    let tris: usize = meshes.iter().map(|m| m.indices.len() / 3).sum();
-    (tris > 0).then_some(tris as i64)
 }
 
 /// Pixel dimensions. Tries the header-only path first (`image` reads a few bytes); DDS/PSD/TGA and

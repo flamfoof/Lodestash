@@ -4,28 +4,17 @@
 
 use std::path::Path;
 
-use lodestash_core::catalog::{Catalog, CrawlRecord};
+use lodestash_core::catalog::Catalog;
 use lodestash_protocol::dto::*;
 use lodestash_protocol::{codes, Caller, Operations};
 
 use crate::appraise::Models;
+use crate::testkit::rec;
 use crate::{Engine, EngineConfig, EngineStatus};
 
 const UI: Caller = Caller::Ui;
 /// A request this operation cannot make sense of (`ops::invalid`).
 const BAD: &str = "invalid_argument";
-
-fn rec(rel_path: &str, media: &str) -> CrawlRecord {
-    CrawlRecord {
-        workspace_rel: None,
-        content_hash: None,
-        rel_path: rel_path.into(),
-        name: rel_path.rsplit('/').next().unwrap_or(rel_path).into(),
-        media_type: media.into(),
-        size_bytes: 1,
-        mtime: 1,
-    }
-}
 
 /// "Lib": `top.png`, `Props/{rock,tree}.fbx`, `Props/Small/pebble.fbx`, 30 images in `Walls/`;
 /// "Other": `alone.png`.

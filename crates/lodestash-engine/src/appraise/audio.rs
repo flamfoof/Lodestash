@@ -305,13 +305,6 @@ pub(super) fn tag_stage(
     );
 }
 
-/// Clip length via the decoder the player already uses. `total_duration` answers from the header
-/// for WAV/FLAC; formats that can't (some MP3s) report `None`, which stays "unknown" rather than
-/// paying for a full decode just to fill a stat row.
-pub fn audio_duration_ms(path: &std::path::Path) -> Option<i64> {
-    measure_audio(path).ok().and_then(|a| a.duration_ms)
-}
-
 /// What a clip's header says, read by the decoder that opens it anyway (DATA-MODEL §14).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AudioFacts {
@@ -322,9 +315,10 @@ pub struct AudioFacts {
     pub channels: i64,
 }
 
-/// [`audio_duration_ms`] and the rest of the header, telling "this is not a sound we can open"
-/// (`Err`) from "its length is not in its header" (`duration_ms: None`). The first is a failed
-/// measurement; the second is a result.
+/// A clip's header, telling "this is not a sound we can open" (`Err`) from "its length is not in
+/// its header" (`duration_ms: None`). The first is a failed measurement; the second is a result:
+/// `total_duration` answers from the header for WAV/FLAC, and a format that cannot (some MP3s)
+/// stays "unknown" rather than paying for a full decode just to fill a stat row.
 pub fn measure_audio(path: &std::path::Path) -> Result<AudioFacts, String> {
     use rodio::Source;
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;

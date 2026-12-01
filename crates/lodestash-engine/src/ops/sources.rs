@@ -176,12 +176,11 @@ impl Engine {
         }
         // The job's cancel is heard at every directory the walk enters (v2 P8 Task 9): a stopped
         // scan writes nothing, and a large library is not walked to its end first.
-        let keep_going = |path: &Path| {
+        let keep_going = |#[cfg_attr(not(test), allow(unused_variables))] path: &Path| {
             #[cfg(test)]
             if let Some(visit) = super::lock(&self.agents().scan_visit).clone() {
                 visit(path);
             }
-            let _ = path;
             !job.is_cancelled()
         };
         let crawled = crate::scan::crawl_source_while(0, root, &excludes, &known, &keep_going);

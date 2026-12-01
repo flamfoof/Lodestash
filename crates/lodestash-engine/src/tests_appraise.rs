@@ -133,7 +133,7 @@ fn an_audio_asset_keeps_its_audio_tags_after_a_full_pass_with_the_filename_tagge
         &[("wall_hit.wav", "audio"), ("wall.png", "image")],
     );
 
-    engine.writer().run(Op::IdentifyAll).expect("identify all");
+    crate::testkit::identify_all(&engine).expect("identify all");
 
     let clip = tags(&cfg, asset(&cfg, "wall_hit.wav").asset_id);
     assert!(
@@ -151,13 +151,10 @@ fn an_audio_asset_keeps_its_audio_tags_after_a_full_pass_with_the_filename_tagge
         "the filename tagger did not tag the image: {picture:?}"
     );
 
-    // Asked again — the per-card kick re-flags the clip and runs a pass — its tags are still
-    // the audio stage's, and still nothing else writes on it.
+    // Asked again — Identify on the clip re-flags it and runs a pass over it — its tags are
+    // still the audio stage's, and still nothing else writes on it.
     let asset_id = asset(&cfg, "wall_hit.wav").asset_id;
-    engine
-        .writer()
-        .run(Op::IdentifyOne { asset_id })
-        .expect("second pass");
+    crate::testkit::identify(&engine, &[asset_id]).expect("second pass");
     let clip = tags(&cfg, asset_id);
     assert_eq!(
         clip,

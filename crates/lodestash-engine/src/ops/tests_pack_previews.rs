@@ -12,9 +12,9 @@ use lodestash_core::catalog::{Catalog, PackageEntryRecord};
 use lodestash_protocol::dto::*;
 use lodestash_protocol::{codes, ApiError, Caller, Operations};
 
-use crate::appraise::Models;
+use crate::testkit::engine_in_profile;
 use crate::writer::Op;
-use crate::{Engine, EngineConfig, EngineStatus};
+use crate::{Engine, EngineConfig};
 
 const UI: Caller = Caller::Ui;
 
@@ -93,27 +93,6 @@ fn manifest(path: &Path) -> Vec<PackageEntryRecord> {
             measure: e.measure,
         })
         .collect()
-}
-
-fn engine_over(root: &Path, seed: impl FnOnce(&mut Catalog)) -> (Engine, EngineConfig) {
-    let cfg = EngineConfig::under(&root.join("profile"));
-    cfg.open_config()
-        .update(|c| {
-            c.auto_identify = false;
-            c.watch_sources = false;
-        })
-        .expect("seed the config");
-    {
-        let mut c = Catalog::open(&cfg.catalog).expect("catalog");
-        c.seed_media_types().expect("media types");
-        seed(&mut c);
-    }
-    let engine = Engine::start_with(cfg.clone(), Models::fixed(None, None));
-    assert_eq!(
-        engine.wait_settled(crate::START_UP_BOUND),
-        EngineStatus::Ready
-    );
-    (engine, cfg)
 }
 
 /// Record `entries` as pack `name` of a library at `root`; its id.
@@ -202,7 +181,7 @@ fn a_model_entry_is_drawn_from_the_archive_and_the_rest_say_why_not() {
     }
     let before = std::fs::read(&path).unwrap();
     let mut id = 0;
-    let (engine, _) = engine_over(dir.path(), |c| {
+    let (engine, _) = engine_in_profile(dir.path(), |c| {
         id = record(c, dir.path(), "Props", &recorded);
     });
 
@@ -312,7 +291,7 @@ fn a_sealed_packs_model_entry_is_served_as_its_mesh() {
     }
     let before = std::fs::read(&path).unwrap();
     let mut id = 0;
-    let (engine, cfg) = engine_over(dir.path(), |c| {
+    let (engine, cfg) = engine_in_profile(dir.path(), |c| {
         id = record(c, dir.path(), "Props", &recorded);
     });
 
@@ -468,7 +447,7 @@ fn a_picture_entrys_color_space_is_its_archived_meta_and_its_assets_too() {
     let before = std::fs::read(&path).unwrap();
     let recorded = manifest(&path);
     let mut id = 0;
-    let (engine, _) = engine_over(dir.path(), |c| {
+    let (engine, _) = engine_in_profile(dir.path(), |c| {
         id = record(c, dir.path(), "Tiles", &recorded);
     });
     let now = entries(&engine, id);
@@ -542,7 +521,7 @@ fn a_pack_read_before_m40_learns_its_entries_color_spaces_in_the_idle_lane() {
     };
     let catalog: PathBuf = EngineConfig::under(&dir.path().join("profile")).catalog;
     let mut ids = (0, 0, 0);
-    let (engine, _) = engine_over(dir.path(), |c| {
+    let (engine, _) = engine_in_profile(dir.path(), |c| {
         ids.0 = record(c, dir.path(), "Tiles", &tiles_entries);
         ids.1 = record(c, dir.path(), "Scripts", &[entry('e', "Assets/S/Hit.cs")]);
         ids.2 = record(c, dir.path(), "Gone", &[entry('f', "Assets/G/T.png")]);

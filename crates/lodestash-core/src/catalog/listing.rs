@@ -675,7 +675,8 @@ impl Catalog {
     /// Does every library row carry its stored name key (M41)? Not while the idle lane's backfill
     /// is still filling a catalog that existed before M41, nor after a writer that does not keep
     /// the key (a test's raw insert): the reads that order by it take the Rust path until then.
-    /// Answered from `idx_asset_name_key_pending`, which is empty once the keys are in.
+    /// Answered from `idx_asset_name_key`: a missing key is a lookup of `NULL` in it, and there
+    /// is none once the keys are in.
     pub fn name_keys_complete(&self) -> Result<bool> {
         self.conn
             .query_row(

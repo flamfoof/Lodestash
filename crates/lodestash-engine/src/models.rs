@@ -188,10 +188,6 @@ pub fn models_root_from(
     Some(data_dir?.join("Lodestash").join("models"))
 }
 
-/// Why a download has nowhere to go.
-const NO_MODELS_DIR: &str = "there is no models folder: this profile is not the app's own and \
-                             LODESTASH_MODELS_DIR names none";
-
 /// Is this process on another profile than the person's app — pointed at another catalog,
 /// config or cache by an override?
 pub(crate) fn profile_overridden() -> bool {
@@ -253,22 +249,14 @@ const CLAP: &[Pin<'static>] = &[
     },
 ];
 
-pub fn clap_installed() -> bool {
-    models_root().is_some_and(|root| clap_installed_in(&root))
-}
-
 /// Are CLAP's files in the models folder `root`?
 pub fn clap_installed_in(root: &Path) -> bool {
     let dir = root.join("clap");
     CLAP.iter().all(|pin| dir.join(pin.dest).exists())
 }
 
-/// Download the CLAP towers + tokenizer. Same streaming/`.part`/resume rules as SigLIP.
-pub fn download_clap(progress: Arc<JobProgress>) -> Result<(), String> {
-    download_clap_into(&models_root().ok_or(NO_MODELS_DIR)?, progress)
-}
-
-/// [`download_clap`] into the models folder `root`.
+/// Download the CLAP towers + tokenizer into the models folder `root`. Same
+/// streaming/`.part`/resume rules as SigLIP.
 pub fn download_clap_into(root: &Path, progress: Arc<JobProgress>) -> Result<(), String> {
     progress.total.fetch_add(total(CLAP), Ordering::Relaxed);
     fetch_all(&root.join("clap"), CLAP, Patience::DOWNLOAD, &progress)?;
@@ -583,25 +571,15 @@ pub fn apply_ort_dylib_env() {
     }
 }
 
-/// Are all three SigLIP files already on disk?
-pub fn siglip_installed() -> bool {
-    models_root().is_some_and(|root| siglip_installed_in(&root))
-}
-
 /// Are SigLIP's files in the models folder `root`?
 pub fn siglip_installed_in(root: &Path) -> bool {
     let dir = root.join("siglip");
     SIGLIP.iter().all(|pin| dir.join(pin.dest).exists())
 }
 
-/// Download the SigLIP files into the models dir, streaming each to a `.part` and renaming on
-/// completion (so a crash never leaves a half-file that looks installed). Cooperative cancel via
-/// `progress.cancelled`. Runs on a worker thread; `progress` is shared with the job tray.
-pub fn download_siglip(progress: Arc<JobProgress>) -> Result<(), String> {
-    download_siglip_into(&models_root().ok_or(NO_MODELS_DIR)?, progress)
-}
-
-/// [`download_siglip`] into the models folder `root`.
+/// Download the SigLIP files into the models folder `root`, streaming each to a `.part` and
+/// renaming on completion (so a crash never leaves a half-file that looks installed). Cooperative
+/// cancel via `progress.cancelled`. Runs on a worker thread; `progress` is shared with the job tray.
 pub fn download_siglip_into(root: &Path, progress: Arc<JobProgress>) -> Result<(), String> {
     progress.total.fetch_add(total(SIGLIP), Ordering::Relaxed);
     fetch_all(&root.join("siglip"), SIGLIP, Patience::DOWNLOAD, &progress)?;

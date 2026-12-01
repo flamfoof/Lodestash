@@ -79,11 +79,6 @@ pub fn locality(url: &str) -> Locality {
     }
 }
 
-/// Does this endpoint leave the machine?
-pub fn is_remote(url: &str) -> bool {
-    locality(url) == Locality::Remote
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

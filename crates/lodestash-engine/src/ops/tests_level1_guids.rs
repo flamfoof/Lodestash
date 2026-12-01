@@ -14,10 +14,10 @@ use lodestash_protocol::{Caller, Operations};
 use serde_json::Value;
 
 use crate::appraise::Models;
+use crate::testkit::SETTLE;
 use crate::{Engine, EngineConfig, EngineStatus};
 
 const UI: Caller = Caller::Ui;
-const SETTLE: Duration = Duration::from_secs(5);
 
 fn g(c: char) -> String {
     c.to_string().repeat(32)

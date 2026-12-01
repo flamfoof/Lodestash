@@ -312,33 +312,6 @@ fn push_ring(s: &mut String, ring: &Contour) {
     s.push('Z');
 }
 
-/// Extract one view from a multi-view preview document as a standalone SVG.
-///
-/// The stored artifact holds every viewpoint as a `<g id="vN">` with only `v0` shown, which is what
-/// makes hover-spin a visibility toggle in a webview. A rasteriser has no such toggle, so egui pulls
-/// the group it wants out of the document. Structural, not a regex: [`to_svg`] writes these groups,
-/// they never nest, and an unknown index falls back to the whole document rather than to nothing.
-pub fn view_svg(svg: &str, view: usize) -> String {
-    let open = format!(r#"<g id="v{view}""#);
-    let Some(start) = svg.find(&open) else {
-        return svg.to_string();
-    };
-    let Some(end) = svg[start..].find("</g>").map(|e| start + e + 4) else {
-        return svg.to_string();
-    };
-    let header_end = match svg.find('>') {
-        Some(i) => i + 1,
-        None => return svg.to_string(),
-    };
-    // Root element (which carries viewBox + color) + just this group.
-    let mut out = String::with_capacity(header_end + (end - start) + 8);
-    out.push_str(&svg[..header_end]);
-    out.push_str(&svg[start..end]);
-    out.push_str("</svg>");
-    // The extracted group is the one being shown, so drop the hiding attribute it may carry.
-    out.replace(r#" display="none""#, "")
-}
-
 /// Rasterise a preview SVG to `size`² RGBA over a transparent background. Returns `None` if the
 /// document doesn't parse.
 ///
@@ -364,7 +337,7 @@ pub fn rasterize(svg: &str, size: u32) -> Option<image::RgbaImage> {
         resvg::tiny_skia::Transform::from_scale(scale, scale),
         &mut pix.as_mut(),
     );
-    // tiny-skia stores **premultiplied** RGBA; `image` (and egui's ColorImage) want straight alpha.
+    // tiny-skia stores **premultiplied** RGBA; `image` wants straight alpha.
     // Handing the raw buffer over would darken every semi-transparent band by its own opacity.
     let mut out = image::RgbaImage::new(size, size);
     for (dst, src) in out.pixels_mut().zip(pix.pixels()) {
@@ -545,29 +518,6 @@ mod tests {
             out.put_pixel(x, y, image::Rgba([mix(0), mix(1), mix(2), 255]));
         }
         out
-    }
-
-    #[test]
-    fn view_svg_extracts_one_group_and_unhides_it() {
-        let views: Vec<ViewBands> = (0..4)
-            .map(|_| vec![silhouette(&["....", ".##.", ".##.", "...."], 0.5)])
-            .collect();
-        let doc = to_svg(&views, 256, "#A98BFF");
-
-        for i in 0..4 {
-            let one = view_svg(&doc, i);
-            assert_eq!(one.matches("<g id=").count(), 1, "exactly one group");
-            assert!(one.contains(&format!(r#"<g id="v{i}""#)), "the right one");
-            assert!(
-                !one.contains(r#"display="none""#),
-                "the extracted view must be shown, not inherit the hidden attribute"
-            );
-            assert!(one.contains("viewBox"), "root attributes are preserved");
-            assert!(rasterize(&one, 32).is_some(), "and it still parses");
-        }
-        // An index that isn't there falls back to the whole document rather than to nothing.
-        assert_eq!(view_svg(&doc, 9), doc);
-        assert_eq!(view_svg("not svg", 0), "not svg");
     }
 
     /// The generated SVG must survive a real SVG parser, not just look like markup.

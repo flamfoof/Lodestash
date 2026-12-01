@@ -56,6 +56,8 @@ pub use writer::{Op, WriteError, WriteResult, WriterHandle};
 extern crate self as lodestash_engine;
 
 #[cfg(test)]
+pub(crate) mod testkit;
+#[cfg(test)]
 mod tests_appraise;
 #[cfg(test)]
 mod tests_auto_identify;

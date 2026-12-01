@@ -11,12 +11,17 @@
 use std::sync::Mutex;
 
 /// One secret's resting place. Every call is failure-tolerant: a locked or absent store never
-/// breaks a load or a save, it just holds nothing.
+/// breaks a load or a save — a load that fails holds nothing, and a write that fails says so.
 pub trait SecretStore: Send + Sync {
     fn load(&self) -> Option<String>;
     /// Store the secret; `true` only when it was written.
     fn store(&self, secret: &str) -> bool;
-    fn clear(&self);
+    /// Remove the secret; `true` when the store holds none afterwards — the entry removed, or
+    /// none there to remove. `false`: the store refused, so the secret is still there and the
+    /// next [`Self::load`] reads it back. A caller that reports the secret gone on `false` is
+    /// reporting something untrue (KANBAN R24).
+    #[must_use = "a refused clear leaves the secret in the store"]
+    fn clear(&self) -> bool;
 }
 
 /// An entry of the OS credential store. Only Windows has one wired: everywhere else nothing is
@@ -40,6 +45,24 @@ impl OsCredential {
     }
 }
 
+/// Did deleting an OS credential leave none behind? An entry that was never there is as gone as
+/// one just removed; anything else is the store refusing, logged here once for every caller
+/// (`what` names the secret — never its value).
+#[cfg(windows)]
+fn deleted(result: keyring::Result<()>, what: &str) -> bool {
+    match result {
+        Ok(()) | Err(keyring::Error::NoEntry) => true,
+        Err(e) => {
+            tracing::error!(
+                secret = what,
+                error = %e,
+                "the credential store refused to remove a secret; it is still stored"
+            );
+            false
+        }
+    }
+}
+
 #[cfg(windows)]
 impl SecretStore for OsCredential {
     fn load(&self) -> Option<String> {
@@ -50,10 +73,10 @@ impl SecretStore for OsCredential {
         self.entry().is_some_and(|e| e.set_password(secret).is_ok())
     }
 
-    fn clear(&self) {
-        if let Some(e) = self.entry() {
-            let _ = e.delete_credential();
-        }
+    fn clear(&self) -> bool {
+        // No entry can be named: none can be loaded either, so there is nothing left behind.
+        self.entry()
+            .is_none_or(|e| deleted(e.delete_credential(), self.user))
     }
 }
 
@@ -67,7 +90,9 @@ impl SecretStore for OsCredential {
         false // no OS store wired for this platform
     }
 
-    fn clear(&self) {}
+    fn clear(&self) -> bool {
+        true // nothing is ever stored here
+    }
 }
 
 /// Many secrets of one kind, each under a name — the agent destinations' own tokens (ADR-0044),
@@ -76,6 +101,9 @@ pub trait SecretVault: Send + Sync {
     fn load(&self, name: &str) -> Option<String>;
     /// Store `secret` under `name`; `true` only when it was written.
     fn store(&self, name: &str, secret: &str) -> bool;
+    /// Remove the secret under `name`. It answers nothing — `lodestash-api`'s tests implement
+    /// this trait, so its shape changes with them — and a caller that must know reads back with
+    /// [`Self::load`]. The OS vault logs a removal the store refused.
     fn clear(&self, name: &str);
 }
 
@@ -128,7 +156,7 @@ impl SecretVault for OsVault {
 
     fn clear(&self, name: &str) {
         if let Some(e) = self.entry(name) {
-            let _ = e.delete_credential();
+            deleted(e.delete_credential(), "mcp_destination_token");
         }
     }
 }
@@ -199,7 +227,26 @@ impl SecretStore for MemorySecret {
         true
     }
 
-    fn clear(&self) {
+    fn clear(&self) -> bool {
         *self.0.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        true
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::deleted;
+
+    /// What a delete in the OS credential store means to a caller (KANBAN R24): an entry that is
+    /// gone — removed now, or never there — is cleared; a store that refuses is not, and a caller
+    /// must not report the secret removed. No real store is touched: these are its answers.
+    #[test]
+    fn a_missing_entry_is_cleared_and_a_refused_delete_is_not() {
+        assert!(deleted(Ok(()), "test"));
+        assert!(deleted(Err(keyring::Error::NoEntry), "test"));
+        let refused = keyring::Error::NoStorageAccess("the store is locked".into());
+        assert!(!deleted(Err(refused), "test"));
+        let failed = keyring::Error::PlatformFailure("the service is gone".into());
+        assert!(!deleted(Err(failed), "test"));
     }
 }

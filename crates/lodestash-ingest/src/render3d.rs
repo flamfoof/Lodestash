@@ -3,15 +3,16 @@
 //! the image tower can embed a model the same way it embeds a texture — that's what makes
 //! "a stone sword" match a `.fbx` with no useful filename.
 //!
-//! **CPU rasteriser on purpose.** The embed drain runs on a worker thread while eframe's Glow
-//! context is UI-thread-bound, so GPU offscreen rendering would need a headless context and
-//! cross-thread coordination. A small z-buffered rasteriser is thread-safe, needs no GPU and no
-//! new dependencies, and is plenty at embedding resolution (a few hundred px).
+//! **CPU rasteriser on purpose.** The embed drain runs on a worker thread of an engine that has
+//! no window and no GL context (`--serve` runs with no display at all), so GPU offscreen
+//! rendering would need a headless context and cross-thread coordination. A small z-buffered
+//! rasteriser is thread-safe, needs no GPU and no new dependencies, and is plenty at embedding
+//! resolution (a few hundred px).
 //! Tradeoff: photoreal/textured output gets harder later — this is silhouette + shading only.
 //!
 //! ponytail: orthographic projection, flat material colour + Lambert shading, no textures, no
 //! shadows/AA. Albedo **is** sampled when the mesh carries one (nearest-neighbour, see
-//! `sample_albedo`); an untextured mesh falls back to its flat `base_color`.
+//! `sample`); an untextured mesh falls back to its flat `base_color`.
 
 use image::{Rgba, RgbaImage};
 

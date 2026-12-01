@@ -14,9 +14,8 @@ use serde_json::Value;
 
 use crate::appraise::tests_cloud::{tagged, Endpoint};
 use crate::appraise::Models;
+use crate::testkit::SETTLE;
 use crate::{Engine, EngineConfig, EngineStatus};
-
-const SETTLE: Duration = Duration::from_secs(5);
 
 /// An engine over one library of real PNGs (the cloud drain renders what it sends), every asset
 /// queued for tags, the idle lane off, no local model; and cloud tagging configured at `url`.

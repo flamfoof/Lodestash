@@ -10,18 +10,7 @@
 //! the crate-private helpers resolve exactly as they did when this was one file.
 
 use super::*;
-
-fn rec(rel: &str, mt: &str) -> CrawlRecord {
-    CrawlRecord {
-        workspace_rel: None,
-        content_hash: None,
-        rel_path: rel.to_string(),
-        name: rel.rsplit('/').next().unwrap_or(rel).to_string(),
-        media_type: mt.to_string(),
-        size_bytes: 1,
-        mtime: 1,
-    }
-}
+use crate::testkit::rec;
 
 fn asset_id(c: &Catalog, rel: &str) -> i64 {
     c.conn

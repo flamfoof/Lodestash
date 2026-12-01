@@ -14,11 +14,11 @@ use lodestash_protocol::{Caller, Operations};
 use serde_json::Value;
 
 use crate::appraise::Models;
+use crate::testkit::SETTLE;
 use crate::{Engine, EngineConfig, EngineStatus};
 
 const UI: Caller = Caller::Ui;
 const AGENT: Caller = Caller::Agent;
-const SETTLE: Duration = Duration::from_secs(5);
 
 /// The library (`lib`: `Rock.png`, `Moss.png`, the material `Mossy.mat` that uses `Moss.png`,
 /// and a pack `Crates.unitypackage` whose three pictures are catalogued in-pack, never

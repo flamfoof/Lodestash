@@ -228,10 +228,10 @@ to a single entry; reaching any entry means decompressing from the start. Lodest
   `storage::plan_reclaim` lists the top-level folders no live asset resolves through, and
   Settings ▸ Storage (UI-SPEC §11.6) reports the size before removing anything; the reclaim
   appends the full list to `reclaimed.log` beside the workspace, then deletes. Matching is by
-  **path segment**, because `workspace_rel` is written in two formats — the extract path stores
-  the absolute `workspace_path` verbatim while `crawl_records_in_workspace` stores a
-  workspace-relative path (which is what the column's own doc promises) — and the content-hash
-  directory is a segment of both. A pack marked `keep_cached` (M23) keeps its bytes; a pack whose
+  **path segment**, because `workspace_rel` has been written in two formats — the extract path
+  used to store the absolute `workspace_path` verbatim and stores a workspace-relative path now
+  (which is what the column's own doc promises) — and the content-hash directory is a segment of
+  both. A pack marked `keep_cached` (M23) keeps its bytes; a pack whose
   `.unitypackage` no longer resolves is never reclaimed at all, because the extracted copy is then
   the only one, and its row offers **Retarget…** (UI-SPEC §15) instead.
 
@@ -592,7 +592,6 @@ eat the asset named `lodestone_gem`.
 | Low-poly proxy | `thumbs/mesh/<key>-<budget>.lod` | Decimated `MeshData`, the thing a model thumbnail and the multiview embedding both render | `(path, size, mtime)` + budget tag |
 | Staging geometry | `thumbs/mesh/<key>.msh` | Parse-once full-resolution `MeshData` | `(path, size, mtime)` |
 | In-pack scratch | `thumbs/inpack/<key>.<ext>` | One payload pulled out of a `.unitypackage` so a decoder can read it | archive + offset + size |
-| Pack icon | `thumbs/pkgicon-<key>.png` | A pack's own `.icon.png`, harvested from the archive | package path |
 
 The first two are **deliverables** — what cards render from, cheap to keep. The last two are
 **intermediates**: full-resolution, large, and only needed while the deliverable is being made.
@@ -654,18 +653,21 @@ costs one re-parse, the same price a cache miss pays.
 until under `preview_cache_cap_gb`. Oldest-by-mtime rather than least-recently-*viewed* because a
 read does not touch mtime and recording access times would mean writing on every preview read.
 
-Everything the sweep leaves regenerates on next browse, with two exceptions the cap must respect:
+Everything the sweep leaves regenerates on next browse, with one exception the cap must respect:
 
-- **`pkgicon-<key>.png`** — a pack's own harvested icon, keyed on the package path. It does not
-  come back from browsing; it needs a re-harvest of the archive.
 - **In-pack scratch whose archive has been deleted** — those bytes are then the only copy, the same
   invariant `storage`'s module doc states for the extraction workspace.
 
-> **Known gap.** `thumb::evict_cache` implements a size-cap-then-age policy over `*.png` only and
-> has **no callers**; `purge_previews_over_cap` is what runs. The cap's flat ordering will delete
-> live thumbnails alongside anything the sweep missed, since a freshly-minted file is newer than a
-> good thumbnail from last month. Tiering the cap is unearned until a real cache actually crosses
-> it — the sweep is what stops the growth that was observed.
+(v1 also kept a pack's own icon here, `pkgicon-<key>.png`. v2 shows no pack icon and harvests
+none; the function that wrote one had no caller and was deleted in KANBAN R24. A file of that name
+left in an older cache is an old file like any other to the cap.)
+
+> **Known gap.** The cap's flat ordering will delete live thumbnails alongside anything the sweep
+> missed, since a freshly-minted file is newer than a good thumbnail from last month. Tiering the
+> cap is unearned until a real cache actually crosses it — the sweep is what stops the growth that
+> was observed. (`thumb::evict_cache`, a size-cap-then-age policy over `*.png` that nothing
+> called, was deleted in KANBAN R24; the planner it used, `workspace::plan_eviction`, stays as the
+> seam of §2's workspace retention.)
 
 ---
 

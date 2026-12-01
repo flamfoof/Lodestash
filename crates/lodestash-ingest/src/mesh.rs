@@ -430,15 +430,7 @@ pub fn is_gltf_model(path: &Path) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("gltf") || e.eq_ignore_ascii_case("glb"))
 }
 
-pub fn load_gltf(path: &Path) -> Result<Vec<MeshData>, String> {
-    Ok(load_gltf_with(path, false)?
-        .0
-        .into_iter()
-        .map(|(_, m)| m)
-        .collect())
-}
-
-/// [`load_gltf`], each primitive tagged with its material index. `textured` also carries each
+/// A glTF's primitives, each tagged with its material index. `textured` also carries each
 /// primitive's base-colour texture and turns its UVs to the bottom-left origin ([`AlbedoTex`] rows
 /// are bottom-up); without it the UVs stay as the file wrote them and no texture is read.
 ///
@@ -937,8 +929,8 @@ pub(crate) fn is_collision_hull(name: &str) -> bool {
 /// `cache_dir/mesh/<key>.lod` on the same `(path, size, mtime)` key, and serves that on every later
 /// call. Wins: smaller cache on disk, cheaper raster, lower VRAM.
 ///
-/// **The `triangles` facet must not come from here** — `metrics::triangle_count` deliberately stays
-/// on [`load_cached`] so the count the user sees is the *source* mesh's, not the proxy's.
+/// **The `triangles` facet must not come from here** — `metrics::try_measure` deliberately
+/// stays on [`load_cached`] so the count the user sees is the *source* mesh's, not the proxy's.
 pub fn load_preview_cached(
     path: &Path,
     cache_dir: &Path,

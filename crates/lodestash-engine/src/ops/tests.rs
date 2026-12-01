@@ -12,51 +12,15 @@ use lodestash_protocol::dto::*;
 use lodestash_protocol::{Caller, Operations};
 use serde_json::{json, Value};
 
-use crate::appraise::Models;
 use crate::jobs::JobState;
-use crate::{Engine, EngineConfig, EngineStatus};
+use crate::testkit::{engine_over, rec, SETTLE};
+use crate::{Engine, EngineConfig};
 
-const SETTLE: Duration = Duration::from_secs(5);
 const AGENT: Caller = Caller::Agent;
-
-/// An engine over a catalog `seed` filled before it started, with nothing on the idle lane the
-/// test did not ask for and no model loaded.
-fn engine_over(root: &Path, seed: impl FnOnce(&mut Catalog)) -> (Engine, EngineConfig) {
-    let cfg = EngineConfig::under(root);
-    cfg.open_config()
-        .update(|c| {
-            c.auto_identify = false;
-            c.watch_sources = false;
-        })
-        .expect("seed the config");
-    {
-        let mut c = Catalog::open(&cfg.catalog).expect("catalog");
-        c.seed_media_types().expect("media types");
-        seed(&mut c);
-    }
-    let engine = Engine::start_with(cfg.clone(), Models::fixed(None, None));
-    assert_eq!(
-        engine.wait_settled(crate::START_UP_BOUND),
-        EngineStatus::Ready
-    );
-    (engine, cfg)
-}
 
 /// A typed answer as the JSON it is on the wire — what these tests read.
 fn wire<T: serde::Serialize>(answer: T) -> Value {
     serde_json::to_value(answer).expect("an answer serializes")
-}
-
-fn rec(name: &str, media: &str) -> CrawlRecord {
-    CrawlRecord {
-        workspace_rel: None,
-        content_hash: None,
-        rel_path: name.into(),
-        name: name.into(),
-        media_type: media.into(),
-        size_bytes: 1,
-        mtime: 1,
-    }
 }
 
 /// `images` walls and `models` pillars in library "Lib", one arch in "Other".

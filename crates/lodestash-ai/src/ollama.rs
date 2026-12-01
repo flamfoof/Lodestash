@@ -61,11 +61,6 @@ impl OllamaTagger {
         self
     }
 
-    pub fn with_host(mut self, host: impl Into<String>) -> Self {
-        self.host = host.into();
-        self
-    }
-
     /// Models Ollama currently has installed, or `Err` when the daemon isn't reachable. Used to
     /// decide whether local tagging is available at all — an absent Ollama is a normal state, not
     /// an error the user should see as a failure.

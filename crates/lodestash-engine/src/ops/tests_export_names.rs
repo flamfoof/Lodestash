@@ -14,22 +14,10 @@ use lodestash_protocol::dto::*;
 use lodestash_protocol::{Caller, Operations};
 
 use crate::appraise::Models;
+use crate::testkit::{rec_of, SETTLE};
 use crate::{Engine, EngineConfig, EngineStatus};
 
 const UI: Caller = Caller::Ui;
-const SETTLE: Duration = Duration::from_secs(5);
-
-fn rec(rel: &str, bytes: &[u8]) -> CrawlRecord {
-    CrawlRecord {
-        rel_path: rel.into(),
-        name: rel.rsplit('/').next().unwrap().into(),
-        media_type: "image".into(),
-        size_bytes: bytes.len() as i64,
-        mtime: 1,
-        workspace_rel: None,
-        content_hash: Some(blake3::hash(bytes).to_hex().to_string()),
-    }
-}
 
 /// A library at `<root>/lib` holding `files` (relative path, bytes), cataloged; the engine and each
 /// file's asset id, in the order given.
@@ -53,7 +41,7 @@ fn library(root: &Path, files: &[(&str, &[u8])]) -> (Engine, Vec<i64>) {
         let src = c
             .upsert_import_source("Lib", &lib.to_string_lossy(), "folder")
             .unwrap();
-        let records: Vec<CrawlRecord> = files.iter().map(|(r, b)| rec(r, b)).collect();
+        let records: Vec<CrawlRecord> = files.iter().map(|(r, b)| rec_of(r, b)).collect();
         c.record_crawl(src, None, &records).unwrap();
         let assets = c.assets_for_source(src).unwrap();
         files

@@ -459,8 +459,8 @@ pub struct AppConfig {
     pub projects: Vec<LibraryProject>,
     /// Persisted view preferences (zoom, sort).
     pub view: ViewPrefs,
-    /// The Svelte shell's persisted view state (WebPrefs above). `#[serde(default)]` so a
-    /// config.json written by the egui build loads unchanged.
+    /// The web UI's persisted view state (WebPrefs above). `#[serde(default)]` so a
+    /// config.json written by a v1 build, which had none, loads unchanged.
     #[serde(default)]
     pub web: WebPrefs,
     /// File-size badge thresholds + editable cap (§5.3).
@@ -698,8 +698,6 @@ impl Default for AppConfig {
 }
 
 impl AppConfig {
-    const MAX_RECENT: usize = 10;
-
     /// The vocabulary policy in force: the stored one, or `controlled` for a value this build does
     /// not know — a hand-edited config can only make agent writes stricter.
     pub fn vocabulary_policy(&self) -> lodestash_core::catalog::VocabularyPolicy {
@@ -728,8 +726,8 @@ impl AppConfig {
     }
 
     /// The enabled agent tools as a set, or `None` when nothing is disabled (every tool live —
-    /// the default). Feeds the API's `ServerState::set_allowed`; `None` leaves the state's
-    /// construction default (allow-all) in place. A tool id in `mcp_disabled_tools` that isn't a
+    /// the default). Read by the engine's gate on every agent call and for the tool list
+    /// (`ops/bridge.rs`); `None` is allow-all. A tool id in `mcp_disabled_tools` that isn't a
     /// real operation is simply ignored — it can only ever narrow the real inventory.
     pub fn mcp_enabled_tools(&self) -> Option<std::collections::HashSet<String>> {
         if self.mcp_disabled_tools.is_empty() {
@@ -753,50 +751,6 @@ impl AppConfig {
     // The mutators below change the value only. Persisting is the caller's: mutate inside
     // `ConfigStore::update`, which saves what it loaded, atomically (v2 spec §4.5). They used to
     // save the OS-default config themselves, whichever file the value had come from.
-
-    /// Record that a single folder was opened as a new standalone project.
-    /// Returns the project name it was recorded under.
-    pub fn record_open(&mut self, root: PathBuf) -> String {
-        self.touch_recent(root.clone());
-        let name = self.upsert_single_path_project(root);
-        self.last_project_name = Some(name.clone());
-        name
-    }
-
-    /// Record that a named multi-source project was opened.
-    pub fn record_project_open(&mut self, name: &str) {
-        self.last_project_name = Some(name.to_owned());
-        if let Some(proj) = self.projects.iter().find(|p| p.name == name) {
-            for path in proj.paths.clone() {
-                self.touch_recent(path);
-            }
-        }
-    }
-
-    /// Add a source folder to an existing project by name.
-    /// Returns false if the project wasn't found.
-    pub fn add_source_to_project(&mut self, project_name: &str, path: PathBuf) -> bool {
-        self.touch_recent(path.clone());
-        if let Some(proj) = self.projects.iter_mut().find(|p| p.name == project_name) {
-            proj.add_path(path);
-            true
-        } else {
-            false
-        }
-    }
-
-    /// Add a **pack-only** source to a project (FEATURES.md §5.2): tracked as a library folder
-    /// but not crawled for loose files — its packs surface as in-pack libraries (M14).
-    pub fn add_pack_only_source(&mut self, project_name: &str, path: PathBuf) -> bool {
-        self.touch_recent(path.clone());
-        if let Some(proj) = self.projects.iter_mut().find(|p| p.name == project_name) {
-            proj.add_path(path.clone());
-            proj.pack_only.insert(path);
-            true
-        } else {
-            false
-        }
-    }
 
     /// Is `source` a pack-only container in `project_name`?
     pub fn is_pack_only(&self, project_name: &str, source: &Path) -> bool {
@@ -836,46 +790,6 @@ impl AppConfig {
             .iter_mut()
             .find(|p| p.name == project_name)
             .is_some_and(|proj| proj.remove_exclude(source, exclude))
-    }
-
-    /// Remove a source folder from an existing project by name. Never touches the files on
-    /// disk — only the catalog's reference to them (DATA-MODEL.md §6 non-destructive rule).
-    /// Returns false if the project or the path wasn't found.
-    pub fn remove_source_from_project(&mut self, project_name: &str, path: &Path) -> bool {
-        if let Some(proj) = self.projects.iter_mut().find(|p| p.name == project_name) {
-            proj.remove_path(path)
-        } else {
-            false
-        }
-    }
-
-    /// Add `path` to saved projects under its folder name if not already in any project.
-    /// Returns the project name it was added to (or already existed under).
-    fn upsert_single_path_project(&mut self, path: PathBuf) -> String {
-        if let Some(proj) = self.projects.iter().find(|p| p.paths.contains(&path)) {
-            return proj.name.clone();
-        }
-        let name = stem_name(&path);
-        // Avoid duplicate project names by appending a counter.
-        let unique_name = if self.projects.iter().any(|p| p.name == name) {
-            format!("{name} ({})", self.projects.len())
-        } else {
-            name
-        };
-        self.projects.push(LibraryProject {
-            name: unique_name.clone(),
-            paths: vec![path],
-            blacklist: BTreeMap::new(),
-            pack_only: Default::default(),
-        });
-        unique_name
-    }
-
-    fn touch_recent(&mut self, path: PathBuf) {
-        self.last_root = Some(path.clone());
-        self.recent_roots.retain(|r| r != &path);
-        self.recent_roots.insert(0, path);
-        self.recent_roots.truncate(Self::MAX_RECENT);
     }
 }
 
@@ -1041,41 +955,6 @@ mod tests {
     }
 
     #[test]
-    fn upsert_names_project_from_folder_stem() {
-        let mut cfg = AppConfig::default();
-        let name = cfg.upsert_single_path_project(p("/assets/Synty"));
-        assert_eq!(name, "Synty");
-        assert_eq!(cfg.projects.len(), 1);
-        assert_eq!(cfg.projects[0].paths, vec![p("/assets/Synty")]);
-    }
-
-    #[test]
-    fn upsert_is_idempotent_for_same_path() {
-        let mut cfg = AppConfig::default();
-        let a = cfg.upsert_single_path_project(p("/assets/Synty"));
-        let b = cfg.upsert_single_path_project(p("/assets/Synty"));
-        assert_eq!(a, b);
-        assert_eq!(
-            cfg.projects.len(),
-            1,
-            "same path must not create a second project"
-        );
-    }
-
-    #[test]
-    fn upsert_disambiguates_same_stem_different_path() {
-        let mut cfg = AppConfig::default();
-        let a = cfg.upsert_single_path_project(p("/a/Synty"));
-        let b = cfg.upsert_single_path_project(p("/b/Synty"));
-        assert_eq!(a, "Synty");
-        assert_ne!(
-            a, b,
-            "same folder name from a different path gets a unique label"
-        );
-        assert_eq!(cfg.projects.len(), 2);
-    }
-
-    #[test]
     fn mcp_enabled_tools_none_when_empty_and_narrows_the_real_inventory() {
         let mut cfg = AppConfig::default();
         assert!(
@@ -1143,25 +1022,6 @@ mod tests {
         assert!(proj.remove_path(&p("/packs")));
         assert!(!proj.is_pack_only(&p("/packs")));
         assert!(proj.pack_only.is_empty());
-    }
-
-    #[test]
-    fn touch_recent_is_newest_first_deduped_and_capped() {
-        let mut cfg = AppConfig::default();
-        for i in 0..15 {
-            cfg.touch_recent(p(&format!("/r{i}")));
-        }
-        assert_eq!(cfg.recent_roots.len(), AppConfig::MAX_RECENT, "capped");
-        assert_eq!(cfg.recent_roots[0], p("/r14"), "most recent is first");
-
-        // Re-touching an existing path moves it to front without duplicating.
-        cfg.touch_recent(p("/r10"));
-        assert_eq!(cfg.recent_roots[0], p("/r10"));
-        assert_eq!(
-            cfg.recent_roots.iter().filter(|r| **r == p("/r10")).count(),
-            1,
-            "no duplicate entry"
-        );
     }
 
     #[test]

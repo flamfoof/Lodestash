@@ -15,10 +15,10 @@ use lodestash_protocol::{Caller, Operations};
 use serde_json::{json, Value};
 
 use crate::appraise::Models;
+use crate::testkit::SETTLE;
 use crate::{Engine, EngineConfig, EngineStatus};
 
 const UI: Caller = Caller::Ui;
-const SETTLE: Duration = Duration::from_secs(5);
 
 /// The library, a Unity project, and what an earlier import left in it:
 /// - `kept` — recorded, its copy on disk: **in the project**;

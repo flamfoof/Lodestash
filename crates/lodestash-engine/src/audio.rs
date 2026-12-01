@@ -1,8 +1,7 @@
-//! Audio helpers with no renderer in them.
+//! Audio decoding: the waveform a card and the inspector draw.
 //!
-//! Playback (`AudioPlayer`) stays in the UI crate: its rodio sink is `!Send` and belongs to
-//! whatever owns the window. Decoding does not — both frontends need a waveform, and the desktop
-//! shell has no rodio of its own.
+//! Nothing here plays a sound — the web UI plays the file the engine serves, in the webview.
+//! `rodio` is used as a decoder only.
 
 use std::fs::File;
 use std::io::BufReader;

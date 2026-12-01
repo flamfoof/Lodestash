@@ -37,6 +37,41 @@ fn asset(c: &mut Catalog, src: i64, rel: &str, media: &str) -> i64 {
         .expect("id")
 }
 
+/// KANBAN R24: the cache's lock panicked on poison, and the cache is the process's — a snapshot is
+/// built while it is held, so one panic in a build would have failed every semantic search after
+/// it until a restart. A poisoned cache still answers, with what it held and with new snapshots.
+#[test]
+fn a_panic_while_the_cache_is_held_does_not_stop_later_snapshots() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let mut c = catalog_on_disk(dir.path(), "catalog.db");
+    let src = c
+        .upsert_import_source("Lib", "C:/lib", "folder")
+        .expect("src");
+    let a = asset(&mut c, src, "a.png", "image");
+    c.upsert_embedding(a, "m", "image", None, None, &[1.0, 0.0])
+        .expect("a");
+    let cache = SnapshotCache::private();
+    let before = c.embedding_snapshot_in(&cache, "m").expect("snapshot");
+
+    cache.poison();
+
+    let after = c
+        .embedding_snapshot_in(&cache, "m")
+        .expect("a snapshot after the panic");
+    assert!(
+        std::sync::Arc::ptr_eq(&before, &after),
+        "what the cache held is still served"
+    );
+    let b = asset(&mut c, src, "b.png", "image");
+    c.upsert_embedding(b, "m", "image", None, None, &[0.0, 1.0])
+        .expect("b");
+    let rebuilt = c
+        .embedding_snapshot_in(&cache, "m")
+        .expect("a new snapshot");
+    assert_eq!(rebuilt.len(), 2, "and a moved generation is rebuilt");
+    c.bound_snapshot_rebuilds_in(&cache, std::time::Duration::from_secs(60));
+}
+
 /// The snapshot answers exactly what loading the table per query answered, and it is the *same*
 /// snapshot until something writes a vector — a tag edit is not something that writes a vector.
 #[test]
