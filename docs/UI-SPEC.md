@@ -1633,6 +1633,40 @@ it `<size> used` and the headroom (`N GB free` / `over by N GB`, in the bar's co
 contract state `settings+storage`):* §11.6's split, nothing else — every control writes what it
 wrote in the one card. See §11.6's *As built*.
 
+### 11.8 ABOUT
+
+The last card (release review M9 and S10; drawn and built 2026-12-01,
+[plan](superpowers/plans/2026-12-01-r3-logs-about.md); contract state `settings+about`). What this
+Lodestash is, where it keeps the person's data, its licence, and help — every value from
+`app_info` ([ENGINE-API](ENGINE-API.md) §2, the UI's own operations), read from the running app
+alone. **Nothing is checked online**: there is no update check, in the background or here
+([ADR-0039](decisions/ADR-0039-release-1-0-scope.md) point 4); *Release notes ↗* is how the person
+finds out what is new.
+
+Under the caps head and its line (*Everything Lodestash keeps is on this machine, in the folders
+below. It never checks for updates by itself — the release notes say what is new.*), wells in the
+*Auto-identify* row's shape:
+
+1. **Lodestash 1.0.0** over `build <hash> · API v1 · catalog schema <n>` — the build is git's
+   short hash the desktop was built from (`LODESTASH_BUILD` when a release pipeline sets one),
+   left out when the build did not know it; the schema is left out while the catalog cannot be
+   read.
+2. **Catalog**, **Config**, **Models**, **Logs · the last 7 days** — each its folder on one mono
+   line, cut with an ellipsis, and **Open folder** (`open_app_place`: the place is named and the
+   app finds it — a path never comes from the page). A profile with no such folder (no models
+   folder, no log file under a `LODESTASH_*` override) says so in the line, and a folder not
+   created yet keeps its button inert with the reason as its tooltip (`Button`'s `unavailable`).
+3. **MIT licence** — *Lodestash is open source. What it is built with keeps its own licences,
+   listed in the notices.* — with **View third-party notices**, which opens
+   `THIRD-PARTY-NOTICES.txt` beside the app's binary with its default application. A build run
+   from the source tree has none there; the button is then inert and says so.
+4. **Help** — **User guide ↗** (the repository's `docs/USER-GUIDE.md`) and **Release notes ↗**
+   (its GitHub Releases page), opened in the person's browser through `open_external`.
+
+The log files themselves: `%LOCALAPPDATA%\Lodestash\logs\lodestash-app.<date>.log` and
+`lodestash-mcp.<date>.log`, a file a day, the last seven of each kept (`crates/lodestash-log`; the
+desktop README, "Logs").
+
 ---
 
 ## 12. Stub screens

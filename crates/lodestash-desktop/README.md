@@ -14,7 +14,7 @@ The UI lives in [`web/`](../../web); the operations it calls are `/v1`
 
 ```
 crates/lodestash-desktop/
-  src/lib.rs        run(): tracing, the ONNX Runtime path, the mode
+  src/lib.rs        run(): logging (the file, the panic record), the ONNX Runtime path, the mode
   src/window.rs     the window: single instance, the navigation rule, start-up, sign-in
   src/background.rs --background on the person's profile: a windowless loop holding the lock
   src/landing.rs    the URLs the window opens, the notices it shows, where it may go (no I/O)
@@ -154,7 +154,7 @@ person's data stays, and a reinstall picks it up:
 | Where | What |
 |---|---|
 | `%APPDATA%\Lodestash` | `catalog.db` and its backups (the person's tags, confirmations, collections), `config.json`, `models\` (~560 MB), `runtime\` (the ONNX Runtime) |
-| `%LOCALAPPDATA%\Lodestash` | `thumbs\`, `workspace\` (files extracted from packs), `engine.json` |
+| `%LOCALAPPDATA%\Lodestash` | `thumbs\`, `workspace\` (files extracted from packs), `engine.json`, `logs\` (below) |
 | Credential Manager | `api_key.Lodestash` (the cloud API key), `mcp_http_token.Lodestash` (the MCP HTTP token) |
 | `%APPDATA%\dev.flamfoof.lodestash`, `%LOCALAPPDATA%\dev.flamfoof.lodestash` | the window's remembered size and its WebView2 profile |
 
@@ -193,6 +193,27 @@ nothing of yours is read or written:
 | `LODESTASH_ENGINE_JSON` | the handshake file |
 | `LODESTASH_WEB_DIST` | the UI's files (also: the debug window does not start Vite) |
 | `LODESTASH_MODELS_DIR` | the AI models folder. Under any of the first three overrides there are **no** models unless this names some — the real profile's are never read |
+| `LODESTASH_LOGS_DIR` | the log files' folder. Without it, an override keeps its logs in `<LODESTASH_CONFIG_DIR>/logs` (else `<LODESTASH_CACHE_DIR>/logs`), or — with only the catalog or the handshake overridden — keeps no file; never the real folder |
+
+## Logs
+
+A release build has no console, so every mode writes a file as well as stderr
+([`crates/lodestash-log`](../lodestash-log/src/lib.rs); release review M8):
+
+- **Where:** `%LOCALAPPDATA%\Lodestash\logs\` — `lodestash-app.<YYYY-MM-DD>.log` from this app,
+  `lodestash-mcp.<YYYY-MM-DD>.log` from the MCP server. Settings → ABOUT shows the folder and
+  opens it (`app_info`, `open_app_place`). Uninstall's *Delete the application data* removes it
+  with the rest of `%LOCALAPPDATA%\Lodestash`.
+- **How much:** a file a day per binary; at each start and each midnight the oldest past seven are
+  removed. `RUST_LOG` sets the level (default: every Lodestash crate at `info`, the rest at
+  `warn`).
+- **Never in it:** tokens (the handshake's, the MCP access token), API keys, the session cookie,
+  the sign-in code. The code does not log them — `lodestash-api/tests/no_secret_in_logs.rs`
+  checks every line at `trace`, and the file written beside it — and every line is scrubbed again
+  on its way out (`lodestash_log::redact`).
+- **A panic** is recorded before the process ends: its message, thread, `file:line:column` and a
+  backtrace (frame addresses only in a release build, whose symbols are stripped). Each event is
+  written straight to the file, unbuffered, so what came before a crash is there too.
 
 ## Tests
 

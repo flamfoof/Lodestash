@@ -733,6 +733,9 @@ export const STATES = {
   // STORAGE's two cards (UI-SPEC §11.6; designs 4), scrolled to the first one's head.
   "settings+storage": { screen: "Preview cache", steps: (page) => settingsAt(page, "PREVIEW CACHE") },
   "settings+requests": { screen: "Agent requests", steps: (page) => settingsAt(page, "AGENT REQUESTS") },
+  // ABOUT (UI-SPEC §11.8; release review M9, S10; drawn 2026-12-01, plan r3-logs-about): the last
+  // card, scrolled to — the build, the four data folders with Open folder, the licence and help.
+  "settings+about": { screen: "About", steps: (page) => settingsAt(page, "ABOUT") },
   // Pack stats (UI-SPEC §15) from a pack's ◉ Stats in Packages — the modal was in no state — with
   // what the app added: the pack's folders, Add to Library and Keep cached.
   packstats: { screen: "Pack stats", steps: async (page) => { await nav("Packages")(page); await clickText(page, "◉ Stats"); } },

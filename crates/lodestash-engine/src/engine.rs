@@ -273,6 +273,8 @@ struct Inner {
     agents: crate::ops::Agents,
     /// The MCP server child Settings → MCP runs (`mcp_server.rs`).
     mcp: crate::mcp_server::McpServer,
+    /// What the shell says about the app: its build, its log folder, its install folder.
+    about: crate::about::AboutState,
 }
 
 impl Drop for Inner {
@@ -410,6 +412,7 @@ impl Engine {
                 publisher: Once::new(),
                 agents: crate::ops::Agents::new(query),
                 mcp,
+                about: Default::default(),
             }),
         }
     }
@@ -448,12 +451,23 @@ impl Engine {
                 publisher: Once::new(),
                 agents: crate::ops::Agents::new(None),
                 mcp,
+                about: Default::default(),
             }),
         }
     }
 
     pub(crate) fn mcp_server(&self) -> &crate::mcp_server::McpServer {
         &self.inner.mcp
+    }
+
+    /// What the shell knows about the app — its build, its log folder, the folder it is
+    /// installed in — for Settings' ABOUT card (`app_info`). The desktop calls this as it serves.
+    pub fn set_app_shell(&self, shell: crate::AppShell) {
+        self.inner.about.set(shell);
+    }
+
+    pub(crate) fn app_shell(&self) -> crate::AppShell {
+        self.inner.about.get()
     }
 
     /// Run Settings → MCP's server with `launch` (UI-SPEC §11.5): from now on the engine starts

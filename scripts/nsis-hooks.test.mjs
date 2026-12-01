@@ -74,9 +74,12 @@ test("the folders are the ones the engine writes", () => {
   const models = readFileSync(path.join(ENGINE, "models.rs"), "utf8");
   assert.match(models, /\.join\("Lodestash"\)\.join\("models"\)/);
   assert.match(models, /dirs::data_dir\(\)\?\.join\("Lodestash"\)\.join\("runtime"\)/);
-  // Local: engine.json.
+  // Local: engine.json, and the log files (lodestash-log, release review M8).
   const handshake = readFileSync(path.join(REPO, "crates", "lodestash-api", "src", "handshake.rs"), "utf8");
   assert.match(handshake, /dirs::data_local_dir\(\)\?/);
+  const logs = readFileSync(path.join(REPO, "crates", "lodestash-log", "src", "lib.rs"), "utf8");
+  assert.match(logs, /dirs::data_local_dir\(\)/);
+  assert.match(logs, /local_data\?\.join\("Lodestash"\)\.join\("logs"\)/);
   assert.equal(hooks().defines.get("LODESTASH_DATA_DIR"), "Lodestash");
 });
 

@@ -1,10 +1,11 @@
-//! Settings' own operations (v2 P7 API plan, slice 6b): models, storage, the cloud endpoint.
+//! Settings' own operations (v2 P7 API plan, slice 6b): models, storage, the cloud endpoint —
+//! and the ABOUT card's (UI-SPEC §11.8; release review M9): `app_info`, `open_app_place`.
 //!
 //! **Which folders these touch follows the profile.** The models folder and the ONNX Runtime
 //! are the person's; an engine that is not their own profile ([`Engine::models_dir`]) reads,
 //! downloads into and removes nothing of theirs.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use lodestash_protocol::dto::*;
 use lodestash_protocol::{codes, ApiError};
@@ -201,6 +202,82 @@ impl Engine {
                 })
                 .collect(),
         }
+    }
+
+    /// Where one of the app's own places is — never a path from a request. `None` where this
+    /// profile has none (no models folder, no log file, no shell to say where it is installed).
+    fn place_path(&self, place: AppPlace) -> Option<PathBuf> {
+        match place {
+            AppPlace::Catalog => self.config().catalog.parent().map(Path::to_path_buf),
+            AppPlace::Config => Some(self.config().config_dir.clone()),
+            AppPlace::Models => self.models_dir(),
+            AppPlace::Logs => self.app_shell().logs_dir,
+            AppPlace::Notices => self
+                .app_shell()
+                .install_dir
+                .map(|dir| dir.join(crate::about::NOTICES_FILE)),
+        }
+    }
+
+    /// `app_info` — read from this process alone; nothing is fetched (ADR-0039).
+    pub(crate) fn app_info(&self) -> AppInfo {
+        let folders = [
+            AppPlace::Catalog,
+            AppPlace::Config,
+            AppPlace::Models,
+            AppPlace::Logs,
+        ]
+        .into_iter()
+        .map(|place| {
+            let path = self.place_path(place);
+            AppFolder {
+                place,
+                exists: path.as_deref().is_some_and(Path::is_dir),
+                path: path.map(|p| p.to_string_lossy().into_owned()),
+            }
+        })
+        .collect();
+        AppInfo {
+            version: env!("CARGO_PKG_VERSION").into(),
+            build: self.app_shell().build,
+            api: "v1".into(),
+            schema: self
+                .with_reader(|cat| cat.schema_version().map_err(core_err))
+                .ok(),
+            license: crate::about::LICENSE.into(),
+            folders,
+            notices: self
+                .place_path(AppPlace::Notices)
+                .is_some_and(|p| p.is_file()),
+            user_guide_url: crate::about::user_guide_url(),
+            release_notes_url: crate::about::release_notes_url(),
+        }
+    }
+
+    /// `open_app_place` — a folder in the file manager, the notices with their default
+    /// application, through the shell. `not_found` for a place this profile does not have or that
+    /// is not on disk; `unavailable` with no shell.
+    pub(crate) fn open_app_place(&self, place: AppPlace) -> Result<Done, ApiError> {
+        let missing = |why: &str| ApiError::new(codes::NOT_FOUND, why.to_string());
+        let path = self.place_path(place).ok_or_else(|| {
+            missing(match place {
+                AppPlace::Models => "this profile has no models folder",
+                AppPlace::Logs => "this process keeps no log file",
+                AppPlace::Notices => "this build has no third-party notices beside it",
+                _ => "this profile has no such folder",
+            })
+        })?;
+        let present = match place {
+            AppPlace::Notices => path.is_file(),
+            _ => path.is_dir(),
+        };
+        if !present {
+            return Err(missing(&format!("{} is not there", path.display())));
+        }
+        self.desktop()?
+            .open(&path)
+            .map(|()| Done {})
+            .map_err(|why| ApiError::new(codes::UNAVAILABLE, why))
     }
 
     /// `test_tagger` — one call to the **saved** endpoint with a generated sample image (never

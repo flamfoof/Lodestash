@@ -99,7 +99,7 @@
       {#if copy.working}<Spinner label={copy.title} />{/if}
       {#if copy.retry}<Button onclick={() => onretry?.()}>Try again</Button>{/if}
       {#if damaged && backup && !restoring}
-        <Button variant="primary" onclick={() => (asking = true)} data-anchor="engine.restore">Restore this backup…</Button>
+        <Button variant="primary" size="state" onclick={() => (asking = true)} data-anchor="engine.restore">Restore this backup…</Button>
       {/if}
     {/snippet}
   </EmptyState>
@@ -125,5 +125,6 @@
     height: 100vh;
     min-width: var(--window-min-w);
     min-height: var(--window-min-h);
+    background: var(--ls-bg);
   }
 </style>

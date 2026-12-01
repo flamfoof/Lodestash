@@ -8892,6 +8892,166 @@
     {
       "audience": "ui",
       "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "app_info",
+      "output": {
+        "$defs": {
+          "AppFolder": {
+            "description": "One data folder on the ABOUT card.",
+            "properties": {
+              "exists": {
+                "description": "It is on disk now, so it can be opened.",
+                "type": "boolean"
+              },
+              "path": {
+                "description": "Where it is; `null` when this profile has none (no models folder, or no log file under a\n`LODESTASH_*` override).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "place": {
+                "$ref": "#/$defs/AppPlace",
+                "description": "catalog | config | models | logs."
+              }
+            },
+            "required": [
+              "place",
+              "exists"
+            ],
+            "type": "object"
+          },
+          "AppPlace": {
+            "description": "One of the app's own places on disk — all `open_app_place` will open; a path never comes from\nthe request. `catalog`: the folder the catalog file is in; `config`: the folder `config.json`\nis in; `models`: the AI models folder; `logs`: the log files' folder; `notices`:\n`THIRD-PARTY-NOTICES.txt`, beside the app's binary.",
+            "enum": [
+              "catalog",
+              "config",
+              "models",
+              "logs",
+              "notices"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`app_info` — what Settings' ABOUT card shows. Read from this process; nothing is fetched and\nnothing is checked online (ADR-0039: no background update check).",
+        "properties": {
+          "api": {
+            "description": "The engine API's version (`v1`).",
+            "type": "string"
+          },
+          "build": {
+            "description": "The commit it was built from, as git's short hash; `null` when the build did not know it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "folders": {
+            "description": "Where the person's data is, in the card's order: catalog, config, models, logs.",
+            "items": {
+              "$ref": "#/$defs/AppFolder"
+            },
+            "type": "array"
+          },
+          "license": {
+            "description": "The licence Lodestash is released under (an SPDX id: `MIT`).",
+            "type": "string"
+          },
+          "notices": {
+            "description": "`THIRD-PARTY-NOTICES.txt` is beside the app's binary — an installed or unzipped release;\na build run from the source tree has none.",
+            "type": "boolean"
+          },
+          "release_notes_url": {
+            "description": "The release page, with every release's notes. Opened with `open_external`.",
+            "type": "string"
+          },
+          "schema": {
+            "description": "The catalog's schema version; `null` while the catalog cannot be read.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "user_guide_url": {
+            "description": "The user guide, on the project's repository. Opened with `open_external`.",
+            "type": "string"
+          },
+          "version": {
+            "description": "The app's version, one number for every part of it (`1.0.0`).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "api",
+          "license",
+          "folders",
+          "notices",
+          "user_guide_url",
+          "release_notes_url"
+        ],
+        "title": "AppInfo",
+        "type": "object"
+      },
+      "path": "/v1/about",
+      "summary": "Settings' ABOUT card: the version and build, the API and schema versions, the licence, where the catalog, config, models and logs are, whether the third-party notices are beside the app, and the user guide's and release notes' links. Nothing is fetched."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$defs": {
+          "AppPlace": {
+            "description": "One of the app's own places on disk — all `open_app_place` will open; a path never comes from\nthe request. `catalog`: the folder the catalog file is in; `config`: the folder `config.json`\nis in; `models`: the AI models folder; `logs`: the log files' folder; `notices`:\n`THIRD-PARTY-NOTICES.txt`, beside the app's binary.",
+            "enum": [
+              "catalog",
+              "config",
+              "models",
+              "logs",
+              "notices"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`open_app_place`.",
+        "properties": {
+          "place": {
+            "$ref": "#/$defs/AppPlace",
+            "description": "catalog | config | models | logs | notices."
+          }
+        },
+        "required": [
+          "place"
+        ],
+        "title": "AppPlaceArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "open_app_place",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "An action that answers nothing but that it was done.",
+        "title": "Done",
+        "type": "object"
+      },
+      "path": "/v1/system/open-place",
+      "summary": "Open one of the app's own folders (catalog, config, models, logs) in the file manager, or the third-party notices with their default application. The place is named, never a path."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
       "effect": "write",
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",

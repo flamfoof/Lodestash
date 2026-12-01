@@ -119,6 +119,7 @@ json_answers!(
     McpServerStatus,
     McpToken,
     AgentTools,
+    AppInfo,
 );
 
 /// Who an operation is for.
@@ -500,6 +501,14 @@ operations! {
         "Change the view preferences named, and no others; answers what is stored.";
     open_external: POST "/v1/system/open-url" (OpenUrlArgs) -> Done, Ui, Read,
         "Open an http or https link in the person's browser.";
+    app_info: GET "/v1/about" (NoInput) -> AppInfo, Ui, Read,
+        "Settings' ABOUT card: the version and build, the API and schema versions, the licence, \
+         where the catalog, config, models and logs are, whether the third-party notices are \
+         beside the app, and the user guide's and release notes' links. Nothing is fetched.";
+    open_app_place: POST "/v1/system/open-place" (AppPlaceArgs) -> Done, Ui, Read,
+        "Open one of the app's own folders (catalog, config, models, logs) in the file manager, \
+         or the third-party notices with their default application. The place is named, never a \
+         path.";
 
     create_collection: POST "/v1/collections" (CreateCollectionArgs) -> CollectionCreated, Ui, Write,
         "Create a named collection; answers its id. Undoable.";

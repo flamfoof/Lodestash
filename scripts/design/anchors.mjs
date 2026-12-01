@@ -237,7 +237,9 @@ const DAMAGED_TITLE = "Your library’s catalog is damaged";
 const damaged = {
   "engine": { proto: { css: DAMAGED }, compare: ["box", "pos", "fill"] },
   "engine.empty": { proto: inDamaged(DAMAGED_TITLE, 2), compare: ["pos", "space"] },
-  "engine.mark": { proto: inDamaged("◈", 1), compare: ["pos", "type", "color"] },
+  // The app draws the logo mark (an SVG 32 px wide) where the prototype has a ◈ glyph 27 px wide:
+  // its type and colour are compared; where the block sits is the title's and the block's.
+  "engine.mark": { proto: inDamaged("◈", 1), compare: ["type", "color"] },
   "engine.title": { proto: inDamaged(DAMAGED_TITLE, 1), compare: ["pos", "type", "color"] },
   "engine.line": { proto: inDamaged("It failed its integrity check, so Lodestash did not open it. The newest good backup is from 1 Dec 2026, 09:30 — catalog.db.daily-20261201-093000.bak. Restoring it moves the damaged file aside; nothing is deleted.", 1), compare: ["type", "color"] },
   "engine.restore": { proto: inDamaged("Restore this backup…", 1), compare: control },
@@ -1676,6 +1678,26 @@ const settingsRequests = {
   "runs.export": { proto: inRuns("⤓ 5 files → D:/Exports/dungeon-props", 1), compare: ["type", "color"] },
   "runs.undo": { proto: inRuns("↩ Undo"), compare: control },
 };
+// ABOUT (UI-SPEC §11.8; drawn 2026-12-01): the card, the build's well, the first data folder's
+// well with its mono path and Open folder, and the licence's and help's buttons.
+const ABOUT = '[data-screen-label="About"]';
+const inAbout = within(ABOUT);
+const settingsAbout = {
+  "about": { proto: { css: ABOUT }, compare: ["fill", "edge", "space"] },
+  "about.heading": { proto: inAbout("ABOUT"), compare: ["type", "color"] },
+  "about.intro": { proto: inAbout("Everything Lodestash keeps is on this machine, in the folders below. It never checks for updates by itself — the release notes say what is new."), compare: ["type", "color"] },
+  "about.version": { proto: inAbout("Lodestash 1.0.0", 2), compare: ["box", "fill", "edge", "space"] },
+  "about.version.title": { proto: inAbout("Lodestash 1.0.0"), compare: ["type", "color"] },
+  "about.version.line": { proto: inAbout("build 436a024 · API v1 · catalog schema 43"), compare: ["type", "color"] },
+  // The folder rows are a list: each title is bound text, a span of its own, so the well is 3 up.
+  "about.folder": { proto: inAbout("Catalog", 3), compare: ["box", "fill", "edge", "space"] },
+  "about.folder.title": { proto: inAbout("Catalog"), compare: ["type", "color"] },
+  "about.folder.path": { proto: inAbout("C:\\Users\\you\\AppData\\Roaming\\Lodestash"), compare: ["type", "color"] },
+  "about.open": { proto: inAbout("Open folder"), compare: control },
+  "about.notices": { proto: inAbout("View third-party notices"), compare: control },
+  "about.guide": { proto: inAbout("User guide ↗"), compare: control },
+  "about.notes": { proto: inAbout("Release notes ↗"), compare: control },
+};
 // Pack stats (UI-SPEC §15), in a contract state for the first time: the modal, its title and meta
 // line, a tile, the section headings, and what the app added — FOLDERS and the two switch rows.
 const PACKSTATS = '[data-screen-label="Pack stats"]';
@@ -1850,6 +1872,7 @@ export const ANCHORS = {
   "settings+cloud+tested": settingsCloudTested,
   "settings+storage": settingsStorage,
   "settings+requests": settingsRequests,
+  "settings+about": settingsAbout,
   packstats: packStats,
   "unity+cache": unityCache,
   "stats+graph": statsGraph,

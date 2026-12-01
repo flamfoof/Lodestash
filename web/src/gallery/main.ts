@@ -212,6 +212,8 @@ function page() {
   if (location.hash === "#settings-cloud" || location.hash === "#settings-requests") return mount(SettingsSpecimen, { target: target!, props: { drawn: true } });
   // …and `settings+storage` (designs 4): scrolled, as the contract's step is, to PREVIEW CACHE's head
   if (location.hash === "#settings-storage") return mount(SettingsSpecimen, { target: target!, props: { drawn: true, at: "storage.cache.heading" } });
+  // …and `settings+about` (release review M9; plan r3-logs-about): the last card, scrolled to its heading
+  if (location.hash === "#settings-about") return mount(SettingsSpecimen, { target: target!, props: { drawn: true, at: "about.heading" } });
   if (location.hash === "#settings-cloud-tested") return mount(SettingsSpecimen, { target: target!, props: { drawn: true, cloud: "tested" } });
   // `settings+missing+folder` and `+verdict` (designs 12 §2): a folder of missing files
   const moved = /^#settings-missing-folder(?:-(verdict))?$/.exec(location.hash);

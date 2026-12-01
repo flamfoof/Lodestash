@@ -1,11 +1,12 @@
 <script lang="ts">
   import { tick, type ComponentProps } from "svelte";
-  import type { AgentTool, ApiPreset, BridgeStatus, ExportBatch, ImportBatch, JobRow, McpServerStatus, ModelRow, ModelsStatus, PreviewQuality, Settings, SourceExcludeRow, SourceRow, StorageUsage, TaggerTest, WorkspacePack } from "../api/generated";
+  import type { AgentTool, ApiPreset, AppInfo, AppPlace, BridgeStatus, ExportBatch, ImportBatch, JobRow, McpServerStatus, ModelRow, ModelsStatus, PreviewQuality, Settings, SourceExcludeRow, SourceRow, StorageUsage, TaggerTest, WorkspacePack } from "../api/generated";
   import { deviceLabel, formatBytes } from "../features/asset/present";
   import { plural } from "../features/packages/packages";
   import { ago, endpointLocality, previewCap, SIZE_DEFAULTS, taggerAnswer, vocabularyPolicy } from "../features/settings/settings";
   import SizeTrack from "../features/settings/SizeTrack.svelte";
   import { focusGuard } from "../features/settings/focusGuard";
+  import AboutCard from "../features/settings/AboutCard.svelte";
   import McpCard from "../features/settings/McpCard.svelte";
   import SourcesCard from "../features/settings/SourcesCard.svelte";
   import { Button, CapMeter, ConfirmDialog, Input, ScreenHead, SectionCard, OptionTiles, SectionHeading, SettingRow, Spinner, Switch, Text } from "../ui";
@@ -21,7 +22,8 @@
    * with Retarget…); ENGINE BRIDGE — what agents can reach,
    * confirm before Remove, the first-run screen (bytes to agents are the MCP card's FILE BYTES TO
    * AGENTS since 2026-11-23); AGENT REQUESTS waiting for the
-   * person; RECENT IMPORTS AND EXPORTS with their undo.
+   * person; RECENT IMPORTS AND EXPORTS with their undo; ABOUT — the build, the data folders, the
+   * licence and help (`AboutCard`, UI-SPEC §11.8).
    *
    * The last four are drawn (designs 2 §16; contract states `settings+cloud`, `+cloud+tested`,
    * `+storage`, `+requests`): every row a well in the *Auto-identify* row's shape, the cloud
@@ -81,6 +83,10 @@
     onmcpcopytoken,
     onmcpregenerate,
     onmcptool,
+    about = null,
+    aboutFailure = null,
+    onopenplace,
+    onlink,
     jump = null,
   }: {
     sources?: readonly SourceRow[];
@@ -142,6 +148,13 @@
     onmcpregenerate?: () => void;
     /** Switch an agent tool on or off (`set_agent_tool`). */
     onmcptool?: (name: string, on: boolean) => void;
+    /** ABOUT's answer (`app_info`), and why it could not be read. */
+    about?: AppInfo | null;
+    aboutFailure?: string | null;
+    /** Open one of the app's own places (`open_app_place`). Busy as `place:<place>`. */
+    onopenplace?: (place: AppPlace) => void;
+    /** Open a link in the person's browser (`open_external`). */
+    onlink?: (url: string) => void;
     /** Bring a card into view and move focus to it — `section` is its `data-settings`; `n` makes the same jump twice a new one. */
     jump?: { section: string; n: number } | null;
   } = $props();
@@ -469,6 +482,8 @@
           {#if imports.length === 0 && exports.length === 0}<Text variant="explain">Nothing has been imported or exported yet.</Text>{/if}
         </div>
       </SectionCard>
+
+      <AboutCard info={about} failure={aboutFailure} {busy} onopen={onopenplace} {onlink} />
     </div>
   </div>
 </section>

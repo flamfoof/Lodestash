@@ -64,7 +64,7 @@ async fn the_newly_typed_answers_keep_their_fields() {
     assert!(gen.is_some());
     assert_eq!(
         status,
-        json!({ "state": "ready", "config_recovered": null, "config_unreadable": null }),
+        json!({ "state": "ready", "config_recovered": null, "config_unreadable": null, "catalog_damaged": null }),
         "no field appears that the status does not have"
     );
 

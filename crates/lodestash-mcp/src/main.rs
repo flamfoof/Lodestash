@@ -16,16 +16,15 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 fn main() -> ExitCode {
-    tracing_subscriber::fmt()
-        // stderr, always: stdout is the JSON-RPC channel, and one log line there is a malformed
-        // message to the host.
-        .with_writer(std::io::stderr)
-        .with_ansi(false)
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "lodestash_mcp=info".into()),
-        )
-        .init();
+    // stderr and the daily `lodestash-mcp.<date>.log` beside the app's (release review M8), with
+    // the panic record — never stdout: it is the JSON-RPC channel, and one log line there is a
+    // malformed message to the host. Under a `LODESTASH_*` override (a test, the app's own child
+    // on a private profile) the file stays inside that profile or is not kept.
+    lodestash_log::init(
+        lodestash_log::Process::Mcp,
+        "warn,lodestash_mcp=info",
+        lodestash_log::logs_dir(launch::platform_handshake_path().as_deref()),
+    );
     #[cfg(windows)]
     launch::keep_stdio_out_of_children();
 

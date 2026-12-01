@@ -7,6 +7,7 @@
 //! (absorbed from `lodestash-app`, v2 plan Task 2.2) and media generation. The desktop shell and
 //! the HTTP API are adapters over it; nothing here may depend on a UI framework or an HTTP server.
 
+pub mod about;
 pub mod appraise;
 pub mod audio;
 pub mod changes;
@@ -33,6 +34,7 @@ pub mod thumbs;
 pub mod types;
 pub mod writer;
 
+pub use about::AppShell;
 pub use changes::{ChangedEvent, Origin};
 pub use config_store::ConfigStore;
 pub use engine::{
