@@ -88,3 +88,13 @@ to a file elsewhere, a junction, and a file symlink where the system lets a test
   hard-link and junction halves).
 - **The app gate** has no export that reaches the copy: its export case is refused at the folder
   dialog (no window). The rule is held by the Rust tests above.
+
+## Gates
+
+(Windows, Rust 1.96.0 as pinned, `RUSTFLAGS=-D warnings`, a target directory of its own; on the
+tree with `main` at `4d10861` — R21 — merged in.) `cargo fmt --all --check` clean;
+`cargo clippy --workspace --all-targets --all-features` clean; `cargo test --workspace` 1,218
+passed, 0 failed, 26 ignored (76 test binaries, doc-tests included). `bun run web:check` clean (496
+files; the generated types match the schema); vitest 910 passed (81 files).
+`node web/e2e/gate.mjs --app` 1,428 checks, 0 failed. `node scripts/check-docs.mjs` 0 dead
+references; `node scripts/check-board.mjs` 0 stale citations.
