@@ -7,8 +7,10 @@
 //! tick — *"do not tag inline"*. The last two were side effects of the first, which is how the
 //! idle lane came to run no backfill at all (review B4).
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 pub use lodestash_core::catalog::AppraiseScope as Scope;
@@ -260,6 +262,9 @@ pub struct PassCtl<'a> {
     /// The identification state the engine shares: the person's pause, and the rate meter the
     /// job's progress feeds.
     pub shared: Option<&'a IdentifyShared>,
+    /// The assets this pass has already counted into its job's `done` — each once, however many
+    /// stages finish it (KANBAN R10).
+    pub counted: Option<&'a Mutex<HashSet<i64>>>,
 }
 
 impl PassCtl<'_> {
@@ -267,6 +272,7 @@ impl PassCtl<'_> {
     pub const NONE: PassCtl<'static> = PassCtl {
         job: None,
         shared: None,
+        counted: None,
     };
 
     pub fn is_paused(&self) -> bool {
@@ -286,10 +292,42 @@ impl PassCtl<'_> {
         }
     }
 
-    /// A unit of work was stored: bring the job's `done` up to date — what has left the pending
-    /// set since the pass began — and tell the meter how many that was. A count that cannot be
-    /// read leaves it as it was.
-    pub fn unit_done(&self, cat: &Catalog, scope: &Scope) {
+    /// A unit of work on `ids` was stored (or recorded failed): those of them that have no
+    /// identification work left now count into the job's `done`, each once in the pass, and the
+    /// meter hears how many. Asked of those few assets by primary key — the whole backlog's count
+    /// was 58 ms a unit at 100k assets, most of a kick's time per vector (KANBAN R10). A count
+    /// that cannot be read leaves it as it was; [`Self::stage_done`] squares it with the backlog.
+    pub fn unit_done(&self, cat: &Catalog, ids: &[i64]) {
+        let (Some(job), Some(counted)) = (self.job, self.counted) else {
+            return;
+        };
+        if ids.is_empty() {
+            return;
+        }
+        let Ok(still) = cat.identify_pending_among(ids) else {
+            return;
+        };
+        let newly = {
+            let mut counted = counted.lock().unwrap_or_else(|p| p.into_inner());
+            ids.iter()
+                .filter(|id| !still.contains(id) && counted.insert(**id))
+                .count() as u64
+        };
+        if newly == 0 {
+            return;
+        }
+        let (before, total) = job.counts();
+        let done = (before + newly).min(total);
+        job.set_counts(done, total);
+        if let Some(shared) = self.shared {
+            shared.identified(done.saturating_sub(before) as usize);
+        }
+    }
+
+    /// A stage finished: the job's `done` is what has left the backlog since the pass began,
+    /// counted once — what [`Self::unit_done`] moved asset by asset, squared with anything that
+    /// left by another way (a removal, a write between two units).
+    pub fn stage_done(&self, cat: &Catalog, scope: &Scope) {
         let Some(job) = self.job else { return };
         if let Ok(pending) = cat.identify_pending_within(scope) {
             let (before, total) = job.counts();
@@ -361,7 +399,7 @@ pub fn run(
         }
         run_stage(cat, plan, env, stage, deadline, &mut out);
         if stage.is_inference() {
-            env.ctl.unit_done(cat, scope);
+            env.ctl.stage_done(cat, scope);
         }
     }
     out

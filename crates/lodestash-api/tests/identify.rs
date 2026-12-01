@@ -316,6 +316,45 @@ async fn the_appraise_focus_is_set_by_the_ui_and_writes_nothing() {
     );
 }
 
+/// KANBAN R10 (ADR-0042): a request is someone using the app, and the backlog lane slows for it —
+/// but not a read the change feed made the window ask again (it says so), the Library's focus
+/// report, or a heartbeat. Otherwise the lane's own writes would slow it down.
+#[tokio::test]
+async fn a_request_is_someone_using_the_app_but_a_refetch_the_feed_caused_is_not() {
+    let i = Ident::new().await;
+    let activity = i.f.engine.activity();
+    let t0 = std::time::Instant::now();
+
+    let mut refetch = ui(Method::GET, "/v1/identify/progress", &i.cookie, None, None);
+    refetch.headers_mut().insert(
+        lodestash_engine::pace::FEED_CAUSE,
+        axum::http::HeaderValue::from_static("feed"),
+    );
+    let (s, _) = send(i.f.app(), refetch).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(!activity.since(t0), "a refetch the feed caused is nobody");
+    let (s, _) = i.post("/v1/identify/focus", json!({})).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(
+        !activity.since(t0),
+        "the Library's own focus report is nobody"
+    );
+
+    let (s, _) = i.get("/v1/identify/progress").await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(activity.since(t0), "the person's own read is someone");
+
+    let t1 = std::time::Instant::now();
+    let token = i.f.state.token().to_string();
+    let (s, _) = send(
+        i.f.app(),
+        common::get_req("/v1/server-info", Some(&token), None),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(activity.since(t1), "an agent's request is someone");
+}
+
 /// The estimate asks for a confirm only when a run would be billed: cloud tagging configured,
 /// at an endpoint not known to be free. Its call count is the queue under the per-run cap, and
 /// the key is never in it.

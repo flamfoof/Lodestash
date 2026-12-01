@@ -180,6 +180,17 @@ pub struct EmbedJob {
     pub source_id: i64,
 }
 
+/// One vector for [`Catalog::upsert_embeddings`].
+#[derive(Debug, Clone, Copy)]
+pub struct EmbeddingRow<'a> {
+    pub asset_id: i64,
+    /// `image`, `model_3d` or `audio`.
+    pub modality: &'a str,
+    pub media_type_id: Option<i64>,
+    pub source_id: Option<i64>,
+    pub vector: &'a [f32],
+}
+
 /// A dirty asset the **vision** embedder can encode (SigLIP): a 2D image, or a 3D model that
 /// gets multiview-rendered first. `media_code` tells the caller which path to take.
 /// Where the job's bytes are, in the §7 precedence order — exactly one location applies:
@@ -7371,56 +7382,91 @@ impl Catalog {
         source_id: Option<i64>,
         vector: &[f32],
     ) -> Result<()> {
-        let blob = encode_vector(vector);
+        self.upsert_embeddings(
+            model_id,
+            &[EmbeddingRow {
+                asset_id,
+                modality,
+                media_type_id,
+                source_id,
+                vector,
+            }],
+        )
+    }
+
+    /// Store `rows` under `model_id` in **one** transaction: each asset's vector, its
+    /// `embedding_dirty` cleared and its embed failure forgotten; the model's generation moves once.
+    /// All or nothing — a failed row rolls the batch back, and every asset in it stays queued.
+    ///
+    /// One transaction per vector measured 0.12 ms each at 100k assets (KANBAN R10) — cheap, but
+    /// a brisk idle slice stores 32 at a time, and every commit moved the generation the AI
+    /// search's snapshot is keyed on.
+    pub fn upsert_embeddings(&mut self, model_id: &str, rows: &[EmbeddingRow<'_>]) -> Result<()> {
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let now = unix_now();
         let tx = self
             .conn
             .transaction()
             .map_err(|e| CoreError::Catalog(format!("embed begin: {e}")))?;
-        tx.execute(
-            // The generation moves with the rows, inside this transaction: a reader that sees one
-            // sees the other (v1 plan S09, M30).
-            "INSERT INTO asset_embedding
-                (asset_id, model_id, modality, dim, media_type_id, source_id, embedding, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-             ON CONFLICT(asset_id, model_id) DO UPDATE SET
-                modality = excluded.modality, dim = excluded.dim,
-                media_type_id = excluded.media_type_id, source_id = excluded.source_id,
-                embedding = excluded.embedding, created_at = excluded.created_at",
-            params![
-                asset_id,
-                model_id,
-                modality,
-                vector.len() as i64,
-                media_type_id,
-                source_id,
-                blob,
-                unix_now(),
-            ],
-        )
-        .map_err(|e| CoreError::Catalog(format!("embed upsert: {e}")))?;
-        tx.execute(
-            "UPDATE asset SET embedding_dirty = 0 WHERE id = ?1",
-            params![asset_id],
-        )
-        .map_err(|e| CoreError::Catalog(format!("embed clear dirty: {e}")))?;
-        tx.execute(
-            "DELETE FROM asset_stage_failure WHERE asset_id = ?1 AND stage = ?2",
-            params![
-                asset_id,
-                if modality == "audio" {
-                    StageKey::AudioEmbed.as_str()
-                } else {
-                    StageKey::VisualEmbed.as_str()
-                }
-            ],
-        )
-        .map_err(|e| CoreError::Catalog(format!("embed clear failure: {e}")))?;
+        {
+            let mut upsert = tx
+                .prepare_cached(
+                    "INSERT INTO asset_embedding
+                        (asset_id, model_id, modality, dim, media_type_id, source_id, embedding,
+                         created_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                     ON CONFLICT(asset_id, model_id) DO UPDATE SET
+                        modality = excluded.modality, dim = excluded.dim,
+                        media_type_id = excluded.media_type_id, source_id = excluded.source_id,
+                        embedding = excluded.embedding, created_at = excluded.created_at",
+                )
+                .map_err(|e| CoreError::Catalog(format!("embed upsert prep: {e}")))?;
+            let mut clean = tx
+                .prepare_cached("UPDATE asset SET embedding_dirty = 0 WHERE id = ?1")
+                .map_err(|e| CoreError::Catalog(format!("embed clear dirty prep: {e}")))?;
+            let mut forget = tx
+                .prepare_cached(
+                    "DELETE FROM asset_stage_failure WHERE asset_id = ?1 AND stage = ?2",
+                )
+                .map_err(|e| CoreError::Catalog(format!("embed clear failure prep: {e}")))?;
+            for r in rows {
+                upsert
+                    .execute(params![
+                        r.asset_id,
+                        model_id,
+                        r.modality,
+                        r.vector.len() as i64,
+                        r.media_type_id,
+                        r.source_id,
+                        encode_vector(r.vector),
+                        now,
+                    ])
+                    .map_err(|e| CoreError::Catalog(format!("embed upsert: {e}")))?;
+                clean
+                    .execute(params![r.asset_id])
+                    .map_err(|e| CoreError::Catalog(format!("embed clear dirty: {e}")))?;
+                forget
+                    .execute(params![
+                        r.asset_id,
+                        if r.modality == "audio" {
+                            StageKey::AudioEmbed.as_str()
+                        } else {
+                            StageKey::VisualEmbed.as_str()
+                        }
+                    ])
+                    .map_err(|e| CoreError::Catalog(format!("embed clear failure: {e}")))?;
+            }
+        }
+        // The generation moves with the rows, inside this transaction: a reader that sees one
+        // sees the other (v1 plan S09, M30).
         tx.execute(
             "INSERT INTO embedding_generation (model_id, generation, updated_at)
                   VALUES (?1, 1, ?2)
              ON CONFLICT(model_id) DO UPDATE SET
                 generation = generation + 1, updated_at = excluded.updated_at",
-            params![model_id, unix_now()],
+            params![model_id, now],
         )
         .map_err(|e| CoreError::Catalog(format!("embed generation: {e}")))?;
         tx.commit()

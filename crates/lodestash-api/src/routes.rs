@@ -17,6 +17,9 @@
 //! 4. **Checked before the engine sees it.** The object is decoded into the operation's input
 //!    type; a refusal is `400 invalid_argument` — the request is malformed. (`422 invalid` is the
 //!    engine's: a well-formed request that breaks a rule.)
+//!    Then the engine hears that someone is using the app (`Engine::note_request`) — unless the
+//!    client marked the read as one the change feed made it ask again (`x-lodestash-cause: feed`):
+//!    the backlog lane's pace (KANBAN R10).
 //! 5. **Run on the blocking pool.** The engine's work is synchronous — the writer, its readers, a
 //!    preview render — and the server is one current-thread runtime, so every operation runs on a
 //!    pool thread and a slow one never holds up `jobs/{id}` or `cancel`.
@@ -251,6 +254,13 @@ async fn handle(st: Shared, candidates: Arc<[&'static OpSpec]>, req: Request) ->
         Err(e) => return envelope(e),
     };
     let engine = st.engine().clone();
+    // Someone is using the app — unless the client says this read is one the change feed made it
+    // ask again, or it is a heartbeat: the backlog lane slows for them (KANBAN R10).
+    let feed = parts
+        .headers
+        .get(lodestash_engine::pace::FEED_CAUSE)
+        .is_some_and(|v| v.as_bytes().eq_ignore_ascii_case(b"feed"));
+    engine.note_request(op.name, feed);
     // Taken before the read runs: every write committed by now is in what it reads (the writer
     // moves the generation after its commit and before it answers), so the read reflects at
     // least this generation.

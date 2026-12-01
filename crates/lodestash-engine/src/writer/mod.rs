@@ -1522,11 +1522,21 @@ fn writer_main(
     // When the last command arrived, and when the daily backup is next looked at.
     let mut last_command = std::time::Instant::now();
     let mut backups = DailyBackups::new();
+    // The once-a-second chores of a quiet writer (M41's catch-up), which a brisk lane's short
+    // ticks must not run twenty times a second.
+    let mut last_chores = std::time::Instant::now();
     loop {
         if stop.load(Ordering::Relaxed) {
             break;
         }
-        match inbox.next(std::time::Duration::from_secs(1)) {
+        // A quiet second, while someone is using the app; a short tick while nobody is and the
+        // backlog lane hurries (ADR-0042, `crate::pace`).
+        let wait = if drain_enabled && ctx.appraise.activity.pace() == crate::pace::Pace::Brisk {
+            crate::pace::BRISK_TICK
+        } else {
+            std::time::Duration::from_secs(1)
+        };
+        match inbox.next(wait) {
             Ok(WriterMsg::Op(Job {
                 op,
                 reply,
@@ -1774,11 +1784,16 @@ fn writer_main(
                 // a skipped tick still waits on the channel, so a user write is picked up the
                 // moment it arrives (the point of 147d4b5).
                 //
+                // While nobody has asked the app anything for `pace::QUIET_AFTER`, the tick is
+                // `pace::BRISK_TICK` and the lane works every one (ADR-0042); the first request
+                // puts it back on the duty cycle, and its slices give up at their next asset.
+                //
                 // First M41's catch-up — a schema step's, not the backlog lane's, so it runs
                 // under the e2e escape hatch too: one bounded slice of name keys per quiet second
                 // until none is missing (then one empty index probe). It changes no answer (the
                 // reads take the Rust path until the keys are in), so it moves no generation.
-                if !inbox.waiting() {
+                if !inbox.waiting() && last_chores.elapsed() >= std::time::Duration::from_secs(1) {
+                    last_chores = std::time::Instant::now();
                     backfill_name_keys(&mut catalog);
                 }
                 // The daily copy (DATA-MODEL §13, ADR-0041): at most once a day, and only once

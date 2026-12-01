@@ -1,6 +1,7 @@
 # Identification & Search
 
-> Last reviewed: 2026-08-11 (check-docs verified every citation resolves)
+> Last reviewed: 2026-12-01 (§9: R10's appraisal pace, before and after). 2026-08-11: check-docs
+> verified every citation resolves
 
 How Lodestash turns raw assets into richly, *consistently* described records, and the **three ways to
 peruse them** — by tags, by plain language, or via an AI/MCP agent. This is the engine the whole tool
@@ -337,13 +338,17 @@ work **around** inference; a real model adds its own time per asset. The Library
 
 **Machine:** AMD Ryzen 9 7950X3D, 31 GB, Windows 11 Pro (26200), the catalog and files on an NVMe
 SSD (SK hynix Platinum P41); release build, Rust 1.96.0; 2026-12-01. Two full runs, with other
-work on the machine during the second — where they differ, both are given.
+work on the machine during the second — where they differ, both are given. R10's rows (2026-12-01)
+are the same machine reporting 8 logical processors to Windows, one run before the change and two
+after; the before run reproduced R5's idle-lane row exactly.
 
 | Path, at 100k | Measured | Budget |
 |---|---|---|
 | Scan + index (`add_source`) | 13.8–14.4 s (≈7,000 files/s) | — |
-| One ✦ Identify kick (each stage its 20 s) | measured 180/s · perceptual hashes 128/s · previews 55/s · **vectors 3/s visual, 2/s audio** | — |
-| The idle lane, auto-identify on (5 min) | measured 225–228/s · hashes 158–160/s · previews 11/s · **vectors 1.5/s per space** — the whole backlog at that rate: **≈19.5 h** | — |
+| One ✦ Identify kick (each stage its 20 s) | measured 180/s · perceptual hashes 128/s · previews 55/s · **vectors 3/s visual, 2/s audio** — R10: **181–209/s visual, 6.7/s audio** (a clip's decode and mel, below) | — |
+| The idle lane, auto-identify on (5 min) | measured 225–228/s · hashes 158–160/s · previews 11/s · **vectors 1.5/s per space** — the whole backlog at that rate: **≈19.5 h** — R10: this is now the pace **while someone uses the app**, measured unchanged (1.5 vectors/s, 0.7 tag sets/s per modality) | — |
+| The idle lane **while nobody uses the app** (R10, ADR-0042; brisk after 30 s quiet) | the remaining backlog (99,712 assets queued) **finished in 14.8 min**: visual vectors ~113/s, tag sets ~115/s, audio vectors and tags ~25/s each (the tail) — a fresh 100k ≈ 16 min | 100k under 3 h |
+| A write while the lane hurries, nobody asking | median 47 ms, p95 173 ms, max 915 ms (the idle pass's 1 s budget); a page of 100: 6.8 ms (at rest 0.6 ms and 6.6 ms) | — |
 | First thumbnail of a picture | median 0.7–1.0 ms (570–1,350/s) | — |
 | First AI search after start (both snapshots built: 77k × 768 + 19k × 512) | 0.87–1.0 s; **274 MB** resident | — |
 | AI search, steady (nothing writing) | median **223–272 ms** | 300 ms |
@@ -376,5 +381,24 @@ What the numbers say:
   spends most of each unit re-counting the backlog for its progress bar (`unit_done` →
   `identify_pending_within`, **58 ms** per unit at 100k, against 0.1 ms to read the next job). No
   budget names these yet; they are recorded for the next card rather than changed here.
+- **R10 changed both** ([plan](superpowers/plans/2026-12-01-r10-appraisal-pace.md),
+  [ADR-0042](decisions/ADR-0042-the-backlog-lane-hurries-when-nobody-is-there.md)). Measured per
+  unit on the full backlog: a queue read 0.04–0.2 ms, a material's albedo lookup 0.02 ms, a vector
+  stored in its own transaction 0.11–0.13 ms — none of them a cost — and the backlog count
+  **66–222 ms** (58 ms in R5's runs; it varies with what else the machine does). The kick now
+  counts each unit's own assets by primary key and squares the total once per stage; the idle lane
+  keeps ADR-0014's pace while someone uses the app and hurries while nobody does. **Budget:** a
+  first appraisal of 100k assets in **under 3 h** on this machine with the stand-in embedders —
+  so that the work around inference is never what a person waits for. It takes ~16 min.
+- **With real models the time is inference's.** The repo has no CPU timing for SigLIP 2 So400m or
+  CLAP on this machine; AI-PIPELINE §7 puts SigLIP-B at a few ms an image and CLAP at tens of ms a
+  clip on a GPU, CPU 10–20× slower, and a 3D model at ~17 s for four views (`appraise/embed.rs`).
+  Each picture is encoded twice (its vector, then the zero-shot tags on a 384 px preview) and each
+  clip decoded twice: at 30–100 ms an image on a CPU, 77k pictures are ~1.3–4.3 h of one worker,
+  and at 0.2–0.6 s a clip, 20k clips ~2–7 h on two others running beside it — against the ~16
+  minutes the rest takes. The brisk lane keeps one worker per model stage busy back to back; it
+  does not add threads.
+- **A clip's own cost is ~40 ms around inference** (a 0.25 s WAV: decode, resample, a 10 s log-mel
+  window CLAP reads whole), twice — so the audio stages are the tail of a stand-in run.
 - **Not measured:** the Asset Store cache's first sync, and the thumbnail cache's churn at its
   2 GB cap (the review's other two rows).

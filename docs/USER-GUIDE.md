@@ -119,7 +119,9 @@ thumbnail, its measurements (size, triangles, length), duplicate checks and, wit
 
 Appraisal runs in the background after a scan. You do not have to wait for it: browse, search and
 stage while it works. Search gets better as it goes, and what the Library shows is appraised first:
-the cards on screen, then the rest of the page. The top bar's **Identified** meter shows how far it has got, and the **Identify** screen
+the cards on screen, then the rest of the page. It goes gently while you use Lodestash, and much
+faster once nothing has been asked of it for half a minute — leave it open and it gets through a
+large library quickly; touch it again and it eases off at once. The top bar's **Identified** meter shows how far it has got, and the **Identify** screen
 ("Appraise the Backlog") shows the backlog by library, with **⏸ Pause** / **▶ Resume** and
 **✦ Appraise** for one library. If an appraisal step fails for some assets, the screen says how
 many, and **Retry failed** tries them again.

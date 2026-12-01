@@ -21,6 +21,7 @@ pub mod mcp_server;
 pub mod media;
 pub mod models;
 pub mod ops;
+pub mod pace;
 pub mod paths;
 pub mod persist;
 pub mod read_sql;

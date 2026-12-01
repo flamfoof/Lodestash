@@ -153,6 +153,30 @@ fn skip_clause(skip: &[i64]) -> String {
     )
 }
 
+/// `SELECT {select}` over the assets an identification pass still has work for — live, their file
+/// present, and queued for an embedding or for tags by a stage that has not failed on them —
+/// narrowed by `clause` (`AND …` over `asset a`).
+fn identify_pending_sql(select: &str, clause: &str) -> String {
+    format!(
+        "SELECT {select}
+           FROM asset a
+           JOIN media_type mt ON mt.id = a.media_type_id
+           JOIN asset_file af ON af.id = a.primary_file_id
+          WHERE a.deleted_at IS NULL AND af.missing = 0
+            AND ((a.embedding_dirty = 1
+                  AND mt.code IN ('image', 'texture', 'sprite', 'model_3d',
+                                  'material', 'audio')
+                  AND NOT EXISTS (SELECT 1 FROM asset_stage_failure f
+                                   WHERE f.asset_id = a.id
+                                     AND f.stage IN ('visual_embed', 'audio_embed')))
+              OR (a.tags_dirty = 1
+                  AND NOT EXISTS (SELECT 1 FROM asset_stage_failure f
+                                   WHERE f.asset_id = a.id
+                                     AND f.stage IN ('tags', 'audio_tags'))))
+          {clause}"
+    )
+}
+
 fn id_list(ids: &[i64]) -> String {
     ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
 }
@@ -267,29 +291,31 @@ impl Catalog {
     pub fn identify_pending_within(&self, scope: &AppraiseScope) -> Result<i64> {
         self.conn
             .query_row(
-                &format!(
-                    "SELECT COUNT(*)
-                       FROM asset a
-                       JOIN media_type mt ON mt.id = a.media_type_id
-                       JOIN asset_file af ON af.id = a.primary_file_id
-                      WHERE a.deleted_at IS NULL AND af.missing = 0
-                        AND ((a.embedding_dirty = 1
-                              AND mt.code IN ('image', 'texture', 'sprite', 'model_3d',
-                                              'material', 'audio')
-                              AND NOT EXISTS (SELECT 1 FROM asset_stage_failure f
-                                               WHERE f.asset_id = a.id
-                                                 AND f.stage IN ('visual_embed', 'audio_embed')))
-                          OR (a.tags_dirty = 1
-                              AND NOT EXISTS (SELECT 1 FROM asset_stage_failure f
-                                               WHERE f.asset_id = a.id
-                                                 AND f.stage IN ('tags', 'audio_tags'))))
-                      {scope}",
-                    scope = scope.clause("a")
-                ),
+                &identify_pending_sql("COUNT(*)", &scope.clause("a")),
                 [],
                 |r| r.get(0),
             )
             .map_err(|e| CoreError::Catalog(format!("identify pending: {e}")))
+    }
+
+    /// Which of `ids` an identification pass still has work for — [`Self::identify_pending_within`]
+    /// over a handful of assets, by primary key. What a kick asks after each unit, so its job's
+    /// `done` moves by what that unit finished instead of by a count of the whole backlog (58 ms a
+    /// unit at 100k assets; KANBAN R10).
+    pub fn identify_pending_among(&self, ids: &[i64]) -> Result<Vec<i64>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let sql = identify_pending_sql("a.id", &format!("AND a.id IN ({})", id_list(ids)));
+        let mut stmt = self
+            .conn
+            .prepare(&sql)
+            .map_err(|e| CoreError::Catalog(format!("identify pending among prep: {e}")))?;
+        let rows = stmt
+            .query_map([], |r| r.get(0))
+            .map_err(|e| CoreError::Catalog(format!("identify pending among: {e}")))?;
+        rows.collect::<std::result::Result<Vec<i64>, _>>()
+            .map_err(|e| CoreError::Catalog(format!("identify pending among row: {e}")))
     }
 
     /// Record that `stage` failed for `asset_id` — or failed again. The asset's queue flag is not

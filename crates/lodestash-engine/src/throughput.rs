@@ -101,6 +101,9 @@ pub struct IdentifyShared {
     pub paused: AtomicBool,
     pub meter: Mutex<Throughput>,
     pub backlog: Mutex<Backlog>,
+    /// When someone last asked the engine something: the backlog lane's pace (KANBAN R10,
+    /// [`crate::pace`]).
+    pub activity: crate::pace::Activity,
 }
 
 impl IdentifyShared {

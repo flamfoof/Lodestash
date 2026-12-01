@@ -8,10 +8,12 @@
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Instant;
 
 use lodestash_ai::clap_tags::AudioZeroShot;
 use lodestash_ai::image_tags::ImageZeroShot;
+use lodestash_ai::tagger::TeachTrait;
 use lodestash_core::catalog::Catalog;
 use lodestash_core::types::MediaType;
 
@@ -19,8 +21,11 @@ use super::{spawn_slice, Inflight, WriteResult, WriterCtx, WriterMsg};
 use crate::appraise::{
     self, AppraisePlan, Appraised, Env, Offload, PassCtl, SharedEmbedder, Stage, TagProducers,
 };
+use crate::pace::Pace;
 
-/// How often the idle lane takes a turn: one tick in four, each tick a second (ADR-0014).
+/// How often the idle lane takes a turn **while someone is using the app**: one tick in four, each
+/// tick a second (ADR-0014). Once nobody has asked anything for [`crate::pace::QUIET_AFTER`] it
+/// works every [`crate::pace::BRISK_TICK`] instead (ADR-0042).
 ///
 /// Every tick used to do a slice, which is a 100% duty cycle dressed up as "idle work" — an
 /// app showing a grid and being asked for nothing sat at 0.57 cores indefinitely. Four is the
@@ -28,10 +33,15 @@ use crate::appraise::{
 /// user's. Raise it to be politer, lower it to drain faster.
 pub(super) const IDLE_DUTY_PERIOD: u32 = 4;
 
-/// How many assets one off-writer slice takes, per model stage. Small: a slice is computed
-/// against the catalog as it was when the slice was read, and one unit is seconds of inference.
+/// How many assets one off-writer slice takes, per model stage, while someone is using the app.
+/// Small: such a slice runs to its end, and one unit is up to seconds of inference.
 const EMBED_SLICE: usize = 8;
 const TAG_SLICE: usize = 4;
+
+/// The same, while nobody is (ADR-0042). Larger, because a brisk slice gives up at its next asset
+/// the moment someone asks anything — its size no longer decides how long they wait — and each
+/// slice pays once for its queue read, its worker thread and, for tags, the label vocabulary.
+const BRISK_SLICE: usize = 32;
 
 /// One pass on the writer thread, under the settings and focus of this moment.
 fn appraise(
@@ -61,6 +71,7 @@ fn appraise(
     progress.cancelled.store(false, Ordering::Relaxed);
     // Read once: a pass is judged by the settings — the consent — it started with.
     let config = ctx.config.get();
+    let counted = Mutex::default();
     let env = Env {
         workspace_dir: ctx.workspace_dir.as_deref(),
         cache_dir: ctx.cache_dir.as_deref(),
@@ -72,6 +83,7 @@ fn appraise(
         ctl: PassCtl {
             job,
             shared: Some(shared),
+            counted: Some(&counted),
         },
     };
     tracing::debug!(scope = ?plan.scope, stages = ?plan.stages, origin = ?plan.origin, "appraise pass");
@@ -143,6 +155,10 @@ pub(super) struct IdleLane {
     /// Built by the first audio tag slice, on its worker, and kept: the label vocabulary is one
     /// text pass per label and does not change.
     audio_zero_shot: Arc<OnceLock<Option<Arc<AudioZeroShot>>>>,
+    /// The picture zero-shot of the last tag slice, with the model and the taught traits it was
+    /// built for: one text pass per label (~70, and every taught trait), reused while neither
+    /// changed. It used to be built again for every slice of four.
+    image_zero_shot: ZeroShotCache,
     /// Up while a slice of that stage is out with a worker; lowered when its result lands here,
     /// or by the slice itself if it never will ([`Inflight`]).
     in_flight: [Arc<AtomicBool>; 4],
@@ -176,6 +192,7 @@ impl IdleLane {
             audio_embedder,
             installs,
             audio_zero_shot: Arc::default(),
+            image_zero_shot: Arc::default(),
             in_flight: Default::default(),
             entry_meta: Arc::default(),
             entry_meta_skip: HashSet::new(),
@@ -217,12 +234,14 @@ impl IdleLane {
         }]
     }
 
-    /// A quiet second passed. The lane works one tick in [`IDLE_DUTY_PERIOD`]; a skipped tick
+    /// A quiet tick passed. While someone is using the app the lane works one tick in
+    /// [`IDLE_DUTY_PERIOD`] (ADR-0014); while nobody is, every tick (ADR-0042). A skipped tick
     /// costs nothing, and one counter throttles every stage at once — the off-writer slices are
     /// only ever started from a working turn.
     pub(super) fn tick(&mut self, catalog: &mut Catalog, ctx: &WriterCtx, pump: &AtomicBool) {
         self.tick = self.tick.wrapping_add(1);
-        if self.tick.is_multiple_of(IDLE_DUTY_PERIOD) {
+        if ctx.appraise.activity.pace() == Pace::Brisk || self.tick.is_multiple_of(IDLE_DUTY_PERIOD)
+        {
             self.work(catalog, ctx, pump);
         }
     }
@@ -237,7 +256,12 @@ impl IdleLane {
         // The pump is "an identification pass is running" (B11d); measuring alone is not one.
         pump.store(identifies, Ordering::Relaxed);
         let (embedder, audio_embedder) = (self.embedder.clone(), self.audio_embedder.clone());
-        let mut slices = Slices { lane: self, ctx };
+        let pace = ctx.appraise.activity.pace();
+        let mut slices = Slices {
+            lane: self,
+            ctx,
+            pace,
+        };
         // Its outcome is the catalog's: the writer marks the turn by what it wrote.
         appraise(
             catalog,
@@ -371,7 +395,67 @@ impl IdleLane {
 struct Slices<'a> {
     lane: &'a IdleLane,
     ctx: &'a WriterCtx,
+    /// The pace this turn was taken at: how many assets each slice reads, and whether it gives
+    /// up when someone asks something.
+    pace: Pace,
 }
+
+impl Slices<'_> {
+    fn sizes(&self) -> (usize, usize) {
+        match self.pace {
+            Pace::Polite => (EMBED_SLICE, TAG_SLICE),
+            Pace::Brisk => (BRISK_SLICE, BRISK_SLICE),
+        }
+    }
+
+    /// What a slice asks before each asset. Every slice stops for the person's pause and for the
+    /// engine stopping; a brisk one also the moment anyone asks the app anything after it began
+    /// (ADR-0042) — what it finished is stored, the rest stays queued.
+    fn go(&self) -> Go {
+        Go {
+            shared: self.ctx.appraise.clone(),
+            stop: self.ctx.stop.clone(),
+            brisk_since: (self.pace == Pace::Brisk).then(Instant::now),
+        }
+    }
+}
+
+/// Should a slice take its next asset? See [`Slices::go`].
+pub(crate) struct Go {
+    shared: Arc<crate::throughput::IdentifyShared>,
+    stop: Arc<AtomicBool>,
+    brisk_since: Option<Instant>,
+}
+
+impl Go {
+    pub(crate) fn next(&self) -> bool {
+        let activity = &self.shared.activity;
+        !self.shared.is_paused()
+            && !self.stop.load(Ordering::Relaxed)
+            // A brisk slice: nobody has asked anything since it began, and the lane is still
+            // brisk (a slice sent the moment after a request is not).
+            && !self
+                .brisk_since
+                .is_some_and(|t| activity.since(t) || activity.pace() != Pace::Brisk)
+    }
+}
+
+/// Compute `jobs` one at a time with `f`, asking `go` before each, so a slice can be stopped
+/// between two assets. The ones never reached are not in the answer: their queue flags were never
+/// touched, and the next slice reads them again.
+fn each<J, R>(jobs: Vec<J>, go: &Go, mut f: impl FnMut(Vec<J>) -> Vec<R>) -> Vec<R> {
+    let mut out = Vec::with_capacity(jobs.len());
+    for job in jobs {
+        if !go.next() {
+            break;
+        }
+        out.extend(f(vec![job]));
+    }
+    out
+}
+
+/// The picture zero-shot last built, and what for: the model, and the taught traits.
+type ZeroShotCache = Arc<Mutex<Option<(String, Vec<TeachTrait>, Arc<ImageZeroShot>)>>>;
 
 impl Offload for Slices<'_> {
     fn offload(&mut self, stage: Stage, catalog: &Catalog, plan: &AppraisePlan, env: &Env<'_>) {
@@ -381,24 +465,27 @@ impl Offload for Slices<'_> {
         }
         let ctx = self.ctx;
         let (ws, cache) = (ctx.workspace_dir.clone(), ctx.cache_dir.clone());
+        let (embed_n, tag_n) = self.sizes();
+        let go = self.go();
         match stage {
             Stage::VisualEmbed => {
                 let Some(emb) = env.embedder.clone() else {
                     return;
                 };
-                let (jobs, albedo) =
-                    appraise::visual_embed_batch(catalog, EMBED_SLICE, &plan.scope);
+                let (jobs, albedo) = appraise::visual_embed_batch(catalog, embed_n, &plan.scope);
                 if jobs.is_empty() {
                     return;
                 }
                 spawn_slice(Inflight::raise(flag), ctx.tx.clone(), move || {
-                    let done = appraise::compute_visual_embeddings(
-                        jobs,
-                        &albedo,
-                        emb.as_ref(),
-                        ws.as_deref(),
-                        cache.as_deref(),
-                    );
+                    let done = each(jobs, &go, |one| {
+                        appraise::compute_visual_embeddings(
+                            one,
+                            &albedo,
+                            emb.as_ref(),
+                            ws.as_deref(),
+                            cache.as_deref(),
+                        )
+                    });
                     Some(WriterMsg::EmbeddingsDone {
                         stage,
                         model_id: emb.model_id().to_string(),
@@ -410,13 +497,14 @@ impl Offload for Slices<'_> {
                 let Some(emb) = env.audio_embedder.clone() else {
                     return;
                 };
-                let jobs = appraise::audio_embed_batch(catalog, EMBED_SLICE, &plan.scope);
+                let jobs = appraise::audio_embed_batch(catalog, embed_n, &plan.scope);
                 if jobs.is_empty() {
                     return;
                 }
                 spawn_slice(Inflight::raise(flag), ctx.tx.clone(), move || {
-                    let done =
-                        appraise::compute_audio_embeddings(jobs, emb.as_ref(), ws.as_deref());
+                    let done = each(jobs, &go, |one| {
+                        appraise::compute_audio_embeddings(one, emb.as_ref(), ws.as_deref())
+                    });
                     Some(WriterMsg::EmbeddingsDone {
                         stage,
                         model_id: emb.model_id().to_string(),
@@ -428,7 +516,7 @@ impl Offload for Slices<'_> {
                 let Some(emb) = env.audio_embedder.clone() else {
                     return;
                 };
-                let jobs = appraise::audio_tag_batch(catalog, TAG_SLICE, &plan.scope);
+                let jobs = appraise::audio_tag_batch(catalog, tag_n, &plan.scope);
                 if jobs.is_empty() {
                     return;
                 }
@@ -440,7 +528,9 @@ impl Offload for Slices<'_> {
                     Some(WriterMsg::TagsDone {
                         stage,
                         producers: appraise::audio_tag_producers(&zero_shot),
-                        done: appraise::compute_audio_tags(jobs, &zero_shot, ws.as_deref()),
+                        done: each(jobs, &go, |one| {
+                            appraise::compute_audio_tags(one, &zero_shot, ws.as_deref())
+                        }),
                     })
                 });
             }
@@ -452,15 +542,27 @@ impl Offload for Slices<'_> {
                 if appraise::cloud_configured(env.config) {
                     return;
                 }
-                let jobs = appraise::tag_batch(catalog, TAG_SLICE, &plan.scope);
+                let jobs = appraise::tag_batch(catalog, tag_n, &plan.scope);
                 if jobs.is_empty() {
                     return;
                 }
                 let db = ctx.db_path.clone();
                 let emb = env.embedder.clone();
                 let config = env.config.clone();
+                let zero_shots = self.lane.image_zero_shot.clone();
                 spawn_slice(Inflight::raise(flag), ctx.tx.clone(), move || {
-                    tag_slice(&db, jobs, emb, ws, cache, &config)
+                    tag_slice(
+                        &db,
+                        jobs,
+                        TagSliceEnv {
+                            embedder: emb,
+                            workspace_dir: ws,
+                            cache_dir: cache,
+                            config: &config,
+                            zero_shots: &zero_shots,
+                            go: &go,
+                        },
+                    )
                 });
             }
             // Not model stages: the plan runs them inline and never offers them here.
@@ -472,14 +574,51 @@ impl Offload for Slices<'_> {
 /// Compute one idle slice of the generic tag stage off the writer thread: the [`WriterMsg`] for
 /// the writer, or `None` when there is nothing to store. [`spawn_slice`] sends it and keeps the
 /// in-flight flag honest whichever it is — or if this panics.
-fn tag_slice(
-    db_path: &std::path::Path,
-    jobs: Vec<lodestash_core::catalog::VisualEmbedJob>,
+/// What a tag slice computes with besides its jobs.
+struct TagSliceEnv<'a> {
     embedder: Option<SharedEmbedder>,
     workspace_dir: Option<std::path::PathBuf>,
     cache_dir: Option<std::path::PathBuf>,
-    config: &crate::config::AppConfig,
+    config: &'a crate::config::AppConfig,
+    zero_shots: &'a ZeroShotCache,
+    go: &'a Go,
+}
+
+/// The picture zero-shot for `embedder` and `teach`: the last one built, when it was built for
+/// both; else a new one, kept for the next slice.
+fn image_zero_shot(
+    cache: &ZeroShotCache,
+    embedder: SharedEmbedder,
+    teach: &[TeachTrait],
+) -> Option<Arc<ImageZeroShot>> {
+    let model = embedder.model_id().to_string();
+    if let Ok(held) = cache.lock() {
+        if let Some((m, t, z)) = held.as_ref() {
+            if *m == model && t.as_slice() == teach {
+                return Some(z.clone());
+            }
+        }
+    }
+    let built = Arc::new(ImageZeroShot::new(embedder, teach)?);
+    if let Ok(mut held) = cache.lock() {
+        *held = Some((model, teach.to_vec(), built.clone()));
+    }
+    Some(built)
+}
+
+fn tag_slice(
+    db_path: &std::path::Path,
+    jobs: Vec<lodestash_core::catalog::VisualEmbedJob>,
+    env: TagSliceEnv<'_>,
 ) -> Option<WriterMsg> {
+    let TagSliceEnv {
+        embedder,
+        workspace_dir,
+        cache_dir,
+        config,
+        zero_shots,
+        go,
+    } = env;
     // A read connection, for the user's taught vocabulary and what each model wears — WAL admits
     // any number of readers, and every write still lands on the writer thread (ADR-0002).
     // Read-only by type: this used to be the migrating `Catalog::open` (review R5).
@@ -488,7 +627,7 @@ fn tag_slice(
         return None;
     };
     let teach = appraise::teaching(cat.teaching_traits().unwrap_or_default());
-    let zero_shot = embedder.and_then(|e| ImageZeroShot::new(e, &teach));
+    let zero_shot = embedder.and_then(|e| image_zero_shot(zero_shots, e, &teach));
     let tagger = appraise::local_tagger(config, &teach);
     // Resolved here, on the read connection: the compute phase runs with no catalog to ask what
     // a model wears (v1 plan S08).
@@ -496,14 +635,16 @@ fn tag_slice(
         cat.model_slot_texture_paths(id, workspace_dir.as_deref())
             .ok()
     });
-    let done = appraise::compute_tags(
-        jobs,
-        tagger.as_ref(),
-        zero_shot.as_ref(),
-        workspace_dir.as_deref(),
-        cache_dir.as_deref(),
-        &slots,
-    );
+    let done = each(jobs, go, |one| {
+        appraise::compute_tags(
+            one,
+            tagger.as_ref(),
+            zero_shot.as_deref(),
+            workspace_dir.as_deref(),
+            cache_dir.as_deref(),
+            &slots,
+        )
+    });
     Some(WriterMsg::TagsDone {
         stage: Stage::Tags,
         producers: TagProducers {
@@ -514,4 +655,54 @@ fn tag_slice(
         },
         done,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn go(shared: &Arc<crate::throughput::IdentifyShared>, brisk: bool) -> Go {
+        Go {
+            shared: shared.clone(),
+            stop: Arc::default(),
+            brisk_since: brisk.then(Instant::now),
+        }
+    }
+
+    /// ADR-0042: a brisk slice gives up at its next asset once anyone asks anything — what it
+    /// finished is its answer, the rest is never started. A polite slice runs to its end, as it
+    /// always did; both stop for the person's pause.
+    #[test]
+    fn a_brisk_slice_stops_at_its_next_asset_when_someone_asks() {
+        let shared = Arc::new(crate::throughput::IdentifyShared::default());
+        shared.activity.set_quiet_after(Duration::ZERO);
+        let asked_at_third = |g: &Go| {
+            each((0..10).collect::<Vec<i32>>(), g, |one| {
+                if one[0] == 2 {
+                    shared.activity.note();
+                }
+                one
+            })
+        };
+        assert_eq!(
+            asked_at_third(&go(&shared, true)),
+            vec![0, 1, 2],
+            "the brisk slice took another asset after the request"
+        );
+        shared.activity.set_quiet_after(Duration::from_secs(3600));
+        assert_eq!(
+            asked_at_third(&go(&shared, false)).len(),
+            10,
+            "a polite slice runs to its end"
+        );
+        // A brisk slice sent the moment after a request — the lane no longer brisk — takes
+        // nothing.
+        assert!(asked_at_third(&go(&shared, true)).is_empty());
+        shared.paused.store(true, Ordering::Relaxed);
+        assert!(
+            asked_at_third(&go(&shared, false)).is_empty(),
+            "a paused slice took an asset"
+        );
+    }
 }

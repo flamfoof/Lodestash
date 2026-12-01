@@ -18,9 +18,12 @@
 // - **A write is visible to the writer** (U3). A mutation's answer carries the generation it
 //   committed at; invalidating with it sets a floor, and a catalog read older than the floor is
 //   refetched, not shown (`mutations.ts`).
+// - **A refetch the feed caused says so** (`x-lodestash-cause: feed`, `markFeed`): it is the
+//   window keeping up, not the person using the app, and the app's backlog lane hurries only while
+//   nobody is (KANBAN R10). Unmarked, every vector the lane stored would slow it down again.
 
 import { untrack } from "svelte";
-import { ApiError, type Answer } from "../api/client";
+import { ApiError, markFeed, type Answer } from "../api/client";
 import type { ChangedEvent } from "../api/events";
 
 /** What a resource depends on — the change feed's domains (`changed` events' generations). */
@@ -95,10 +98,11 @@ export class Resource<T = unknown> {
     return this.revalidate();
   }
 
-  /** Fetch now, superseding any request in flight. */
-  revalidate(): Promise<void> {
+  /** Fetch now, superseding any request in flight. `feed`: the change feed caused it, not the person. */
+  revalidate(feed = false): Promise<void> {
     this.#controller?.abort();
     const controller = new AbortController();
+    if (feed) markFeed(controller.signal);
     const seq = ++this.#seq;
     this.#controller = controller;
     this.fetching = true;
@@ -121,13 +125,13 @@ export class Resource<T = unknown> {
    * Mark stale; refetch if shown. With `floor` (a catalog generation a write reached), a resource
    * that already reflects it is left alone, and an answer below it will not be shown.
    */
-  invalidate(floor?: number): Promise<void> {
+  invalidate(floor?: number, feed = false): Promise<void> {
     if (floor !== undefined) {
       if (this.gen !== null && this.gen >= floor) return this.#inflight ?? Promise.resolve();
       this.#floor = Math.max(this.#floor, floor);
     }
     this.stale = true;
-    return this.active > 0 ? this.revalidate() : Promise.resolve();
+    return this.active > 0 ? this.revalidate(feed) : Promise.resolve();
   }
 
   /** The app may have restarted (a reconnect): generations start again, so forget them. */
@@ -261,7 +265,7 @@ export class QueryCache {
    * generation a write reached: catalog resources that reflect it are left alone, and none shows a
    * read older than it. Resolves when the refetches settle.
    */
-  async invalidate(tags: readonly Tag[], options: { gen?: number | null } = {}): Promise<void> {
+  async invalidate(tags: readonly Tag[], options: { gen?: number | null; feed?: boolean } = {}): Promise<void> {
     const floor = options.gen ?? undefined;
     const work: Promise<void>[] = [];
     for (const res of this.#entries.values()) {
@@ -270,7 +274,7 @@ export class QueryCache {
       // compares nothing against it.
       const viaCatalog = tags.includes("catalog") && res.tags.includes("catalog");
       const onlyCatalog = viaCatalog && !res.tags.some((t) => t !== "catalog" && tags.includes(t));
-      work.push(res.invalidate(onlyCatalog ? floor : undefined));
+      work.push(res.invalidate(onlyCatalog ? floor : undefined, options.feed ?? false));
     }
     await Promise.allSettled(work);
   }
@@ -283,7 +287,7 @@ export class QueryCache {
       const seen = this.#seen[tag];
       if (seen !== null && gens[tag] <= seen) continue;
       this.#seen[tag] = gens[tag];
-      work.push(this.invalidate([tag], tag === "catalog" ? { gen: gens.catalog } : {}));
+      work.push(this.invalidate([tag], tag === "catalog" ? { gen: gens.catalog, feed: true } : { feed: true }));
     }
     await Promise.allSettled(work);
   }
@@ -297,7 +301,7 @@ export class QueryCache {
     const work: Promise<void>[] = [];
     for (const res of this.#entries.values()) {
       res.forgetGenerations();
-      if (res.active > 0) work.push(res.revalidate());
+      if (res.active > 0) work.push(res.revalidate(true));
     }
     await Promise.allSettled(work);
   }

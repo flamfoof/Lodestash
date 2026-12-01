@@ -102,6 +102,11 @@ Green before a phase or a slice is called done (spec §1 item 7; CLAUDE.md):
 A run writes `test-reports/MM-DD-HH-MM.csv`; a check over 5 s without a declared budget is a
 failure.
 
+**CI is paused (2026-12-01, the owner's word):** the workflow is disabled on GitHub
+(`gh workflow disable CI`) until there is a complete working build — the release rehearsal (card
+R7). Pushes start no runs meanwhile; the local gates below are the check. Turn it back on with
+`gh workflow enable CI`.
+
 **CI** ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml); runs on pushes and pull
 requests to `main`) runs the Rust row on Windows,
 Ubuntu (with Tauri 2's apt libraries) and macOS — **macOS is advisory** (`continue-on-error`):

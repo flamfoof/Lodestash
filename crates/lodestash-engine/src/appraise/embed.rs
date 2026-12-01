@@ -227,27 +227,26 @@ pub fn compute_visual_embeddings(
 /// Phase 3: **write**. Fast, catalog-only. Returns how many were dealt with — a vector stored,
 /// or a fault recorded against the asset (its flag stays raised; it leaves the queue). Serves
 /// the audio stage too: a computed embedding names its own modality.
+///
+/// The vectors go in **one** transaction (`Catalog::upsert_embeddings`): all of them or, if the
+/// write fails, none — those assets stay queued and the count says so. Each is checked against
+/// its content stamp first, in the same turn of the writer, so nothing can change in between.
 pub fn store_embeddings(cat: &mut Catalog, model_id: &str, done: &[ComputedEmbedding]) -> usize {
     let mut n = 0;
+    let mut rows = Vec::with_capacity(done.len());
     for d in done {
         if !still_current(cat, d.asset_id, &d.stamp) {
             n += 1;
             continue;
         }
         match &d.outcome {
-            Ok(vector) => {
-                if let Err(e) = cat.upsert_embedding(
-                    d.asset_id,
-                    model_id,
-                    d.modality,
-                    Some(d.media_type_id),
-                    Some(d.source_id),
-                    vector,
-                ) {
-                    tracing::warn!(%e, "upsert_embedding failed; stopping the store");
-                    break;
-                }
-            }
+            Ok(vector) => rows.push(lodestash_core::catalog::EmbeddingRow {
+                asset_id: d.asset_id,
+                modality: d.modality,
+                media_type_id: Some(d.media_type_id),
+                source_id: Some(d.source_id),
+                vector,
+            }),
             Err(fault) => {
                 let stage = if d.modality == "audio" {
                     StageKey::AudioEmbed
@@ -255,9 +254,15 @@ pub fn store_embeddings(cat: &mut Catalog, model_id: &str, done: &[ComputedEmbed
                     StageKey::VisualEmbed
                 };
                 note(cat, d.asset_id, stage, fault);
+                n += 1;
             }
         }
-        n += 1;
+    }
+    match cat.upsert_embeddings(model_id, &rows) {
+        Ok(()) => n += rows.len(),
+        Err(e) => {
+            tracing::warn!(%e, vectors = rows.len(), "storing a slice of embeddings failed; they stay queued")
+        }
     }
     if n > 0 {
         tracing::debug!(embedded = n, model = model_id, "embeddings written");
@@ -301,11 +306,12 @@ pub fn drain_image_embeddings(
         if n == 0 {
             break;
         }
+        let ids: Vec<i64> = jobs.iter().map(|j| j.asset_id).collect();
         let done = compute_visual_embeddings(jobs, &albedo, emb, workspace_dir, cache_dir);
         if store_embeddings(cat, emb.model_id(), &done) < done.len() {
             break; // a write failed — it logged, and the queue is durable
         }
-        ctl.unit_done(cat, scope);
+        ctl.unit_done(cat, &ids);
         if past(deadline) {
             tracing::debug!("visual embed pass hit its time budget");
             break;

@@ -14,7 +14,9 @@
 //!   (a jittered cube, 12 triangles, as OBJ).
 //! - `LODESTASH_BENCH_DIR` is the folder the one temp dir is made in (default: the OS temp dir);
 //!   everything — files, catalog, config, caches — is inside it and goes with it.
-//! - `LODESTASH_BENCH_IDLE_SECS` is the idle lane's measured window (default 300).
+//! - `LODESTASH_BENCH_BUSY_SECS` is the idle lane's window while someone uses the app (default
+//!   120), `LODESTASH_BENCH_IDLE_SECS` its window while nobody does (default 300; it ends early
+//!   once the backlog is done, so a long one measures the whole first appraisal).
 //!
 //! The embedders are stand-ins: a 768-wide "visual" space (SigLIP's width, so the resident vector
 //! snapshot is the size the review estimated) and a 512-wide "audio" one (CLAP's), each a few
@@ -22,9 +24,10 @@
 //! decode, measure, draw, hash and write work a real pass also does; a real SigLIP adds its own
 //! per-image time on top (AI-MODELS-BY-GPU).
 //!
-//! The phases: scan; one ✦ Identify kick; the idle lane with auto-identify on, for a window,
-//! extrapolated; then every vector written but the newest few thousand (the catalog a long-done
-//! appraisal leaves), and two more kicks with an AI search asked every 250 ms while each writes
+//! The phases: scan; one ✦ Identify kick; what one unit costs around its inference (KANBAN R10);
+//! the idle lane with auto-identify on, first while someone uses the app and then while nobody
+//! does (ADR-0042), with the app's answer times while it hurries; then every vector written but
+//! the newest few thousand (the catalog a long-done appraisal leaves), and two more kicks with an AI search asked every 250 ms while each writes
 //! vectors — once with the snapshot rebuild bound off and once with it on (S9) — the review's
 //! hypothesis being that every embedding write makes the next AI search rebuild the index. Then a
 //! steady AI search, first thumbnails, and what S2 costs: the integrity check and the daily copy.
@@ -312,6 +315,10 @@ struct Done {
     previews: i64,
     visual: i64,
     audio: i64,
+    /// Pictures and models whose tag stage has run (`tags_dirty` cleared).
+    tagged: i64,
+    /// Sounds whose audio tag stage has run.
+    audio_tagged: i64,
 }
 
 impl Done {
@@ -324,13 +331,21 @@ impl Done {
             previews: n("SELECT COUNT(*) FROM asset_preview"),
             visual: n("SELECT COUNT(*) FROM asset_embedding WHERE model_id = 'standin-visual-768'"),
             audio: n("SELECT COUNT(*) FROM asset_embedding WHERE model_id = 'standin-audio-512'"),
+            tagged: n(
+                "SELECT COUNT(*) FROM asset a JOIN media_type m ON m.id = a.media_type_id
+                        WHERE a.tags_dirty = 0 AND m.code <> 'audio'",
+            ),
+            audio_tagged: n(
+                "SELECT COUNT(*) FROM asset a JOIN media_type m ON m.id = a.media_type_id
+                              WHERE a.tags_dirty = 0 AND m.code = 'audio'",
+            ),
         }
     }
 
     fn rates(self, before: Done, secs: f64) -> String {
         let r = |a: i64, b: i64| (a - b) as f64 / secs;
         format!(
-            "measured {} ({:.1}/s) · perceptual hashes {} ({:.1}/s) · previews {} ({:.1}/s) · visual vectors {} ({:.1}/s) · audio vectors {} ({:.1}/s)",
+            "measured {} ({:.1}/s) · perceptual hashes {} ({:.1}/s) · previews {} ({:.1}/s) · visual vectors {} ({:.1}/s) · audio vectors {} ({:.1}/s) · tagged {} ({:.1}/s) · sounds tagged {} ({:.1}/s)",
             self.measured - before.measured,
             r(self.measured, before.measured),
             self.hashed - before.hashed,
@@ -341,8 +356,31 @@ impl Done {
             r(self.visual, before.visual),
             self.audio - before.audio,
             r(self.audio, before.audio),
+            self.tagged - before.tagged,
+            r(self.tagged, before.tagged),
+            self.audio_tagged - before.audio_tagged,
+            r(self.audio_tagged, before.audio_tagged),
         )
     }
+}
+
+/// Assets some appraisal stage still has work for: unmeasured, without the vector their kind
+/// takes, or without their tag stage's answer. Read straight from the catalog file. Zero is a
+/// finished first appraisal — not "every asset identified": one no model proposed a tag for has
+/// been looked at, and stays Unidentified (DATA-MODEL §8).
+fn queued(catalog: &Path) -> i64 {
+    let raw = rusqlite::Connection::open(catalog).expect("raw");
+    raw.query_row(
+        "SELECT COUNT(*) FROM asset a JOIN media_type m ON m.id = a.media_type_id
+          WHERE a.deleted_at IS NULL
+            AND (a.metrics_dirty = 1 OR a.tags_dirty = 1
+                 OR (a.embedding_dirty = 1
+                     AND m.code IN ('image', 'texture', 'sprite', 'model_3d', 'material', 'audio')))
+            AND NOT EXISTS (SELECT 1 FROM asset_stage_failure f WHERE f.asset_id = a.id)",
+        [],
+        |r| r.get(0),
+    )
+    .expect("queued")
 }
 
 fn secs_env(name: &str, default: u64) -> Duration {
@@ -452,6 +490,104 @@ fn pre_embed(catalog: &Path, keep_visual: usize, keep_audio: usize) -> (usize, u
     (v, a)
 }
 
+/// The median of five runs of `f`.
+fn median_of_five(mut f: impl FnMut()) -> Duration {
+    let mut runs: Vec<Duration> = (0..5)
+        .map(|_| {
+            let t = Instant::now();
+            f();
+            t.elapsed()
+        })
+        .collect();
+    runs.sort();
+    runs[2]
+}
+
+/// What one unit of appraisal costs **around** its inference, on the full backlog (KANBAN R10):
+/// the queue reads, a kick's progress count, the albedo lookup each visual batch makes, and the
+/// store — one transaction per vector against one for many. Run with no engine open; it writes
+/// `stores` vectors (the stand-in's), which the idle window then does not have to.
+fn per_unit_costs(catalog: &Path, stores: usize) {
+    let mut cat = lodestash_core::catalog::Catalog::open(catalog).expect("open");
+    let all = lodestash_core::catalog::AppraiseScope::All;
+    let q =
+        |what: &str, d: Duration| println!("| per unit, full backlog | {what} | {:.2} ms |", ms(d));
+    for n in [1usize, 8, 64] {
+        q(
+            &format!("visual queue, {n} rows"),
+            median_of_five(|| {
+                cat.visual_assets_needing_embedding_within(n, &all)
+                    .expect("queue");
+            }),
+        );
+    }
+    q(
+        "audio queue, 8 rows",
+        median_of_five(|| {
+            cat.audio_assets_needing_embedding_within(8, &all)
+                .expect("queue");
+        }),
+    );
+    q(
+        "tag queue, 4 rows",
+        median_of_five(|| {
+            cat.assets_needing_tags_within(4, &all).expect("queue");
+        }),
+    );
+    q(
+        "audio tag queue, 4 rows",
+        median_of_five(|| {
+            cat.audio_assets_needing_tags_within(4, &all)
+                .expect("queue");
+        }),
+    );
+    q(
+        "metrics queue, 8 rows",
+        median_of_five(|| {
+            cat.assets_needing_metrics(8).expect("queue");
+        }),
+    );
+    q(
+        "material albedo paths (every visual batch)",
+        median_of_five(|| {
+            cat.material_albedo_paths().expect("albedo");
+        }),
+    );
+    q(
+        "backlog count (a kick's progress, per unit)",
+        median_of_five(|| {
+            cat.identify_pending_within(&all).expect("pending");
+        }),
+    );
+    // The store: `stores` vectors, one transaction each, as `store_embeddings` writes them.
+    let jobs = cat
+        .visual_assets_needing_embedding_within(stores, &all)
+        .expect("queue");
+    let visual = Standin {
+        model: "standin-visual-768",
+        dim: 768,
+        audio: false,
+    };
+    let t = Instant::now();
+    for j in &jobs {
+        assert!(cat.stamp_is_current(j.asset_id, &j.stamp).expect("stamp"));
+        cat.upsert_embedding(
+            j.asset_id,
+            visual.model,
+            "image",
+            Some(j.media_type_id),
+            Some(j.source_id),
+            &visual.seeded(j.asset_id as u64),
+        )
+        .expect("store");
+    }
+    println!(
+        "| per unit, full backlog | store one vector (stamp check + its own transaction), {} vectors | {:.3} ms each |",
+        jobs.len(),
+        ms(t.elapsed()) / jobs.len().max(1) as f64
+    );
+}
+
 /// Ask an AI search every 250 ms until `stop`; latency, snapshot builds, stale serves and the
 /// heap's high-water.
 fn sample(engine: Engine, stop: Arc<AtomicBool>) -> std::thread::JoinHandle<Sampled> {
@@ -528,6 +664,7 @@ fn a_100k_library_scanned_appraised_and_searched() {
         .and_then(|v| v.parse().ok())
         .unwrap_or(100_000);
     let idle_window = secs_env("LODESTASH_BENCH_IDLE_SECS", 300);
+    let busy_window = secs_env("LODESTASH_BENCH_BUSY_SECS", 120);
     let parent = std::env::var("LODESTASH_BENCH_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|_| std::env::temp_dir());
@@ -612,33 +749,174 @@ fn a_100k_library_scanned_appraised_and_searched() {
         Done::of(&cfg.catalog).rates(before, took)
     );
     drop(engine);
+    released(&cfg);
+    per_unit_costs(&cfg.catalog, 500);
 
-    // 3. The idle lane with auto-identify on — how onboarding leaves the app — for a window,
-    // extrapolated to the whole backlog.
+    // 3. The idle lane with auto-identify on — how onboarding leaves the app. First while someone
+    // is using it (a request every second, as the window or an agent would make): the polite
+    // pace, ADR-0014's duty cycle. Then nobody: the lane hurries once `pace::QUIET_AFTER` has
+    // passed (ADR-0042), and runs until the backlog is done or the window ends.
     cfg.open_config()
         .update(|c| c.auto_identify = true)
         .expect("auto-identify on");
     let (engine, _) = start(&cfg, &models);
-    let before = Done::of(&cfg.catalog);
     let left = engine
         .identify_progress(&ui, NoInput {})
         .expect("progress")
         .remaining;
-    // Declared over the 5 s rule: the window is the measurement (default five minutes).
-    std::thread::sleep(idle_window);
+    let before = Done::of(&cfg.catalog);
+    let t = Instant::now();
+    // Declared over the 5 s rule: the window is the measurement (default two minutes).
+    let queued_at_start = queued(&cfg.catalog);
+    while t.elapsed() < busy_window {
+        engine.note_request("query_assets", false);
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    let secs = t.elapsed().as_secs_f64();
     let after = Done::of(&cfg.catalog);
     let progress = engine.identify_progress(&ui, NoInput {}).expect("progress");
-    let secs = idle_window.as_secs_f64();
     let per_s = (left.saturating_sub(progress.remaining)) as f64 / secs;
     println!(
-        "| idle lane, auto-identify on | {secs:.0} s | {} | unidentified {left} → {} ({:.2}/s; the rest at this rate: {:.1} h) | its own rate: {:?}/min |",
+        "| idle lane, someone using the app (polite) | {secs:.0} s | {} | unidentified {left} → {} ({:.2}/s; the rest at this rate: {:.1} h) | queued {queued_at_start} → {} |",
         after.rates(before, secs),
         progress.remaining,
         per_s,
         if per_s > 0.0 { progress.remaining as f64 / per_s / 3600.0 } else { f64::INFINITY },
-        progress.throughput_per_min
+        queued(&cfg.catalog),
+    );
+
+    // Nobody now. A write and a page read every ten seconds, made the way the engine's own
+    // callers would without counting as anyone (so the lane keeps hurrying): how long the app
+    // takes to answer while it does.
+    let left = progress.remaining;
+    let before = Done::of(&cfg.catalog);
+    let t = Instant::now();
+    let mut minute = 1;
+    let (mut writes, mut reads) = (Vec::new(), Vec::new());
+    let mut probe = 0;
+    let mut last_probe = Instant::now();
+    let mut remaining = left;
+    let mut waiting = queued(&cfg.catalog);
+    // Declared over the 5 s rule: the window is the measurement (default five minutes; set
+    // LODESTASH_BENCH_IDLE_SECS to drain the whole backlog).
+    while t.elapsed() < idle_window && waiting > 0 {
+        std::thread::sleep(Duration::from_millis(500));
+        if last_probe.elapsed() >= Duration::from_secs(10)
+            && t.elapsed() > lodestash_engine::pace::QUIET_AFTER
+        {
+            last_probe = Instant::now();
+            probe += 1;
+            let w = Instant::now();
+            engine
+                .create_collection(
+                    &ui,
+                    lodestash_engine::protocol::dto::CreateCollectionArgs {
+                        name: format!("probe {probe}"),
+                    },
+                )
+                .expect("a write while the lane hurries");
+            writes.push(w.elapsed());
+            let r = Instant::now();
+            engine
+                .query_assets(
+                    &ui,
+                    QueryAssetsArgs {
+                        limit: Some(100),
+                        ..Default::default()
+                    },
+                )
+                .expect("a page while the lane hurries");
+            reads.push(r.elapsed());
+        }
+        remaining = engine
+            .identify_progress(&ui, NoInput {})
+            .expect("progress")
+            .remaining;
+        waiting = queued(&cfg.catalog);
+        if t.elapsed() >= Duration::from_secs(60 * minute) {
+            minute += 1;
+            let now = Done::of(&cfg.catalog);
+            println!(
+                "  {:.0} min: unidentified {remaining}, queued {waiting} · {}",
+                t.elapsed().as_secs_f64() / 60.0,
+                now.rates(before, t.elapsed().as_secs_f64())
+            );
+        }
+    }
+    let secs = t.elapsed().as_secs_f64();
+    let after = Done::of(&cfg.catalog);
+    let per_s = (left.saturating_sub(remaining)) as f64 / secs;
+    println!(
+        "| idle lane, nobody using the app (brisk after {} s) | {secs:.0} s | {} | unidentified {left} → {remaining} ({:.2}/s; {}) | queued {waiting} | pace now {:?} |",
+        lodestash_engine::pace::QUIET_AFTER.as_secs(),
+        after.rates(before, secs),
+        per_s,
+        if waiting == 0 {
+            format!("the whole backlog in {:.1} min", secs / 60.0)
+        } else if per_s > 0.0 {
+            format!("the rest at this rate: {:.1} h", remaining as f64 / per_s / 3600.0)
+        } else {
+            "no progress".to_string()
+        },
+        engine.activity().pace()
+    );
+    writes.sort();
+    reads.sort();
+    println!(
+        "| while the lane hurries | a write (create_collection): median {:.1} ms, p95 {:.1} ms, max {:.1} ms | a page of 100: median {:.1} ms, p95 {:.1} ms, max {:.1} ms | {} samples |",
+        ms(pct(&writes, 0.5)),
+        ms(pct(&writes, 0.95)),
+        ms(pct(&writes, 1.0)),
+        ms(pct(&reads, 0.5)),
+        ms(pct(&reads, 0.95)),
+        ms(pct(&reads, 1.0)),
+        writes.len()
+    );
+    // At rest, for comparison: someone asks (the lane backs off), then the same two.
+    engine.note_request("query_assets", false);
+    std::thread::sleep(Duration::from_secs(2));
+    let (mut writes, mut reads) = (Vec::new(), Vec::new());
+    for i in 0..5 {
+        engine.note_request("create_collection", false);
+        let w = Instant::now();
+        engine
+            .create_collection(
+                &ui,
+                lodestash_engine::protocol::dto::CreateCollectionArgs {
+                    name: format!("rest {i}"),
+                },
+            )
+            .expect("a write at rest");
+        writes.push(w.elapsed());
+        let r = Instant::now();
+        engine
+            .query_assets(
+                &ui,
+                QueryAssetsArgs {
+                    limit: Some(100),
+                    ..Default::default()
+                },
+            )
+            .expect("a page at rest");
+        reads.push(r.elapsed());
+        std::thread::sleep(Duration::from_millis(700));
+    }
+    writes.sort();
+    reads.sort();
+    println!(
+        "| someone using the app (polite) | a write: median {:.1} ms, max {:.1} ms | a page of 100: median {:.1} ms, max {:.1} ms |",
+        ms(pct(&writes, 0.5)),
+        ms(pct(&writes, 1.0)),
+        ms(pct(&reads, 0.5)),
+        ms(pct(&reads, 1.0)),
     );
     drop(engine);
+    if waiting == 0 {
+        // The whole first appraisal was the measurement: nothing is left for the phases below,
+        // which need a backlog to write.
+        println!("the backlog is done: the search, thumbnail and backup phases are skipped");
+        return;
+    }
 
     // 4. A library appraised but for its newest additions: every vector in place save 3,000
     // pictures' and 1,000 sounds' — the state in which an AI search's snapshot is ~100k vectors.

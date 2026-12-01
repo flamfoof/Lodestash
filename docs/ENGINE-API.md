@@ -430,6 +430,16 @@ integer. Favourite, collection, link, staging and active-project writes are not 
 > past it. That is the floor for a write whose body is not `{op_id, changed, gen}` —
 > `update_settings`, `update_project`, `update_ui_prefs` answer what is stored, and the header
 > says where to re-read from. An error answer carries none.
+>
+> **Every operation is someone using the app — unless it says otherwise.** The engine's backlog
+> lane hurries only while nobody has asked anything for 30 s
+> ([ADR-0042](decisions/ADR-0042-the-backlog-lane-hurries-when-nobody-is-there.md),
+> AI-PIPELINE §2), so a request the person did not make must not count. A client marks a read it
+> makes only because a `changed` event said the catalog moved with **`X-Lodestash-Cause: feed`**
+> (the web UI's resource cache does, `markFeed`); without it, every vector the lane stored would
+> make the window re-read, and the re-read would slow the lane. `set_appraise_focus` (the
+> Library's own report) and `import_queue` (the Unity plugin's heartbeat) never count. The header
+> changes nothing else about the request.
 
 `export` vs `import`: **`/v1/export`** writes a dependency closure to an arbitrary sandboxed path (no
 editor needed); **`/v1/import`** routes into the **currently open** Unity project and triggers an
