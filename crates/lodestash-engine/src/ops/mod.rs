@@ -1084,6 +1084,16 @@ impl Operations for Engine {
         self.open_link(&input.url)
     }
 
+    // Settings' ABOUT card (`system.rs`).
+
+    fn app_info(&self, _: &Caller, _: NoInput) -> Result<AppInfo, ApiError> {
+        Ok(Engine::app_info(self))
+    }
+
+    fn open_app_place(&self, _: &Caller, input: AppPlaceArgs) -> Result<Done, ApiError> {
+        Engine::open_app_place(self, input.place)
+    }
+
     // Collections (slice 2, `collections.rs`).
 
     fn create_collection(

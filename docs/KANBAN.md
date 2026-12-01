@@ -766,8 +766,15 @@ agent ticks its own card, and no two batches in a wave share a file.
   this run already hold it — `unity_meta.rs`, `file_copy.rs`; the result adds `guids_kept`,
   `guids_reassigned`, `outside`, and the toast says `left` and the references it could not keep
   (`importedLine`); `tests_level1_guids.rs` and the app gate's import run prove it.*
-- [ ] **R3** Batch 3 — diagnostics and About: a log file and a panic record (M8), About and Help
-  (M9), the release-notes link (S10)
+- [x] **R3** Batch 3 — diagnostics and About: a log file and a panic record (M8), About and Help
+  (M9), the release-notes link (S10) *(built 2026-12-01, [plan](superpowers/plans/2026-12-01-r3-logs-about.md):
+  `crates/lodestash-log` — `lodestash-app.<date>.log` / `lodestash-mcp.<date>.log` in
+  `%LOCALAPPDATA%\Lodestash\logs` (inside a `LODESTASH_*` override's profile, or none), seven kept
+  (`tracing-appender`), every line through `redact`, a panic's message, location and backtrace
+  recorded (`install_panic_hook`); `no_secret_in_logs` checks the file too. Settings' ABOUT
+  (UI-SPEC §11.8, contract state `settings+about`): `app_info` and `open_app_place` (`Ui`), the
+  build from the desktop's `build.rs`, User guide ↗ and Release notes ↗ through `open_external`, no
+  update check)*
 - [x] **R4** Batch 4 — first run and media: the ONNX Runtime usable after its in-app download
   without a restart (M10's fix), HDR and EXR previews (S4). *As built 2026-12-01
   ([plan](superpowers/plans/2026-12-01-r4-runtime-hdr.md)): the suspicion was real — `ort` fixes its

@@ -97,8 +97,8 @@ pub use stats::{
     GraphAsset, LibraryStats, PackStat, TagGraph, TagLink, TagNode, TriangleLeader, TypeStat,
 };
 pub use system::{
-    ApiPreset, ApiPresets, CacheCleared, DownloadModelArgs, ModelRow, ModelsStatus, Reclaimed,
-    StorageUsage, TaggerTest, WorkspacePack,
+    ApiPreset, ApiPresets, AppFolder, AppInfo, AppPlace, AppPlaceArgs, CacheCleared,
+    DownloadModelArgs, ModelRow, ModelsStatus, Reclaimed, StorageUsage, TaggerTest, WorkspacePack,
 };
 pub use tags::{
     AddTagArgs, IdentifyArgs, MappingApplied, MappingArgs, TagBatchAsset, TagBatchRequest,

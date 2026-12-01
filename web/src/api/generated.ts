@@ -145,6 +145,61 @@ export interface ApiPresets {
   presets: ApiPreset[];
 }
 
+/** One data folder on the ABOUT card. */
+export interface AppFolder {
+  /** It is on disk now, so it can be opened. */
+  exists: boolean;
+  /**
+   * Where it is; `null` when this profile has none (no models folder, or no log file under a
+   * `LODESTASH_*` override).
+   */
+  path?: string | null;
+  /** catalog | config | models | logs. */
+  place: AppPlace;
+}
+
+/**
+ * `app_info` — what Settings' ABOUT card shows. Read from this process; nothing is fetched and
+ * nothing is checked online (ADR-0039: no background update check).
+ */
+export interface AppInfo {
+  /** The engine API's version (`v1`). */
+  api: string;
+  /** The commit it was built from, as git's short hash; `null` when the build did not know it. */
+  build?: string | null;
+  /** Where the person's data is, in the card's order: catalog, config, models, logs. */
+  folders: AppFolder[];
+  /** The licence Lodestash is released under (an SPDX id: `MIT`). */
+  license: string;
+  /**
+   * `THIRD-PARTY-NOTICES.txt` is beside the app's binary — an installed or unzipped release;
+   * a build run from the source tree has none.
+   */
+  notices: boolean;
+  /** The release page, with every release's notes. Opened with `open_external`. */
+  release_notes_url: string;
+  /** The catalog's schema version; `null` while the catalog cannot be read. */
+  schema?: number | null;
+  /** The user guide, on the project's repository. Opened with `open_external`. */
+  user_guide_url: string;
+  /** The app's version, one number for every part of it (`1.0.0`). */
+  version: string;
+}
+
+/**
+ * One of the app's own places on disk — all `open_app_place` will open; a path never comes from
+ * the request. `catalog`: the folder the catalog file is in; `config`: the folder `config.json`
+ * is in; `models`: the AI models folder; `logs`: the log files' folder; `notices`:
+ * `THIRD-PARTY-NOTICES.txt`, beside the app's binary.
+ */
+export type AppPlace = "catalog" | "config" | "models" | "logs" | "notices";
+
+/** `open_app_place`. */
+export interface AppPlaceArgs {
+  /** catalog | config | models | logs | notices. */
+  place: AppPlace;
+}
+
 /** One asset by id — `get_asset`, `get_asset_preview`, `suggest_tags`, `asset_file`. */
 export interface AssetArgs {
   /** The asset's catalog id. */
@@ -3439,6 +3494,10 @@ export interface Operations {
   update_ui_prefs: { input: UiPrefsPatch; output: UiPrefs };
   /** Open an http or https link in the person's browser. */
   open_external: { input: OpenUrlArgs; output: Done };
+  /** Settings' ABOUT card: the version and build, the API and schema versions, the licence, where the catalog, config, models and logs are, whether the third-party notices are beside the app, and the user guide's and release notes' links. Nothing is fetched. */
+  app_info: { input: NoInput; output: AppInfo };
+  /** Open one of the app's own folders (catalog, config, models, logs) in the file manager, or the third-party notices with their default application. The place is named, never a path. */
+  open_app_place: { input: AppPlaceArgs; output: Done };
   /** Create a named collection; answers its id. Undoable. */
   create_collection: { input: CreateCollectionArgs; output: CollectionCreated };
   /** Rename a collection. */
@@ -3716,6 +3775,8 @@ export const OPERATIONS = {
   get_ui_prefs: { method: "GET", path: "/v1/ui-prefs", audience: "ui", effect: "read", bytes: false },
   update_ui_prefs: { method: "PUT", path: "/v1/ui-prefs", audience: "ui", effect: "write", bytes: false },
   open_external: { method: "POST", path: "/v1/system/open-url", audience: "ui", effect: "read", bytes: false },
+  app_info: { method: "GET", path: "/v1/about", audience: "ui", effect: "read", bytes: false },
+  open_app_place: { method: "POST", path: "/v1/system/open-place", audience: "ui", effect: "read", bytes: false },
   create_collection: { method: "POST", path: "/v1/collections", audience: "ui", effect: "write", bytes: false },
   rename_collection: { method: "PUT", path: "/v1/collections/{collection_id}", audience: "ui", effect: "write", bytes: false },
   delete_collection: { method: "DELETE", path: "/v1/collections/{collection_id}", audience: "ui", effect: "write", bytes: false },

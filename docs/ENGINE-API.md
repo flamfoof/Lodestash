@@ -59,15 +59,15 @@ pointer to it.
   rule here is not relaxed (`scripts/dev-proxy.mjs`).
 - **`--serve`**: engine + server, **no window**. It prints exactly one line to stdout,
   `http://127.0.0.1:<port>/session?code=<code>` — the person's way in — and exits on Ctrl-C or when
-  its stdin closes. Logs go to stderr. (A release build is a Windows GUI-subsystem process: its
-  stdout reaches a pipe or a redirect, not an interactive console.)
+  its stdin closes. Logs go to stderr and the log file (below). (A release build is a Windows
+  GUI-subsystem process: its stdout reaches a pipe or a redirect, not an interactive console.)
 - **`--background`**: `--serve` without the line — what `lodestash-mcp` launches when no app
   answers. It exits after **30 minutes with no request and no open event stream**
   (`ServerState::idle_for`), or on Ctrl-C. On the person's own profile it holds the
   single-instance lock under a windowless event loop: a normal launch wakes it into its window,
   and from then on it has no idle exit — it ends when the window closes (ADR-0034).
 - **Who acts on the desktop.** The folder and file dialogs, reveal, open and external links
-  (`pick_folder`, `pick_file`, `reveal_asset`, `open_asset`, `open_external`, §2) are the shell's
+  (`pick_folder`, `pick_file`, `reveal_asset`, `open_asset`, `open_external`, `open_app_place`, §2) are the shell's
   actions on the person's screen, and so is what is dropped on its window (`dropped_paths`,
   `answer_drop`: the shell hands the window's own drag-and-drop events to the engine —
   `Engine::drag_over`, `Engine::take_drop` — since the page has no IPC and a DOM drop has no path). A process **with a window** has them. A **window-less** one
@@ -97,6 +97,15 @@ pointer to it.
   profile data, and stays where it is. **So does the Unity Asset Store cache:** only the person's
   own profile looks for one (`ASSETSTORE_CACHE_PATH`, then where Unity keeps it); any other
   profile finds none (`unity_cache_candidates`, `sync_unity_cache`).
+  **Logs follow the profile too** (release review M8, `crates/lodestash-log`). Every mode — and
+  `lodestash-mcp` — writes a daily file besides stderr, `lodestash-app.<date>.log` /
+  `lodestash-mcp.<date>.log`, the last seven of each kept, every line scrubbed of tokens, keys,
+  the session cookie and the sign-in code, and a panic's message, location and backtrace recorded
+  before the process ends. The person's own profile writes to `%LOCALAPPDATA%\Lodestash\logs`;
+  `LODESTASH_LOGS_DIR` names another folder; otherwise a process under an override keeps its logs
+  inside it (`<LODESTASH_CONFIG_DIR>/logs`, else `<LODESTASH_CACHE_DIR>/logs`) or, with only the
+  catalog or the handshake overridden, keeps no file — never in the person's folder
+  (`lodestash_log::logs_dir_from`). `lodestash-mcp` never logs to stdout, its MCP channel.
 
 Startup sequence:
 
@@ -374,6 +383,8 @@ caller is `403 denied`; shapes in §3 "The Library's shapes"):
 | `clear_stage` | `DELETE /v1/stage` | the active tray emptied; `changed` is how many picks it held |
 | `get_ui_prefs` / `update_ui_prefs` | `GET` / `PUT /v1/ui-prefs` | the window's view preferences `{inspector_width, layout: grid\|list\|folders, grid_size: compact\|cozy\|large, sort, page_size, folder: {library_id, path}, search_mode: tags\|ai}` (`sort` is `query_assets`' key; `page_size` is the pager's — what the Library passes as `query_assets`' `limit` — 100 until changed; `layout` is the view toggle's stop, and `folder` the Folders view's place — `library_id` `null` is the top; a path is kept `/`-separated with no `/` at either end, and one of more than 4,096 characters is kept as its library's top; `search_mode` is the search box's mode, last used — `tags` until changed, ADR-0029). The PUT takes any subset and changes only the fields it names (ADR-0024); a width is stored within 260–520 and a page size within 1–500 (that `limit`'s own bounds); an unknown field or value is `400`; it answers what is stored. Kept in the engine's config because the window's origin has a new port each launch and browser storage is per origin |
 | `open_external` | `POST /v1/system/open-url` | `{url}` opened in the person's browser by the desktop shell. Only an absolute `http`/`https` URL with a host, no credentials and no whitespace, quote or backslash; anything else is `422 invalid` and the shell is never called; `503 unavailable` with no shell attached |
+| `app_info` | `GET /v1/about` | Settings' ABOUT card (UI-SPEC §11.8; release review M9): `{version, build, api, schema, license, folders: [{place, path, exists}], notices, user_guide_url, release_notes_url}` — `version` the one version of every part (`1.0.0`, ADR-0039); `build` git's short hash the desktop was built from, `null` when unknown; `schema` the catalog's schema version, `null` while it cannot be read; `folders` the catalog's folder, the config's, the models folder and the log files' folder, in that order — `path` `null` where this profile has none (an engine not on the person's profile names no models folder of theirs; a process under a `LODESTASH_*` override with nowhere of its own keeps no log file), `exists` whether it is on disk; `notices` whether `THIRD-PARTY-NOTICES.txt` is beside the app's binary (an installed release; a `cargo` build has none); the two URLs are the repository's user guide and its GitHub Releases page, for `open_external`. Read from this process alone — **nothing is fetched or checked online** (ADR-0039 point 4) |
+| `open_app_place` | `POST /v1/system/open-place` | `{place}` — `catalog` \| `config` \| `models` \| `logs` (the folder, in the file manager) or `notices` (the file, with its default application), through the desktop shell. The place is named and the engine resolves it; **no path is taken from the request**. A place this profile does not have, or that is not on disk, is `404 not_found` and the shell is never called; `503 unavailable` with no shell attached |
 
 Every write answers `{op_id, changed, gen}` — the undo-log row it recorded (`null` when the write
 is not undoable), the rows it changed, the catalog generation it committed at — except

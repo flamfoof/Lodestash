@@ -211,6 +211,7 @@ const PAGES = [
   screen("settings-cloud-tested", "#settings-cloud-tested", "settings+cloud+tested"),
   screen("settings-storage", "#settings-storage", "settings+storage"),
   screen("settings-requests", "#settings-requests", "settings+requests"),
+  screen("settings-about", "#settings-about", "settings+about"),
   // The Connect wizard (plan P7 Screens C), each step the whole of its state.
   screen("connect", "#connect", "connect"),
   screen("connect-confirm", "#connect-confirm", "connect+confirm"),

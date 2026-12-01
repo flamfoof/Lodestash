@@ -1,0 +1,22 @@
+[package]
+name = "lodestash-log"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Where Lodestash's two binaries keep their log files, what never goes in one, and the panic record"
+
+# Linked by `lodestash-mcp`, so nothing of the catalog, the engine or a server may enter this
+# crate's tree (`lodestash-mcp/tests/deps.rs`): logging and a path rule, nothing else.
+[dependencies]
+tracing            = { workspace = true }
+tracing-subscriber = { workspace = true }
+# The daily file and its pruning (TECH-STACK §1, "Logs").
+tracing-appender   = { workspace = true }
+# The OS's local data folder (%LOCALAPPDATA% on Windows).
+dirs               = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

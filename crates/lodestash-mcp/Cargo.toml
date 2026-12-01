@@ -32,8 +32,9 @@ serde_json         = { workspace = true }
 # rmcp's runtime.
 tokio              = { workspace = true }
 tracing            = { workspace = true }
-# stdout is the JSON-RPC channel: logs go to stderr.
-tracing-subscriber = { workspace = true }
+# stdout is the JSON-RPC channel: logs go to stderr and the daily file (`lodestash-log`, which
+# links no catalog, engine or server code).
+lodestash-log      = { workspace = true }
 # Image content blocks and resource blobs.
 base64             = { workspace = true }
 # The platform location of `engine.json`.

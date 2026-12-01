@@ -65,10 +65,11 @@ pub fn serve(
 ) -> std::io::Result<(Arc<lodestash_api::ServerState>, u16)> {
     let profile = Profile::from_env();
     attach_desktop(engine, window, &profile);
+    let exe = std::env::current_exe().ok();
+    engine.set_app_shell(app_shell(exe.as_deref()));
     let state = Arc::new(lodestash_api::ServerState::new(engine.clone()));
     let handshake = lodestash_api::serve(state.clone())?;
     // Settings → MCP's server forwards to this server, so it is attached once this one listens.
-    let exe = std::env::current_exe().ok();
     match mcp_launch(&profile, lodestash_api::handshake_file(), exe.as_deref()) {
         Ok(launch) => {
             engine.attach_mcp_server(launch);
@@ -84,6 +85,28 @@ pub fn serve(
 
 /// The engine whose MCP server child this process runs, for [`leave`].
 static MCP_OWNER: OnceLock<Engine> = OnceLock::new();
+
+/// What `lodestash_log::init` set up for this process, kept for Settings' ABOUT card.
+static LOGGING: OnceLock<lodestash_log::Logging> = OnceLock::new();
+
+/// Keep what logging set up (`lib.rs`, before anything else runs).
+pub fn set_logging(logging: lodestash_log::Logging) {
+    let _ = LOGGING.set(logging);
+}
+
+/// The commit this binary was built from (`build.rs`: git's short hash, or `LODESTASH_BUILD`).
+pub const BUILD: Option<&str> = option_env!("LODESTASH_BUILD");
+
+/// What this shell tells the engine about the app (`app_info`): its build, the folder its log
+/// file is in, and the folder its binary is in — where an installed release keeps
+/// `THIRD-PARTY-NOTICES.txt` (the desktop README, "Install and uninstall").
+pub fn app_shell(exe: Option<&Path>) -> lodestash_engine::AppShell {
+    lodestash_engine::AppShell {
+        build: BUILD.filter(|b| !b.is_empty()).map(str::to_string),
+        logs_dir: LOGGING.get().and_then(|l| l.dir.clone()),
+        install_dir: exe.and_then(Path::parent).map(Path::to_path_buf),
+    }
+}
 
 /// On the way out: stop the MCP server child and wait for it. (A process that dies without this
 /// takes the child with it anyway — the child leaves when its stdin pipe closes.)
