@@ -82,6 +82,32 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static ALLOC: Counting = Counting;
 
+/// How many times the stand-in encoders ran (KANBAN R13): a picture through the visual tower, a
+/// model's orbit view through it (a 256×256 render, `appraise::RENDER_SIZE`), a clip through the
+/// audio tower. Divided by the vectors stored, they say how many passes through its model each
+/// asset took — R10 found two per picture and per clip (the vector, then the zero-shot tags).
+static PICTURE_ENCODES: AtomicUsize = AtomicUsize::new(0);
+static VIEW_ENCODES: AtomicUsize = AtomicUsize::new(0);
+static CLIP_ENCODES: AtomicUsize = AtomicUsize::new(0);
+
+/// The encoder calls so far: pictures, model views, clips.
+fn encodes() -> [usize; 3] {
+    [&PICTURE_ENCODES, &VIEW_ENCODES, &CLIP_ENCODES].map(|c| c.load(Ordering::Relaxed))
+}
+
+/// The encoder calls since `before`, against the vectors stored between `then` and `now`.
+fn encode_line(before: [usize; 3], then: Done, now: Done) -> String {
+    let [p, v, c] = encodes();
+    let (p, v, c) = (p - before[0], v - before[1], c - before[2]);
+    let pictures = (now.picture_vectors - then.picture_vectors).max(0) as f64;
+    let clips = (now.audio - then.audio).max(0) as f64;
+    format!(
+        "encoder calls: {p} pictures for {pictures:.0} picture vectors ({:.2} each) · {v} model views · {c} clips for {clips:.0} clip vectors ({:.2} each)",
+        p as f64 / pictures.max(1.0),
+        c as f64 / clips.max(1.0),
+    )
+}
+
 fn mb(bytes: usize) -> f64 {
     bytes as f64 / (1024.0 * 1024.0)
 }
@@ -149,6 +175,12 @@ impl Embedder for Standin {
         v
     }
     fn embed_image(&self, img: &image::RgbaImage) -> Vec<f32> {
+        let counter = if img.dimensions() == (256, 256) {
+            &VIEW_ENCODES
+        } else {
+            &PICTURE_ENCODES
+        };
+        counter.fetch_add(1, Ordering::Relaxed);
         let seed = img.pixels().step_by(97).fold(0xA5A5_u64, |h, p| {
             h.rotate_left(7) ^ u64::from(u32::from_le_bytes(p.0))
         });
@@ -158,6 +190,7 @@ impl Embedder for Standin {
         !self.audio
     }
     fn embed_audio(&self, mel: &[f32], frames: usize) -> Vec<f32> {
+        CLIP_ENCODES.fetch_add(1, Ordering::Relaxed);
         let seed = mel.iter().step_by(31).fold(frames as u64, |h, x| {
             h.rotate_left(5) ^ u64::from(x.to_bits())
         });
@@ -314,6 +347,8 @@ struct Done {
     hashed: i64,
     previews: i64,
     visual: i64,
+    /// The visual vectors of pictures, not of models.
+    picture_vectors: i64,
     audio: i64,
     /// Pictures and models whose tag stage has run (`tags_dirty` cleared).
     tagged: i64,
@@ -330,6 +365,8 @@ impl Done {
             hashed: n("SELECT COUNT(*) FROM asset_file WHERE perceptual_hash IS NOT NULL"),
             previews: n("SELECT COUNT(*) FROM asset_preview"),
             visual: n("SELECT COUNT(*) FROM asset_embedding WHERE model_id = 'standin-visual-768'"),
+            picture_vectors: n("SELECT COUNT(*) FROM asset_embedding
+                  WHERE model_id = 'standin-visual-768' AND modality = 'image'"),
             audio: n("SELECT COUNT(*) FROM asset_embedding WHERE model_id = 'standin-audio-512'"),
             tagged: n(
                 "SELECT COUNT(*) FROM asset a JOIN media_type m ON m.id = a.media_type_id
@@ -541,6 +578,38 @@ fn per_unit_costs(catalog: &Path, stores: usize) {
                 .expect("queue");
         }),
     );
+    // What the tag stages read while a zero-shot runs (KANBAN R13): the same queues, less what
+    // still waits for its vector — on this backlog, nearly every picture and clip.
+    for (what, stage) in [
+        (
+            "tag queue after vectors, 4 rows",
+            lodestash_core::catalog::StageKey::Tags,
+        ),
+        (
+            "audio tag queue after vectors, 4 rows",
+            lodestash_core::catalog::StageKey::AudioTags,
+        ),
+    ] {
+        q(
+            what,
+            median_of_five(|| {
+                cat.tag_queue_after_vectors(stage, 4, &all).expect("queue");
+            }),
+        );
+    }
+    let ids: Vec<i64> = cat
+        .assets_needing_tags_within(32, &all)
+        .expect("queue")
+        .iter()
+        .map(|j| j.asset_id)
+        .collect();
+    q(
+        "current vectors of a slice of 32 (none stored yet)",
+        median_of_five(|| {
+            cat.current_vectors("standin-visual-768", &ids)
+                .expect("vectors");
+        }),
+    );
     q(
         "metrics queue, 8 rows",
         median_of_five(|| {
@@ -737,6 +806,7 @@ fn a_100k_library_scanned_appraised_and_searched() {
 
     // 2. One ✦ Identify kick: each stage gets its 20 s (`Budget::KICK`).
     let before = Done::of(&cfg.catalog);
+    let calls = encodes();
     let t = Instant::now();
     let job = engine
         .identify_backlog(&ui, IdentifyBacklogArgs { library_id: None })
@@ -744,9 +814,11 @@ fn a_100k_library_scanned_appraised_and_searched() {
     let done = wait_job(&engine, &job.job_id, Duration::from_secs(1800));
     let took = t.elapsed().as_secs_f64();
     assert_eq!(done.state, "done", "kick: {:?}", done.error);
+    let after = Done::of(&cfg.catalog);
     println!(
-        "| one kick | {took:.0} s | {} |",
-        Done::of(&cfg.catalog).rates(before, took)
+        "| one kick | {took:.0} s | {} | {} |",
+        after.rates(before, took),
+        encode_line(calls, before, after)
     );
     drop(engine);
     released(&cfg);
@@ -765,6 +837,7 @@ fn a_100k_library_scanned_appraised_and_searched() {
         .expect("progress")
         .remaining;
     let before = Done::of(&cfg.catalog);
+    let (idle_before, idle_calls) = (before, encodes());
     let t = Instant::now();
     // Declared over the 5 s rule: the window is the measurement (default two minutes).
     let queued_at_start = queued(&cfg.catalog);
@@ -859,6 +932,18 @@ fn a_100k_library_scanned_appraised_and_searched() {
             "no progress".to_string()
         },
         engine.activity().pace()
+    );
+    println!(
+        "| the idle lane, both paces | {} | pictures and models tagged {}, sounds tagged {} |",
+        encode_line(idle_calls, idle_before, after),
+        after.tagged - idle_before.tagged,
+        after.audio_tagged - idle_before.audio_tagged,
+    );
+    // The kick and the lane together. `per_unit_costs` stored its few hundred vectors without an
+    // encoder, so a backlog the kick left them in reads slightly under the true calls per vector.
+    println!(
+        "| the whole first appraisal | {} |",
+        encode_line([0; 3], Done::default(), after)
     );
     writes.sort();
     reads.sort();

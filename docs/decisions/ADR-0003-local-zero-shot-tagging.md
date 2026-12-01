@@ -3,6 +3,8 @@
 - **Status:** accepted
 - **Date:** 2026-08-07 (tagger wiring), 2026-08-08 (cloud endpoint)
 - **Supersedes:** the "tagger resolver (Ollama/local ONNX WD)" plan — resolved locally instead
+- **Amended by:** [ADR-0043](ADR-0043-zero-shot-tags-read-the-search-vector.md) (2026-12-01: the
+  zero-shot taggers score the asset's stored search vector instead of encoding it again)
 
 ## Context
 

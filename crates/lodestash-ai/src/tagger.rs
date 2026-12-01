@@ -82,6 +82,13 @@ pub trait Tagger {
         None
     }
 
+    /// Will [`Self::caption`] look at a preview? `false` lets the batch path skip drawing one —
+    /// a second decode of the source, which nothing else reads now that the zero-shot pass scores
+    /// the stored vector (ADR-0043). A tagger that captions overrides it.
+    fn captions(&self) -> bool {
+        false
+    }
+
     /// Propose tags, optionally given a caption produced earlier by [`Self::caption`]. An empty
     /// result is a valid answer — "nothing recognisable" is information, and the caller still
     /// clears the queue flag so the asset isn't re-run forever.

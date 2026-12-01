@@ -2,6 +2,7 @@
 //! kind a stage reads. Everything is written under the caller's temp dir.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use lodestash_ai::embedder::Embedder;
@@ -18,6 +19,30 @@ pub struct StubEmbedder {
     /// How long each picture takes — a stand-in for inference, where a test needs a slice to be
     /// in flight long enough to interrupt.
     per_image: std::time::Duration,
+    /// A picture lands on the material its colour reads as ([`colour_word`]) rather than on one
+    /// fixed point, so two pictures — or one picture before and after it changed — tag apart.
+    by_colour: bool,
+    /// How many times each tower ran: pictures (and model views), clips (KANBAN R13).
+    pub images: AtomicUsize,
+    pub clips: AtomicUsize,
+}
+
+/// The zero-shot material label a picture's mean colour reads as: mostly red is `brick`, mostly
+/// green `grass`, anything else `wood`.
+pub fn colour_word(img: &image::RgbaImage) -> &'static str {
+    let mut sum = [0u64; 3];
+    for p in img.pixels() {
+        for (s, c) in sum.iter_mut().zip(p.0) {
+            *s += u64::from(c);
+        }
+    }
+    if sum[0] > sum[1] && sum[0] > sum[2] {
+        "brick"
+    } else if sum[1] > sum[0] && sum[1] > sum[2] {
+        "grass"
+    } else {
+        "wood"
+    }
 }
 
 /// Wide enough that two different words do not share a bucket.
@@ -54,9 +79,13 @@ impl Embedder for StubEmbedder {
         v
     }
 
-    fn embed_image(&self, _img: &image::RgbaImage) -> Vec<f32> {
+    fn embed_image(&self, img: &image::RgbaImage) -> Vec<f32> {
+        self.images.fetch_add(1, Ordering::SeqCst);
         if !self.per_image.is_zero() {
             std::thread::sleep(self.per_image);
+        }
+        if self.by_colour {
+            return self.embed_text(colour_word(img));
         }
         self.embed_text("a picture")
     }
@@ -66,6 +95,7 @@ impl Embedder for StubEmbedder {
     }
 
     fn embed_audio(&self, _mel: &[f32], _frames: usize) -> Vec<f32> {
+        self.clips.fetch_add(1, Ordering::SeqCst);
         match &self.sounds_like {
             Some(text) => self.embed_text(text),
             None => vec![0.0; DIM],
@@ -77,32 +107,50 @@ impl Embedder for StubEmbedder {
     }
 }
 
+impl StubEmbedder {
+    fn new(model: &'static str, sounds_like: Option<String>) -> Self {
+        Self {
+            model,
+            sounds_like,
+            per_image: std::time::Duration::ZERO,
+            by_colour: false,
+            images: AtomicUsize::new(0),
+            clips: AtomicUsize::new(0),
+        }
+    }
+}
+
 /// The pixel tower: images, models and materials get a real, non-zero vector.
 pub fn stub_siglip() -> SharedEmbedder {
-    Arc::new(StubEmbedder {
-        model: "stub-siglip",
-        sounds_like: None,
-        per_image: std::time::Duration::ZERO,
-    })
+    Arc::new(StubEmbedder::new("stub-siglip", None))
 }
 
 /// [`stub_siglip`], taking `per_image` for every picture.
 pub fn slow_siglip(per_image: std::time::Duration) -> SharedEmbedder {
     Arc::new(StubEmbedder {
-        model: "stub-siglip",
-        sounds_like: None,
         per_image,
+        ..StubEmbedder::new("stub-siglip", None)
     })
 }
 
 /// The audio tower. Every clip sounds like `label` — one of the audio zero-shot labels — so the
 /// CLAP tag stage writes exactly that label.
 pub fn stub_clap(label: &str) -> SharedEmbedder {
+    Arc::new(StubEmbedder::new("stub-clap", Some(label.to_string())))
+}
+
+/// A pixel tower named `model` that reads each picture's colour ([`colour_word`]) and counts its
+/// calls — held as itself, so a test can read [`StubEmbedder::images`].
+pub fn counting_siglip(model: &'static str) -> Arc<StubEmbedder> {
     Arc::new(StubEmbedder {
-        model: "stub-clap",
-        sounds_like: Some(label.to_string()),
-        per_image: std::time::Duration::ZERO,
+        by_colour: true,
+        ..StubEmbedder::new(model, None)
     })
+}
+
+/// [`stub_clap`] named `model`, counting its calls ([`StubEmbedder::clips`]).
+pub fn counting_clap(model: &'static str, label: &str) -> Arc<StubEmbedder> {
+    Arc::new(StubEmbedder::new(model, Some(label.to_string())))
 }
 
 /// The association source the CLAP zero-shot tagger writes under.

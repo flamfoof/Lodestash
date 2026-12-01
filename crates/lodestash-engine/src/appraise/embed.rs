@@ -119,6 +119,9 @@ pub struct ComputedEmbedding {
     /// The content stamp of the job this was computed from (`VisualEmbedJob::stamp`).
     pub stamp: String,
     pub outcome: Result<Vec<f32>, StageFault>,
+    /// The asset's zero-shot tags are read off this vector — a picture's or a clip's — so
+    /// replacing a different one re-queues them ([`lodestash_core::catalog::EmbeddingRow::retags`]).
+    pub retags: bool,
 }
 
 /// Is a result computed from content `stamp` still about `asset_id`? `false` — after a scan saw
@@ -217,6 +220,7 @@ pub fn compute_visual_embeddings(
                 media_type_id: job.media_type_id,
                 source_id: job.source_id,
                 modality,
+                retags: super::tag::zero_shot_reads_vector(&job.media_code),
                 stamp: job.stamp,
                 outcome,
             }
@@ -246,6 +250,7 @@ pub fn store_embeddings(cat: &mut Catalog, model_id: &str, done: &[ComputedEmbed
                 media_type_id: Some(d.media_type_id),
                 source_id: Some(d.source_id),
                 vector,
+                retags: d.retags,
             }),
             Err(fault) => {
                 let stage = if d.modality == "audio" {

@@ -67,7 +67,8 @@ pub fn cloud_tagger(cfg: &AppConfig, teach: &[TeachTrait]) -> Option<OpenAiTagge
 /// from 25 ms to **16.6 s** because the single writer was re-encoding the same labels when the op
 /// arrived. One `LIMIT 1` query is the whole fix.
 pub(super) fn tag_stage(cat: &mut Catalog, scope: &Scope, env: &Env<'_>, budget: Budget) {
-    if tag_batch(cat, 1, scope).is_empty() {
+    let zero_shot_on = env.embedder.as_ref().is_some_and(|e| e.supports_image());
+    if tag_batch(cat, 1, scope, zero_shot_on).is_empty() {
         return;
     }
     let teach = teaching(cat.teaching_traits().unwrap_or_default());
@@ -112,30 +113,104 @@ pub(super) fn tag_stage(cat: &mut Catalog, scope: &Scope, env: &Env<'_>, budget:
     }
 }
 
-/// Zero-shot tags for one asset (AI-PIPELINE §2.1/§3). For a `model_3d` asset it scores the stored
-/// **multiview** embedding (four orbit views pooled by the embedding drain) rather than the single
-/// rendered thumbnail — a better basis, at no extra render cost — when that vector exists and came
-/// from this tagger's own embedder. Every other case scores the decoded preview.
-pub(super) fn zeroshot_tags(
-    zs: &lodestash_ai::image_tags::ImageZeroShot,
-    media_code: &str,
-    img: Option<&image::RgbaImage>,
-) -> Vec<lodestash_core::catalog::TagAssignment> {
-    // **Not `model_3d`.** A model's stored vector is a mean-pooled multiview embedding of an
-    // untextured, flat-shaded orthographic render — far outside what SigLIP was trained on, and it
-    // shows. Measured over 20 models (2026-08-30): only ~20% produced any label at all, and half of
-    // those were wrong — `usage:tileable texture` on a wall *mesh*, `material:metal` and
-    // `subject:icon` on a giant mushroom. The same pass over real texture pixels is confident and
-    // right (`usage:tileable texture` 0.96, `material:brick` 0.69 on a Synty dungeon atlas).
-    //
-    // So the labels ride on pixels the artist actually authored, never on our own render. A model
-    // still gets tags — from the captioning tagger, which reads the same preview as prose and does
-    // far better with it (`SM_Env_Pillar_Broken_02` → `subject:pillar, material:stone`). Silence
-    // beats a guess is this module's own rule; a coin-flip tag is a guess.
-    if media_code == "model_3d" {
-        return Vec::new();
+/// Does the picture zero-shot tag this kind of asset — and so read its tags off the asset's own
+/// stored vector (ADR-0043)? Pictures only: images, textures, sprites, whose vector is SigLIP's
+/// encoding of their own pixels.
+///
+/// **Not `model_3d`.** A model's stored vector is a mean-pooled multiview embedding of an
+/// untextured, flat-shaded orthographic render — far outside what SigLIP was trained on, and it
+/// shows. Measured over 20 models (2026-08-30): only ~20% produced any label at all, and half of
+/// those were wrong — `usage:tileable texture` on a wall *mesh*, `material:metal` and
+/// `subject:icon` on a giant mushroom. The same pass over real texture pixels is confident and
+/// right (`usage:tileable texture` 0.96, `material:brick` 0.69 on a Synty dungeon atlas).
+///
+/// So the labels ride on pixels the artist actually authored, never on our own render. A model
+/// still gets tags — from the captioning tagger, which reads the same preview as prose and does
+/// far better with it (`SM_Env_Pillar_Broken_02` → `subject:pillar, material:stone`). Silence
+/// beats a guess is this module's own rule; a coin-flip tag is a guess. Not a material either: its
+/// vector is our shader ball, and its tag preview never decoded, so it never had zero-shot tags.
+pub fn zero_shot_reads_vector(media_code: &str) -> bool {
+    matches!(media_code, "image" | "texture" | "sprite")
+}
+
+/// The current stored vectors a slice's zero-shot scores, by asset id — read with the slice, so
+/// the compute phase needs no catalog.
+pub type StoredVectors = std::collections::HashMap<i64, Vec<f32>>;
+
+/// The current vectors `model_id` holds for `ids` ([`Catalog::current_vectors`]). A catalog that
+/// cannot answer answers none: each asset is then encoded once by the tag stage, which costs a
+/// pass through the model, never a wrong tag.
+pub fn stored_vectors(cat: &Catalog, model_id: &str, ids: &[i64]) -> StoredVectors {
+    cat.current_vectors(model_id, ids).unwrap_or_else(|e| {
+        tracing::warn!(%e, "stored vectors unreadable; the tag stage encodes these itself");
+        Default::default()
+    })
+}
+
+/// [`stored_vectors`] for the pictures among `jobs`, in the picture zero-shot's space.
+pub fn stored_picture_vectors(
+    cat: &Catalog,
+    zero_shot_model: &str,
+    jobs: &[lodestash_core::catalog::VisualEmbedJob],
+) -> StoredVectors {
+    let ids: Vec<i64> = jobs
+        .iter()
+        .filter(|j| zero_shot_reads_vector(&j.media_code))
+        .map(|j| j.asset_id)
+        .collect();
+    stored_vectors(cat, zero_shot_model, &ids)
+}
+
+/// A vector the tag stage had to make: there was no current one in its model's space and none was
+/// coming — another model's vector was all there was (a model change), or none. Stored with the
+/// tags read off it, so the search vector and the tags come from the one encode (ADR-0043).
+#[derive(Debug, Clone)]
+pub struct FreshVector {
+    pub model_id: String,
+    /// `image` or `audio`.
+    pub modality: &'static str,
+    pub media_type_id: i64,
+    pub source_id: i64,
+    pub vector: Vec<f32>,
+}
+
+/// A picture's zero-shot tags (AI-PIPELINE §2.1): scored off its stored vector when it has a
+/// current one — no pass through the model — else off one encode of its own pixels, the input the
+/// embed stage encodes, which is then kept ([`FreshVector`]). `source` is the file the job's bytes
+/// are in (on disk, extracted, or a scratch pull); `None` when they could not be reached, and then
+/// the pass has nothing to say. Not a picture: nothing.
+pub fn picture_zero_shot(
+    zs: &ImageZeroShot,
+    job: &lodestash_core::catalog::VisualEmbedJob,
+    stored: &StoredVectors,
+    source: Option<&std::path::Path>,
+) -> (
+    Vec<lodestash_core::catalog::TagAssignment>,
+    Option<FreshVector>,
+) {
+    if !zero_shot_reads_vector(&job.media_code) {
+        return (Vec::new(), None);
     }
-    img.map(|i| zs.tag(i)).unwrap_or_default()
+    if let Some(v) = stored.get(&job.asset_id) {
+        return (zs.tag_vector(v), None);
+    }
+    let Some(img) = source.and_then(|p| lodestash_ingest::raster::decode(p).ok()) else {
+        return (Vec::new(), None);
+    };
+    let vector = zs.encode(&img.to_rgba8());
+    if !vector.iter().any(|x| *x != 0.0) {
+        return (Vec::new(), None); // the model said nothing: no tags, and nothing to keep
+    }
+    (
+        zs.tag_vector(&vector),
+        Some(FreshVector {
+            model_id: zs.base_model_id().to_string(),
+            modality: "image",
+            media_type_id: job.media_type_id,
+            source_id: job.source_id,
+            vector,
+        }),
+    )
 }
 
 /// One asset's finished tag proposal, computed away from the writer.
@@ -153,6 +228,8 @@ pub struct ComputedTags {
     /// store phase records it and writes **nothing** for the asset — an empty set written here
     /// replaced the producer's earlier tags with none (review R8).
     pub fault: Option<StageFault>,
+    /// The vector the zero-shot pass had to make for itself, stored with the tags (ADR-0043).
+    pub vector: Option<FreshVector>,
 }
 
 /// Who wrote a slice's tags: `(producer id, model id)` of the tagger, and of the zero-shot pass
@@ -208,16 +285,25 @@ pub(super) fn write_groups(
 ///
 /// The queue never holds audio (review B5): a clip is the audio stage's, whichever tagger is
 /// configured here.
+///
+/// `zero_shot_on`: a picture zero-shot runs in this stage, so a picture whose vector is still to
+/// come waits for it ([`Catalog::tag_queue_after_vectors`], ADR-0043) — its tags are read off
+/// that vector, and tagging it first would encode it twice.
 pub fn tag_batch(
     cat: &Catalog,
     limit: usize,
     scope: &Scope,
+    zero_shot_on: bool,
 ) -> Vec<lodestash_core::catalog::VisualEmbedJob> {
-    cat.assets_needing_tags_within(limit, scope)
-        .unwrap_or_else(|e| {
-            tracing::warn!(%e, "tag queue query failed; retries next run");
-            Vec::new()
-        })
+    let jobs = if zero_shot_on {
+        cat.tag_queue_after_vectors(StageKey::Tags, limit, scope)
+    } else {
+        cat.assets_needing_tags_within(limit, scope)
+    };
+    jobs.unwrap_or_else(|e| {
+        tracing::warn!(%e, "tag queue query failed; retries next run");
+        Vec::new()
+    })
 }
 
 /// Phase 2: **compute**. Needs no catalog at all — pixels, a tagger and a label set.
@@ -234,6 +320,8 @@ pub fn compute_tags(
     // What each model wears, resolved by the read phase (v1 plan S08): this phase never sees a
     // catalog, which is the point of the split.
     slot_textures: &SlotTextures,
+    // The pictures' current vectors in the zero-shot's space, read with the slice (ADR-0043).
+    stored: &StoredVectors,
 ) -> Vec<ComputedTags> {
     /// Fixed preview size, independent of the user's grid-quality setting: tagging results should
     /// not change because someone moved a slider.
@@ -265,6 +353,7 @@ pub fn compute_tags(
                     tags: Vec::new(),
                     zero_shot: Vec::new(),
                     fault: Some(fault),
+                    vector: None,
                 });
                 continue;
             }
@@ -281,7 +370,9 @@ pub fn compute_tags(
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_default()
         };
-        let img = if tagger.supports(&job.media_code) {
+        // The preview is the caption's alone: the zero-shot reads the stored vector, so a tagger
+        // that does not caption is not drawn one — it was a second decode of every picture.
+        let img = if tagger.supports(&job.media_code) && tagger.captions() {
             let empty = std::collections::BTreeMap::new();
             let slots = slot_textures.get(&job.asset_id).unwrap_or(&empty);
             path.as_deref()
@@ -297,15 +388,15 @@ pub fn compute_tags(
                 image: Some(img),
             })
         });
-        let zs_tags = zero_shot
-            .map(|z| zeroshot_tags(z, &job.media_code, img.as_ref()))
+        let (zs_tags, vector) = zero_shot
+            .map(|z| picture_zero_shot(z, &job, stored, path.as_deref()))
             .unwrap_or_default();
-        prepared.push((job, name, caption, zs_tags));
+        prepared.push((job, name, caption, zs_tags, vector));
     }
 
     prepared
         .into_iter()
-        .map(|(job, name, caption, zs_tags)| {
+        .map(|(job, name, caption, zs_tags, vector)| {
             let result = if tagger.supports(&job.media_code) {
                 tagger.tag(
                     &lodestash_ai::tagger::TagInput {
@@ -325,6 +416,7 @@ pub fn compute_tags(
                 tags: lodestash_ai::tagger::validate(result.tags),
                 zero_shot: lodestash_ai::tagger::validate(zs_tags),
                 fault: None,
+                vector,
             }
         })
         .chain(faulted)
@@ -351,6 +443,7 @@ pub fn store_tags(
         return Some(0);
     }
     let mut items = Vec::with_capacity(results.len() * 2);
+    let mut fresh = Vec::new();
     let mut proposed = 0;
     for r in results {
         // Computed from bytes that have since changed, or for an asset that has since left:
@@ -361,6 +454,9 @@ pub fn store_tags(
         if let Some(fault) = &r.fault {
             note(cat, r.asset_id, stage, fault);
             continue;
+        }
+        if let Some(v) = &r.vector {
+            fresh.push((r.asset_id, v));
         }
         // The caption is the model's own words about the asset; it lands in `description`, which
         // FTS indexes, so it is searchable rather than decorative.
@@ -395,6 +491,7 @@ pub fn store_tags(
     if items.is_empty() {
         return Some(0);
     }
+    store_fresh_vectors(cat, &fresh);
     match cat.apply_tag_batch(&TagBatch {
         items,
         completes_queue: true,
@@ -405,6 +502,33 @@ pub fn store_tags(
         Err(e) => {
             tracing::warn!(%e, "tag slice refused; its assets stay queued");
             None
+        }
+    }
+}
+
+/// The vectors a tag slice had to make, stored as the assets' search vectors (ADR-0043) — in the
+/// same writer turn as the tags read off them, after the same content-stamp check. They do not
+/// re-queue the tags (`retags: false`): those are the tags being written. A refused write is only
+/// logged: the tags are still right, and the vector is made again by the next embed or re-tag.
+pub(super) fn store_fresh_vectors(cat: &mut Catalog, fresh: &[(i64, &FreshVector)]) {
+    let mut models: Vec<&str> = fresh.iter().map(|(_, v)| v.model_id.as_str()).collect();
+    models.sort_unstable();
+    models.dedup();
+    for model in models {
+        let rows: Vec<_> = fresh
+            .iter()
+            .filter(|(_, v)| v.model_id == model)
+            .map(|(asset_id, v)| lodestash_core::catalog::EmbeddingRow {
+                asset_id: *asset_id,
+                modality: v.modality,
+                media_type_id: Some(v.media_type_id),
+                source_id: Some(v.source_id),
+                vector: &v.vector,
+                retags: false,
+            })
+            .collect();
+        if let Err(e) = cat.upsert_embeddings(model, &rows) {
+            tracing::warn!(%e, vectors = rows.len(), "the tag stage's own vectors were not stored");
         }
     }
 }
@@ -464,7 +588,7 @@ pub fn drain_tags(
         if room == 0 {
             break;
         }
-        let jobs = tag_batch(cat, room, scope);
+        let jobs = tag_batch(cat, room, scope, zero_shot.is_some());
         let n = jobs.len();
         if n == 0 {
             break;
@@ -472,8 +596,19 @@ pub fn drain_tags(
         let slots = slot_textures_for(&jobs, |id| {
             cat.model_slot_texture_paths(id, workspace_dir).ok()
         });
+        let vectors = zero_shot
+            .map(|z| stored_picture_vectors(cat, z.base_model_id(), &jobs))
+            .unwrap_or_default();
         let ids: Vec<i64> = jobs.iter().map(|j| j.asset_id).collect();
-        let done = compute_tags(jobs, tagger, zero_shot, workspace_dir, cache_dir, &slots);
+        let done = compute_tags(
+            jobs,
+            tagger,
+            zero_shot,
+            workspace_dir,
+            cache_dir,
+            &slots,
+            &vectors,
+        );
         if progress.is_cancelled() {
             return;
         }

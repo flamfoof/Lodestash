@@ -858,6 +858,26 @@ agent ticks its own card, and no two batches in a wave share a file.
   stdio MCP session; on a release, a windowed exe and the embedded UI. Found: the relink check
   raced its own file moves against the Library's thumbnails (fixed in the gate); log files are
   dated in UTC (documented, `the_files_date_is_utcs`). Install and uninstall remain R7's.*
+- [x] **R13** Each picture goes through SigLIP twice (its vector, then the zero-shot tags on a
+  384 px preview) and each clip through CLAP twice (R10, *Choices* 7) — with real models on a CPU,
+  about half of a first appraisal. Score the zero-shot off the stored vector where it is the same
+  embedding, keep staleness and model changes right, count the encoder calls, re-measure
+  *(as built 2026-12-01, [plan](superpowers/plans/2026-12-01-r13-one-encode.md),
+  [ADR-0043](decisions/ADR-0043-zero-shot-tags-read-the-search-vector.md)): the zero-shot scores
+  `Catalog::current_vectors` (its own model, `embedding_dirty` clear); while one runs the tag queues
+  wait for a picture's or clip's vector (`Catalog::tag_queue_after_vectors`); an asset with none
+  coming is encoded once by the tag stage, which keeps the vector (`FreshVector`); a vector that
+  replaces a different one re-queues the tags (`EmbeddingRow::retags`); the 384 px preview is drawn
+  only for a captioning tagger (`Tagger::captions`). Clip inputs were identical; a picture's are
+  when it fits 384 px — the repo's 136 larger pictures differ by ~0.65/255 a channel at SigLIP's
+  input. Encoder calls per picture and per clip vector: 2.00 → 1.00; real-model estimate halved
+  (IDENTIFICATION-AND-SEARCH §9). No re-queue when a model id changes — older gap, left.*
+- [ ] **R15** A model change or a first model install re-does the library (R13's report): today a
+  model id change re-embeds and re-tags an asset only when it is next asked about (re-identify, new
+  bytes), and AI search looks vectors up by the query model's id — so after a model update, or
+  installing SigLIP after a library was tagged by name, most of the library keeps its old vectors and
+  tags. Re-queue every asset whose stored vector or tags are of another model (or none), at the
+  polite/brisk pace (ADR-0042), and say so in Settings' model row
 - [ ] **R7** The owner's: the clean-VM run (M10), the real-profile rehearsal (M13), the Codex pilot
   (S8), then publishing
 

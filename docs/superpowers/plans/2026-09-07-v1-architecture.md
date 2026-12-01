@@ -363,7 +363,7 @@ All eight old-board July-26-dated cards were inspected, including their subfeatu
 | OpenAI-compatible provider | Provider and current dispatch survive/restored. Native vendor/batch extras remain deferred. |
 | Duplicate accept/reject card | Merge with current human-review card; no second implementation task. |
 | Reliability controls | Presets/Test/quote/cap/paid confirmation/Windows keychain now have current callers. Do not rebuild from the stale receiver names. |
-| Visual zero-shot | 2D survives. 3D tag voting is deliberately disabled (`zeroshot_tags`, `crates/lodestash-engine/src/appraise/tag.rs`); multiview embeddings remain. Texture repair does not automatically justify restoring the bad classifier. |
+| Visual zero-shot | 2D survives. 3D tag voting is deliberately disabled (`zero_shot_reads_vector`, `crates/lodestash-engine/src/appraise/tag.rs`; `zeroshot_tags` until R13); multiview embeddings remain. Texture repair does not automatically justify restoring the bad classifier. |
 
 Dead-egui follow-up: `LibraryFilter`, UnitySort, PendingMint, LargePackPrompt, legacy DirNode/tree helpers, ScanDone, IdentifyScope, HydrateDone, CatalogSynced, PackagePeek, ImportScan, VocabState/VocabTab, Screen/SearchMode and grid layout/throttle helpers appear unreachable outside their legacy cluster. Keep this as a separate deletion card. Category/ContentFilter/TriBucket/LinkFilter/StatusFilter/PersistBatch/PendingPackage have live uses; do not sweep by file name.
 

@@ -327,6 +327,10 @@ impl Tagger for OllamaTagger {
         media_code != "audio"
     }
 
+    fn captions(&self) -> bool {
+        self.vision_model.is_some()
+    }
+
     fn caption(&self, input: &TagInput<'_>) -> Option<String> {
         let model = self.vision_model.as_ref()?;
         let img = input.image?;

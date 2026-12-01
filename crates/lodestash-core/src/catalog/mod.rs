@@ -189,6 +189,10 @@ pub struct EmbeddingRow<'a> {
     pub media_type_id: Option<i64>,
     pub source_id: Option<i64>,
     pub vector: &'a [f32],
+    /// The asset's zero-shot tags are scored off this vector (a picture's or a clip's; KANBAN R13,
+    /// ADR-0043): when it replaces a different one — new bytes, or another model's — the tags read
+    /// off the old one are stale, and the asset is queued for tags again.
+    pub retags: bool,
 }
 
 /// A dirty asset the **vision** embedder can encode (SigLIP): a 2D image, or a 3D model that
@@ -7312,6 +7316,34 @@ impl Catalog {
             .map_err(|e| CoreError::Catalog(format!("embedding_of: {e}")))
     }
 
+    /// The **current** vectors `model_id` holds for `ids`: those of assets whose `embedding_dirty`
+    /// is clear — a vector the bytes have moved away from, or that is still to be made, is not
+    /// returned, and neither is another model's. What a tag stage scores its zero-shot labels
+    /// against instead of encoding the asset a second time (KANBAN R13, ADR-0043).
+    pub fn current_vectors(&self, model_id: &str, ids: &[i64]) -> Result<HashMap<i64, Vec<f32>>> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let list = ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+        let mut stmt = self
+            .conn
+            .prepare(&format!(
+                "SELECT e.asset_id, e.embedding
+                   FROM asset_embedding e
+                   JOIN asset a ON a.id = e.asset_id
+                  WHERE e.model_id = ?1 AND a.embedding_dirty = 0 AND e.asset_id IN ({list})"
+            ))
+            .map_err(|e| CoreError::Catalog(format!("current vectors prep: {e}")))?;
+        let rows = stmt
+            .query_map(params![model_id], |r| {
+                let blob: Vec<u8> = r.get(1)?;
+                Ok((r.get::<_, i64>(0)?, decode_vector(&blob)))
+            })
+            .map_err(|e| CoreError::Catalog(format!("current vectors: {e}")))?;
+        rows.collect::<std::result::Result<HashMap<_, _>, _>>()
+            .map_err(|e| CoreError::Catalog(format!("current vectors row: {e}")))
+    }
+
     /// Where an asset's own file is recorded to be **now** — trashed or not, missing or not.
     /// `None` when there is no such asset.
     ///
@@ -7390,6 +7422,7 @@ impl Catalog {
                 media_type_id,
                 source_id,
                 vector,
+                retags: false,
             }],
         )
     }
@@ -7401,6 +7434,11 @@ impl Catalog {
     /// One transaction per vector measured 0.12 ms each at 100k assets (KANBAN R10) — cheap, but
     /// a brisk idle slice stores 32 at a time, and every commit moved the generation the AI
     /// search's snapshot is keyed on.
+    ///
+    /// A row that [`EmbeddingRow::retags`] and replaces a different vector in its space — another
+    /// vector of this model, or one of another model — raises the asset's `tags_dirty` in the same
+    /// transaction: its zero-shot tags were read off the vector that is going (ADR-0043). A first
+    /// vector, or the same one again, leaves the tags alone.
     pub fn upsert_embeddings(&mut self, model_id: &str, rows: &[EmbeddingRow<'_>]) -> Result<()> {
         if rows.is_empty() {
             return Ok(());
@@ -7431,7 +7469,25 @@ impl Catalog {
                     "DELETE FROM asset_stage_failure WHERE asset_id = ?1 AND stage = ?2",
                 )
                 .map_err(|e| CoreError::Catalog(format!("embed clear failure prep: {e}")))?;
+            // Before the vector moves: the asset had one in this space, and it is not this one.
+            let mut retag = tx
+                .prepare_cached(
+                    "UPDATE asset SET tags_dirty = 1
+                      WHERE id = ?1 AND tags_dirty = 0
+                        AND EXISTS (SELECT 1 FROM asset_embedding e
+                                     WHERE e.asset_id = ?1 AND e.modality = ?2)
+                        AND NOT EXISTS (SELECT 1 FROM asset_embedding e
+                                         WHERE e.asset_id = ?1 AND e.model_id = ?3
+                                           AND e.embedding = ?4)",
+                )
+                .map_err(|e| CoreError::Catalog(format!("embed retag prep: {e}")))?;
             for r in rows {
+                let blob = encode_vector(r.vector);
+                if r.retags {
+                    retag
+                        .execute(params![r.asset_id, r.modality, model_id, blob])
+                        .map_err(|e| CoreError::Catalog(format!("embed retag: {e}")))?;
+                }
                 upsert
                     .execute(params![
                         r.asset_id,
@@ -7440,7 +7496,7 @@ impl Catalog {
                         r.vector.len() as i64,
                         r.media_type_id,
                         r.source_id,
-                        encode_vector(r.vector),
+                        blob,
                         now,
                     ])
                     .map_err(|e| CoreError::Catalog(format!("embed upsert: {e}")))?;
@@ -7929,6 +7985,8 @@ mod tests_material_inputs;
 mod tests_moves;
 #[cfg(test)]
 mod tests_name_key;
+#[cfg(test)]
+mod tests_one_encode;
 #[cfg(test)]
 mod tests_relink;
 #[cfg(test)]

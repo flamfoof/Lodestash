@@ -520,6 +520,10 @@ impl Offload for Slices<'_> {
                 if jobs.is_empty() {
                     return;
                 }
+                // Read with the slice, on this thread: the clips' vectors, which their tags are
+                // scored off (ADR-0043). The CLAP zero-shot's space is this embedder's.
+                let ids: Vec<i64> = jobs.iter().map(|j| j.asset_id).collect();
+                let vectors = appraise::stored_vectors(catalog, emb.model_id(), &ids);
                 let zero_shot = self.lane.audio_zero_shot.clone();
                 spawn_slice(Inflight::raise(flag), ctx.tx.clone(), move || {
                     let zero_shot = zero_shot
@@ -529,7 +533,7 @@ impl Offload for Slices<'_> {
                         stage,
                         producers: appraise::audio_tag_producers(&zero_shot),
                         done: each(jobs, &go, |one| {
-                            appraise::compute_audio_tags(one, &zero_shot, ws.as_deref())
+                            appraise::compute_audio_tags(one, &zero_shot, &vectors, ws.as_deref())
                         }),
                     })
                 });
@@ -542,12 +546,18 @@ impl Offload for Slices<'_> {
                 if appraise::cloud_configured(env.config) {
                     return;
                 }
-                let jobs = appraise::tag_batch(catalog, tag_n, &plan.scope);
+                // With a picture zero-shot, a picture waits for its vector and is scored off it
+                // (ADR-0043): the vectors are read here, with the slice.
+                let emb = env.embedder.clone().filter(|e| e.supports_image());
+                let jobs = appraise::tag_batch(catalog, tag_n, &plan.scope, emb.is_some());
                 if jobs.is_empty() {
                     return;
                 }
+                let vectors = emb
+                    .as_ref()
+                    .map(|e| appraise::stored_picture_vectors(catalog, e.model_id(), &jobs))
+                    .unwrap_or_default();
                 let db = ctx.db_path.clone();
-                let emb = env.embedder.clone();
                 let config = env.config.clone();
                 let zero_shots = self.lane.image_zero_shot.clone();
                 spawn_slice(Inflight::raise(flag), ctx.tx.clone(), move || {
@@ -560,6 +570,7 @@ impl Offload for Slices<'_> {
                             cache_dir: cache,
                             config: &config,
                             zero_shots: &zero_shots,
+                            vectors: &vectors,
                             go: &go,
                         },
                     )
@@ -581,6 +592,8 @@ struct TagSliceEnv<'a> {
     cache_dir: Option<std::path::PathBuf>,
     config: &'a crate::config::AppConfig,
     zero_shots: &'a ZeroShotCache,
+    /// The pictures' current vectors, read with the slice (ADR-0043).
+    vectors: &'a appraise::StoredVectors,
     go: &'a Go,
 }
 
@@ -617,6 +630,7 @@ fn tag_slice(
         cache_dir,
         config,
         zero_shots,
+        vectors,
         go,
     } = env;
     // A read connection, for the user's taught vocabulary and what each model wears — WAL admits
@@ -643,6 +657,7 @@ fn tag_slice(
             workspace_dir.as_deref(),
             cache_dir.as_deref(),
             &slots,
+            vectors,
         )
     });
     Some(WriterMsg::TagsDone {
