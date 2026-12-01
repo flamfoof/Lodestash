@@ -3584,7 +3584,7 @@ export interface Operations {
   suggest_tags: { input: AssetArgs; output: unknown };
   /** List the tag vocabulary with asset counts, most-used first. */
   list_tags: { input: TagsArgs; output: TagList };
-  /** Add a tag to an asset. Mutating — the catalog write goes through the app's single writer. Held to the vocabulary policy (get_vocabulary): unless it is 'open', the term must be a trait that applies to the asset, or the answer is vocabulary_term_unknown. */
+  /** Ask to add one tag to one asset, as this host's configured producer (refused producer_not_configured until the person sets one). Returns a job in state 'awaiting_approval': nothing is written until the desktop owner approves it (poll get_job_status); an asset that changed meanwhile is refused at approval. Held to the vocabulary policy (get_vocabulary): unless it is 'open', the term must be a trait that applies to the asset, or the answer is vocabulary_term_unknown. For several tags or assets use write_tags. Never confirms an asset. */
   add_tag: { input: AddTagArgs; output: unknown };
   /** Write tags (and optionally a short description) on 1-100 assets as this host's configured producer. Read each asset's annotation_revision with get_asset first. Returns a job in state 'awaiting_approval' until the desktop owner approves (poll get_job_status); retrying the same request_id and body returns the original result. Each term must be admissible under the vocabulary policy (get_vocabulary); carrying its revision is recommended, so a vocabulary that changed meanwhile refuses the write instead of judging it by rules you did not read. Never confirms an asset. */
   write_tags: { input: TagBatchRequest; output: unknown };
@@ -3598,7 +3598,7 @@ export interface Operations {
   list_collections: { input: NoInput; output: CollectionList };
   /** Run the deterministic mapping engine over one taxonomy, writing category assignments. Mutating. Answers how many assets were assigned, how many pinned assignments were kept, how many assets no rule matched, and how many rules ran or were skipped. */
   apply_mapping: { input: MappingArgs; output: MappingApplied };
-  /** Flag and appraise specific assets (embeddings, tags, promote). Long-running: returns a job id to poll with get_job_status. */
+  /** Flag and appraise specific assets (embeddings, tags, promote) with local models only. Never calls a cloud tagger: while the person has cloud tagging on, the assets' tags are left for their own Identify run and stay queued. Long-running: returns a job id to poll with get_job_status. */
   identify_asset: { input: IdentifyArgs; output: JobStatus };
   /** Asset Store packages in the library (publisher, category, asset count). */
   list_packages: { input: NoInput; output: unknown };
@@ -3942,7 +3942,7 @@ export const OPERATIONS = {
   find_similar: { method: "GET", path: "/v1/assets/{id}/similar", audience: "agent", effect: "read", bytes: false },
   suggest_tags: { method: "GET", path: "/v1/assets/{id}/suggest-tags", audience: "agent", effect: "read", bytes: false },
   list_tags: { method: "GET", path: "/v1/tags", audience: "agent", effect: "read", bytes: false },
-  add_tag: { method: "POST", path: "/v1/assets/{asset_id}/tags", audience: "agent", effect: "write", bytes: false },
+  add_tag: { method: "POST", path: "/v1/assets/{asset_id}/tags", audience: "agent", effect: "gated", bytes: false },
   write_tags: { method: "POST", path: "/v1/tags/batch", audience: "agent", effect: "gated", bytes: false },
   get_vocabulary: { method: "GET", path: "/v1/vocabulary", audience: "agent", effect: "read", bytes: false },
   review_tags: { method: "POST", path: "/v1/tags/review", audience: "agent", effect: "gated", bytes: false },

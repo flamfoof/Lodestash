@@ -983,9 +983,20 @@ agent ticks its own card, and no two batches in a wave share a file.
   before the rename, which stays a rename — recycling first would empty the name and let Unity
   drop the `.meta`'s GUID). Not done: an export still writes over a same-named file in its
   folder — a card of its own.*
-- [ ] **R21** Agent writes behave as the guide says (pre-release review S2, S3): `add_tag` is an
+- [x] **R21** Agent writes behave as the guide says (pre-release review S2, S3): `add_tag` is an
   ungated agent write under an upgraded profile's `open` vocabulary, and an agent's
-  `identify_asset` can start a billed cloud tagging run with no approval
+  `identify_asset` can start a billed cloud tagging run with no approval *(as built 2026-12-01,
+  [plan](superpowers/plans/2026-12-01-r21-agent-writes.md),
+  [ADR-0047](decisions/ADR-0047-an-agents-writes-and-runs-wait-for-the-person.md)): `add_tag` is
+  `Gated`; an agent's is a one-tag `write_tags` (`agent_add_tag` → `park_tag_batch`, job kind
+  `add_tag`) — the producer required and credited, the policy held, the revision pinned, the R9
+  prompt's preview, the allow-list re-checked at approval; the person's writes at once as before.
+  An agent's `identify_asset` never calls the cloud tagger (`AppraisePlan::may_use_cloud`): with
+  cloud tagging on its tag stage is left to the person's run, as the idle lane leaves it. MCP and
+  REST give the same refusal and the same job (`lodestash-mcp/tests/e2e.rs`); a counting loopback
+  endpoint sees no request from an agent's identify and one an asset from the person's
+  (`ops/tests_agent_writes.rs`); the app gate parks, denies and approves an `add_tag` over the real
+  `lodestash-mcp`.*
 - [x] **R22** Export to folder never replaces a file already there (R20's report, ADR-0046's *Not
   done*): `copy_files` still overwrites a same-named file in the destination folder, a destructive
   write of the person's own file outside the Recycle Bin. Take the next free name instead, as Level 1

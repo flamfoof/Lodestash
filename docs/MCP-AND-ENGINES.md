@@ -144,8 +144,8 @@ against the `claude-api` skill before implementing.
   switched off or the app is leaving (2026-11-23). Only the person's own profile, or one whose config and handshake are both its
   own, runs it. The Settings → MCP card ([`UI-SPEC.md`](UI-SPEC.md) §11.5) shows
   endpoint + rotating token and gates tools by **literal per-tool allow-list** — enforced by the app
-  on every call, so a switched-off tool answers `tool_disabled`; side-effecting import/export tools
-  stay confirm-gated per call regardless. The old HTTP+SSE transport is deprecated — do not build
+  on every call, so a switched-off tool answers `tool_disabled`; side-effecting import/export and tag-writing tools
+  (`add_tag` too, ADR-0047) stay confirm-gated per call regardless. The old HTTP+SSE transport is deprecated — do not build
   on it.
 - **The per-tool allow-list** (ALLOWED ACTIONS, built 2026-11-22 —
   [plan](superpowers/plans/2026-11-22-v2-p8-mcp-allowed.md)): one switch per tool, every one on by
@@ -200,11 +200,11 @@ against the `claude-api` skill before implementing.
 | `review_tags` | `request_id`, `vocabulary_revision`, `assets[]` (revision, decisions: namespace/value/source/action/reason) | job `awaiting_approval` → receipt; accept keeps, reject removes that one AI association (§8.5) |
 | `propose_vocabulary_changes` | `request_id`, `expected_revision`, `changes[]` (trait / category) | job `awaiting_approval` → receipt with the real ids (§8.5) |
 | `list_tags` | `prefix?` | tags with counts |
-| `add_tag` / `retag` | `id`, `tags[]` | updated asset *(mutating — confirm)*; written as `ai:legacy-agent`; held to the vocabulary policy like `write_tags` ([ENGINE-API §8.5](ENGINE-API.md#85-vocabulary-guided-identification-and-review)) |
+| `add_tag` / `retag` | `id`, `tags[]` | *(mutating — confirm)*: job `add_tag` `awaiting_approval` → receipt — one tag on one asset as the configured producer, the `write_tags` contract for a single tag ([ENGINE-API §2](ENGINE-API.md#2-endpoint-catalog--the-operation-catalog-as-routes), [ADR-0047](decisions/ADR-0047-an-agents-writes-and-runs-wait-for-the-person.md)); held to the vocabulary policy like `write_tags` ([ENGINE-API §8.5](ENGINE-API.md#85-vocabulary-guided-identification-and-review)) |
 | `write_tags` | `request_id`, `assets[]` (revision, producer, mode, tags, description) | job `awaiting_approval` → receipt; same contract as `POST /v1/tags/batch` ([ENGINE-API §8.3](ENGINE-API.md#83-attributed-result-writes)) |
 | `list_collections` | — | collections (id, name, count) |
 | `apply_mapping` | `taxonomy_id` | what the run did: assets assigned, pinned assignments kept, assets unmatched, rules run / skipped ([ENGINE-API §2](ENGINE-API.md)) |
-| `identify_asset` | `id`(s), `tiers?` | runs/refreshes identification (tiers 0–4, [`IDENTIFICATION-AND-SEARCH.md`](IDENTIFICATION-AND-SEARCH.md) §3) for the asset(s) → `job_id` *(long-running)* |
+| `identify_asset` | `id`(s), `tiers?` | runs/refreshes identification (tiers 0–4, [`IDENTIFICATION-AND-SEARCH.md`](IDENTIFICATION-AND-SEARCH.md) §3) for the asset(s) → `job_id` *(long-running)*; local models only — never the cloud tagger, whose runs are the person's ([ADR-0047](decisions/ADR-0047-an-agents-writes-and-runs-wait-for-the-person.md)) |
 | `suggest_tags` | `id` | proposed facet tags + confidences for review — read-only; nothing is written until accepted via `add_tag` |
 | `list_packages` | filters (`publisher`, `category`), `cursor` | downloaded Asset Store packages (publisher, category, name, version, asset count) |
 | `unpack_package` | `package_id`(s) | job id — unpacks + ingests one or many Asset Store packages *(long-running)* |
@@ -279,7 +279,7 @@ fails, which now answer with metadata instead of an error.)*
 Realistic agent loop (into the open editor): *"find low-poly stylized rocks under 5k tris, show the
 top 6, stage the 3 I pick and tag them `level-3`, then import them into my project under `Rocks/`"* →
 `semantic_search` → `get_asset_preview×N` → `stage_asset` → `add_tag` → `import_to_project` →
-`get_job_status`. The same loop ending in `export_asset` writes to an arbitrary path instead (no
+`get_job_status` (the tag and the import each wait for the person's approval). The same loop ending in `export_asset` writes to an arbitrary path instead (no
 editor needed). The whole entity/endpoint contract for these is in [`ENGINE-API.md`](ENGINE-API.md).
 
 ---

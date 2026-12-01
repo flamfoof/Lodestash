@@ -154,13 +154,9 @@ async fn a_write_is_one_changed_event_and_the_next_read_is_at_least_its_generati
     assert_eq!(status["state"], "ready");
 
     let gen = f.engine.catalog_generation();
-    let (s, _) = f
-        .post(
-            &format!("/v1/assets/{id}/tags"),
-            json!({ "value": "rusty" }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK);
+    // An agent write that lands at once (an agent's `add_tag` waits for the person: ADR-0047).
+    let (s, w) = f.post("/v1/stage", json!({ "asset_id": id })).await;
+    assert_eq!(s, StatusCode::OK, "{w}");
     let changed = feed
         .next_change_past(gen, Duration::from_secs(2))
         .await

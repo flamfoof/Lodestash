@@ -5034,6 +5034,68 @@ export async function runApp({ ROOT, WEB }) {
     return `Read-only: ${writers} of ${before.length} tools off, reads on; Undo: all on · own token ${own.slice(0, 9)}… admitted, named ${named.answer.agent_destination}; the shared token named none · revoked (asked first): 401, the shared token 200`;
   });
 
+  // ---- An agent's one-tag write waits for the person (R21; plan 2026-12-01-r21-agent-writes, ADR-0047) ----
+
+  await behaviour("agents: an add_tag through the real lodestash-mcp waits for approval — nothing written while it waits; the prompt opens by itself asking to add a tag, + subject:gate-parked; Deny there writes nothing; approved, it is written as the agent producer's, never ai:legacy-agent", async () => {
+    const port = await freePort();
+    const before = await api("GET", "/v1/settings");
+    const { api_key_configured: _read, agent_bytes_released: _released, ...write } = before;
+    await api("PUT", "/v1/settings", { ...write, mcp_http_enabled: true, mcp_http_port: port, agent_producer_id: "codex@gate", mcp_vocabulary_policy: "open" });
+    await goTo("Settings");
+    await page.locator('[data-mcp-state="listening"]').waitFor({ timeout: 10_000 });
+    const { token } = await api("POST", "/v1/settings/mcp/token");
+    const endpoint = `http://127.0.0.1:${port}/mcp`;
+    const rock = (await api("GET", "/v1/library/assets?limit=500")).assets.find((a) => a.name === "Rock_Mossy_03")?.id;
+    if (rock === undefined) throw new Error("the fixture has no Rock_Mossy_03");
+    const holders = async () => (await api("GET", `/v1/assets/${rock}`)).tag_provenance.filter((t) => t.value === "gate-parked").map((t) => t.source);
+    const ask = async () => {
+      const r = await mcpTool(endpoint, token, "add_tag", { asset_id: rock, namespace: "subject", value: "gate-parked" });
+      if (r.status !== 200 || r.error || r.answer?.kind !== "add_tag" || r.answer?.state !== "awaiting_approval") throw new Error(`add_tag answered ${r.status}: ${JSON.stringify(r.answer)}`);
+      return r.answer.job_id;
+    };
+    const settledAs = async (job, want) => {
+      for (let i = 0; ; i++) {
+        const state = (await api("GET", `/v1/jobs/${job}`)).state;
+        if (state === want) return;
+        if (i > 100 || !["awaiting_approval", "queued", "running"].includes(state)) throw new Error(`job ${job} is ${state}, not ${want}`);
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    };
+    // A request decided while the prompt shows it (Deny there, or approved below from outside the
+    // page) is no longer waiting: the prompt's next read of its preview is the engine's 409, on
+    // which it closes (ApprovalFlow) — expected here, and only for this check.
+    expected.push("/preview");
+    try {
+      const first = await ask();
+      if ((await holders()).length) throw new Error("the tag was written before the person approved");
+      const prompt = page.locator(q("approval"));
+      await prompt.waitFor({ timeout: 6000 });
+      const title = (await page.locator(q("approval.title")).textContent()).trim();
+      if (title !== "An agent is asking to add a tag") throw new Error(`the prompt is titled "${title}"`);
+      await prompt.getByText("+ subject:gate-parked").waitFor({ timeout: 4000 });
+      await page.locator(q("approval.deny")).click();
+      await prompt.waitFor({ state: "detached", timeout: 4000 });
+      await settledAs(first, "cancelled");
+      if ((await holders()).length) throw new Error("a denied add_tag wrote its tag");
+      // Asked again and approved: written as the producer's.
+      const second = await ask();
+      await api("POST", `/v1/jobs/${second}/approve`, {});
+      await settledAs(second, "done");
+      const done = await api("GET", `/v1/jobs/${second}`);
+      if (typeof done.result?.operation_id === "number") agentTagOps.push(done.result.operation_id);
+      const sources = await holders();
+      if (sources.join() !== "ai:codex@gate") throw new Error(`the approved tag is held by ${sources.join(", ") || "nobody"}`);
+      await prompt.waitFor({ state: "detached", timeout: 4000 });
+      const now = await api("GET", "/v1/settings");
+      const { api_key_configured: _r, agent_bytes_released: _b, ...keep } = now;
+      await api("PUT", "/v1/settings", { ...keep, mcp_vocabulary_policy: before.mcp_vocabulary_policy, mcp_http_enabled: false });
+      await page.locator('[data-mcp-state="off"]').waitFor({ timeout: 10_000 });
+      return `add_tag parked (kind add_tag, awaiting_approval), nothing written · prompt "${title}" with + subject:gate-parked · Deny: cancelled, nothing written · approved: held by ${sources.join()}`;
+    } finally {
+      expected.splice(expected.indexOf("/preview"), 1);
+    }
+  });
+
   // ---- Import into the project (UI-SPEC §16.2; typed answers, P8 Task 8a) ----
 
   await behaviour("import: an asset already in the project is answered as such, nothing started; another starts an import the tray follows", async () => {

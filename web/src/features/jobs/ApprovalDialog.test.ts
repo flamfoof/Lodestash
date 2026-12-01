@@ -37,7 +37,10 @@ describe("what the approval prompt says (approval.ts)", () => {
     expect(approvalTitle("export")).toBe("An agent is asking to write files");
     expect(approvalTitle("import")).toBe("An agent is asking to write files");
     expect(approvalTitle("propose_vocabulary_changes")).toBe("An agent is asking to add words");
-    for (const kind of ["write_tags", "review_tags"]) expect(approvalNote(kind)).toContain("never marks an asset as checked by you");
+    // An agent's one-tag add_tag waits here too (ADR-0047), worded as the one tag it is.
+    expect(approvalTitle("add_tag")).toBe("An agent is asking to add a tag");
+    expect(approvalNote("add_tag")).toBe(approvalNote("write_tags"));
+    for (const kind of ["write_tags", "add_tag", "review_tags"]) expect(approvalNote(kind)).toContain("never marks an asset as checked by you");
     expect(approvalNote("export")).toContain("only copied");
   });
 

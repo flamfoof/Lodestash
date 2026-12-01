@@ -262,7 +262,9 @@ OpenAI-compatible vision endpoint for tags. That needs two separate choices: **C
 and **Allow image bytes to leave this machine** for a remote endpoint. Audio never leaves. An
 endpoint on your own PC needs no permission. AI search itself always stays local. While cloud
 tagging is on, the background appraisal stops tagging everything but sounds, so nothing is sent
-unless you click a ✦ or **Identify**. **Test** sends the endpoint one generated sample picture, never
+unless you click a ✦ or **Identify**. An agent that asks Lodestash to identify assets never starts
+a cloud run either: it gets the local models only, and while cloud tagging is on the tags of those
+assets wait for your own run. **Test** sends the endpoint one generated sample picture, never
 one of your files. If the endpoint fails during a run, nothing is tagged in its place: a wrong key
 or a spent quota ends the run and marks that one asset *stage failed*, and the rest stay waiting
 for the next run. Setting it up, the cost controls, and exactly what one
@@ -501,8 +503,8 @@ Everything is in **Settings → MODEL CONTEXT PROTOCOL**, whether or not the HTT
 
 ### Approvals
 
-An agent's request to write files (an export or an import), to write or review tags, or to add
-words to your vocabulary waits for you. When one arrives, a prompt opens over the window and shows
+An agent's request to write files (an export or an import), to write or review tags (one tag or
+many), or to add words to your vocabulary waits for you. When one arrives, a prompt opens over the window and shows
 what it would do: for tags, each asset with the agent's tags it adds (**+**), removes (**−**, struck
 through) and keeps, the description it writes, and how many tags from other sources it leaves alone;
 for an export or import, where the files would go. **Approve** or **Deny** it there. **Later**

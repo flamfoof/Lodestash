@@ -9,6 +9,8 @@ export function approvalTitle(kind: string): string {
   switch (kind) {
     case "write_tags":
       return "An agent is asking to write tags";
+    case "add_tag":
+      return "An agent is asking to add a tag";
     case "review_tags":
       return "An agent is asking to review tags";
     case "propose_vocabulary_changes":
@@ -25,6 +27,7 @@ export function approvalTitle(kind: string): string {
 export function approvalNote(kind: string): string {
   switch (kind) {
     case "write_tags":
+    case "add_tag":
       return "Written as the agent's, beside the tags already there — yours are never touched. Approving never marks an asset as checked by you.";
     case "review_tags":
       return "A removal takes off only the one association it names; your own tags are never touched. Approving never marks an asset as checked by you.";

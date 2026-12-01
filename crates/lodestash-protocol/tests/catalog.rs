@@ -254,6 +254,7 @@ fn effects_name_the_approval_gate_and_the_jobs() {
     assert_eq!(
         names(|o| o.effect == Effect::Gated),
         BTreeSet::from([
+            "add_tag",
             "export_asset",
             "import_staged",
             "import_to_project",

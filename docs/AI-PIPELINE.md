@@ -87,7 +87,8 @@ is what raises a flag, which pass reads the queues, and what it reads first. Fou
     confines every stage to `Scope::Assets(ids)`. This is the only way a person re-does an asset
     that is already identified.
 
-  An Identify-screen kick on an endpoint that may bill asks first (`cloud_run_estimate`, §5.1).
+  An Identify-screen kick on an endpoint that may bill asks first (`cloud_run_estimate`, §5.1); an
+  agent's kick never reaches the endpoint at all (§5.1, ADR-0047).
   Every kick first finishes any model re-queue walk (below): the walk is the library's, the pass
   the scope's. While the person has paused identification, a kick is refused.
 - **The idle lane** — the writer's quiet ticks (`IdleLane::tick` → `IdleLane::work`,
@@ -327,7 +328,7 @@ dependency queue has run dry.
 |---|---|---|---|
 | ✦ Identify all (`identify_backlog`) | `All` (the focus order — UI-SPEC §3 — puts what is on screen first) | all | 20 s per stage; 64 assets through the tag stage, 48 clips through the audio tag stage; a cloud tag stage by `api_max_per_run` |
 | a library's ✦ Appraise (`identify_backlog {library_id}`) | `Assets` — that library's unidentified ids | all | the same |
-| Identify / Re-identify on picked assets, an agent's `identify_asset(ids)` (ENGINE-API §2) | `Assets(ids)`, each flagged first | all | the same |
+| Identify / Re-identify on picked assets, an agent's `identify_asset(ids)` (ENGINE-API §2) | `Assets(ids)`, each flagged first | all — an agent's on local models only: never the cloud tagger (§5.1, ADR-0047) | the same |
 | the background lane, `auto_identify` off or no model installed | `All` | metrics, dependencies, previews, promote | one second for the whole pass |
 | the background lane, `auto_identify` on and a model installed | `All` | all | one second for the inline stages; the model stages are sliced off the writer — 8 and 4 a slice while someone uses the app, 32 while nobody does (below) |
 
@@ -565,6 +566,11 @@ throttle hard — Gemini free is on the order of ~15 requests/minute. A naive ti
   either alone is sufficient: a lane that bills an endpoint while the user is not looking is not
   something a budget guard can bound, and the off-writer slice can only reach the generic batch path,
   which cannot drive an image-reading tagger (below).
+- **Nor does an agent.** A cloud pass is the person's own kick (`AppraisePlan::may_use_cloud`: the
+  plan's origin is the person). An agent's `identify_asset` runs every stage on local models; with
+  an API model configured its generic tag stage does nothing and the assets stay queued for the
+  person's run, as the idle lane leaves them — an agent never bills the key or sends a picture
+  ([ADR-0047](decisions/ADR-0047-an-agents-writes-and-runs-wait-for-the-person.md)).
 - **A tagger that reads the pixels itself cannot run on the generic batch path.** The two-phase shape
   above means that path never fills `TagInput::image` — the caption carries the picture — so
   `Tagger::needs_image()` marks the taggers that must go through `drain_api_tags` instead, and the

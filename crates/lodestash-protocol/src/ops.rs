@@ -361,10 +361,14 @@ operations! {
         "Read the tags proposed for an asset, with AI confidences. Empty for an untagged asset.";
     list_tags: GET "/v1/tags" (TagsArgs) -> TagList, Agent, Read,
         "List the tag vocabulary with asset counts, most-used first.";
-    add_tag: POST "/v1/assets/{asset_id}/tags" (AddTagArgs) -> Value, Agent, Write,
-        "Add a tag to an asset. Mutating — the catalog write goes through the app's single writer. \
-         Held to the vocabulary policy (get_vocabulary): unless it is 'open', the term must be a \
-         trait that applies to the asset, or the answer is vocabulary_term_unknown.";
+    add_tag: POST "/v1/assets/{asset_id}/tags" (AddTagArgs) -> Value, Agent, Gated,
+        "Ask to add one tag to one asset, as this host's configured producer (refused \
+         producer_not_configured until the person sets one). Returns a job in state \
+         'awaiting_approval': nothing is written until the desktop owner approves it (poll \
+         get_job_status); an asset that changed meanwhile is refused at approval. Held to the \
+         vocabulary policy (get_vocabulary): unless it is 'open', the term must be a trait that \
+         applies to the asset, or the answer is vocabulary_term_unknown. For several tags or \
+         assets use write_tags. Never confirms an asset.";
     write_tags: POST "/v1/tags/batch" (TagBatchRequest) -> Value, Agent, Gated,
         "Write tags (and optionally a short description) on 1-100 assets as this host's \
          configured producer. Read each asset's annotation_revision with get_asset first. Returns \
@@ -397,8 +401,10 @@ operations! {
          Mutating. Answers how many assets were assigned, how many pinned assignments were kept, \
          how many assets no rule matched, and how many rules ran or were skipped.";
     identify_asset: POST "/v1/identify" (IdentifyArgs) -> JobStatus, Agent, Job,
-        "Flag and appraise specific assets (embeddings, tags, promote). Long-running: returns a \
-         job id to poll with get_job_status.";
+        "Flag and appraise specific assets (embeddings, tags, promote) with local models only. \
+         Never calls a cloud tagger: while the person has cloud tagging on, the assets' tags are \
+         left for their own Identify run and stay queued. Long-running: returns a job id to poll \
+         with get_job_status.";
     list_packages: GET "/v1/packages" (NoInput) -> Value, Agent, Read,
         "Asset Store packages in the library (publisher, category, asset count).";
     unpack_package: POST "/v1/packages/unpack" (UnpackArgs) -> JobStatus, Agent, Job,

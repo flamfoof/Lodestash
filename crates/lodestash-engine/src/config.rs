@@ -576,8 +576,9 @@ pub struct AppConfig {
     #[serde(default)]
     pub mcp_disabled_tools: Vec<String>,
     /// The producer this host's agent writes tags under — `ai:<producer>` (ENGINE-API §8.3), e.g.
-    /// `codex@this-pc`. `None` (the default) refuses `write_tags`, so nothing an agent writes is
-    /// credited to a producer nobody chose; the legacy `add_tag` then writes as `ai:legacy-agent`.
+    /// `codex@this-pc`. `None` (the default) refuses an agent's `write_tags`, `review_tags`,
+    /// `propose_vocabulary_changes` and `add_tag` (ADR-0047), so nothing an agent writes is
+    /// credited to a producer nobody chose.
     #[serde(default)]
     pub agent_producer_id: Option<String>,
     /// **Enable MCP server** (UI-SPEC §11.5): the app runs `lodestash-mcp --http <port>` as its
