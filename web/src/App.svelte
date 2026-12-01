@@ -26,7 +26,7 @@
   <LibraryApp {services} />
   <JobFollower {services} />
 {:else}
-  <EngineScreen {view} onretry={() => void services.probe()} />
+  <EngineScreen {view} onretry={() => void services.probe()} onrestore={(file) => services.restoreBackup(file)} />
 {/if}
 
 <ToastHost toasts={services.toasts} />

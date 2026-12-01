@@ -137,6 +137,16 @@ export const STATES = {
   // person takes reaches either: the prototype's `ls-config` window event stands in for the engine.
   "library+config": { screen: "Config notice", steps: async (page) => { await openLibrary(page); await configEvent(page, "recovered"); } },
   "library+config+unreadable": { screen: "Config unreadable", steps: async (page) => { await openLibrary(page); await configEvent(page, "unreadable"); } },
+  // A damaged catalog (ADR-0041): the engine screen offering the newest good backup, and its
+  // restore confirm. The engine's integrity check reaches it; the `ls-damaged` window event stands in.
+  damaged: { screen: "Catalog damaged", steps: damagedEvent },
+  "damaged+ask": {
+    screen: "Confirm",
+    steps: async (page) => {
+      await damagedEvent(page);
+      await clickText(page, "Restore this backup…");
+    },
+  },
   // Quick Look per media type: a model (Beaver_LowPoly), a sound (rock_pickup_01), an image
   // (bark_oak_albedo). The ⤢ also selects the asset, so the inspector is open behind the scrim.
   quicklook: { screen: "Quick Look", steps: quickLook(0) },
@@ -873,6 +883,12 @@ async function typeInto(page, text) {
 /** What the engine would report about its config, stood in for by the prototype's own window event. */
 async function configEvent(page, kind) {
   await page.evaluate((kind) => window.dispatchEvent(new CustomEvent("ls-config", { detail: kind })), kind);
+  await settle(page, 300);
+}
+
+/** A catalog that failed the engine's integrity check, stood in for by the prototype's window event. */
+async function damagedEvent(page) {
+  await page.evaluate(() => window.dispatchEvent(new Event("ls-damaged")));
   await settle(page, 300);
 }
 

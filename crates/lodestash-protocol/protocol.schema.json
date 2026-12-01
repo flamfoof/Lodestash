@@ -3007,11 +3007,77 @@
       "method": "GET",
       "name": "get_status",
       "output": {
+        "$defs": {
+          "CatalogBackup": {
+            "description": "A backup of the catalog, beside it.",
+            "properties": {
+              "file": {
+                "description": "Its file name — what `restore_catalog_backup` names.",
+                "type": "string"
+              },
+              "kind": {
+                "description": "daily | migration.",
+                "type": "string"
+              },
+              "taken_at": {
+                "description": "When it was taken, seconds since 1970-01-01 UTC.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "file",
+              "kind",
+              "taken_at"
+            ],
+            "type": "object"
+          },
+          "DamagedCatalog": {
+            "description": "A catalog that failed `PRAGMA quick_check` at start (DATA-MODEL §13, ADR-0041).",
+            "properties": {
+              "backup": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CatalogBackup"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The newest backup beside the catalog that passes the same check; `null` when there is\nnone."
+              },
+              "problems": {
+                "description": "What SQLite said about the file, its first lines.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "problems"
+            ],
+            "type": "object"
+          }
+        },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "`get_status` — what the engine is doing, and what the person should be told about its config\n(the change feed's `status` event carries the same body).",
         "properties": {
+          "catalog_damaged": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/DamagedCatalog"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "While `failed` with `catalog_damaged`: what the integrity check found and the backup a\nrestore would bring in (`restore_catalog_backup`). `null` otherwise. (Optional in the\nschema, so a body from before it fits; always sent.)"
+          },
           "code": {
-            "description": "When `failed`: catalog_locked | schema_too_new | catalog_open_failed | catalog_unreadable\n| no_catalog_location. Absent otherwise.",
+            "description": "When `failed`: catalog_locked | schema_too_new | catalog_open_failed | catalog_unreadable\n| catalog_damaged | no_catalog_location. Absent otherwise.",
             "type": [
               "string",
               "null"
@@ -3270,11 +3336,77 @@
       "method": "POST",
       "name": "dismiss_config_recovered",
       "output": {
+        "$defs": {
+          "CatalogBackup": {
+            "description": "A backup of the catalog, beside it.",
+            "properties": {
+              "file": {
+                "description": "Its file name — what `restore_catalog_backup` names.",
+                "type": "string"
+              },
+              "kind": {
+                "description": "daily | migration.",
+                "type": "string"
+              },
+              "taken_at": {
+                "description": "When it was taken, seconds since 1970-01-01 UTC.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "file",
+              "kind",
+              "taken_at"
+            ],
+            "type": "object"
+          },
+          "DamagedCatalog": {
+            "description": "A catalog that failed `PRAGMA quick_check` at start (DATA-MODEL §13, ADR-0041).",
+            "properties": {
+              "backup": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CatalogBackup"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The newest backup beside the catalog that passes the same check; `null` when there is\nnone."
+              },
+              "problems": {
+                "description": "What SQLite said about the file, its first lines.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "problems"
+            ],
+            "type": "object"
+          }
+        },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "`get_status` — what the engine is doing, and what the person should be told about its config\n(the change feed's `status` event carries the same body).",
         "properties": {
+          "catalog_damaged": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/DamagedCatalog"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "While `failed` with `catalog_damaged`: what the integrity check found and the backup a\nrestore would bring in (`restore_catalog_backup`). `null` otherwise. (Optional in the\nschema, so a body from before it fits; always sent.)"
+          },
           "code": {
-            "description": "When `failed`: catalog_locked | schema_too_new | catalog_open_failed | catalog_unreadable\n| no_catalog_location. Absent otherwise.",
+            "description": "When `failed`: catalog_locked | schema_too_new | catalog_open_failed | catalog_unreadable\n| catalog_damaged | no_catalog_location. Absent otherwise.",
             "type": [
               "string",
               "null"
@@ -3332,6 +3464,158 @@
       },
       "path": "/v1/status/dismiss-config-recovered",
       "summary": "The person has seen that their unreadable config was set aside and the app started on defaults; stop reporting it. Answers the engine's status."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "`restore_catalog_backup`.",
+        "properties": {
+          "file": {
+            "description": "The backup's file name, as `get_status`'s `catalog_damaged.backup.file` gives it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "RestoreBackupArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "restore_catalog_backup",
+      "output": {
+        "$defs": {
+          "CatalogBackup": {
+            "description": "A backup of the catalog, beside it.",
+            "properties": {
+              "file": {
+                "description": "Its file name — what `restore_catalog_backup` names.",
+                "type": "string"
+              },
+              "kind": {
+                "description": "daily | migration.",
+                "type": "string"
+              },
+              "taken_at": {
+                "description": "When it was taken, seconds since 1970-01-01 UTC.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "file",
+              "kind",
+              "taken_at"
+            ],
+            "type": "object"
+          },
+          "DamagedCatalog": {
+            "description": "A catalog that failed `PRAGMA quick_check` at start (DATA-MODEL §13, ADR-0041).",
+            "properties": {
+              "backup": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CatalogBackup"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The newest backup beside the catalog that passes the same check; `null` when there is\nnone."
+              },
+              "problems": {
+                "description": "What SQLite said about the file, its first lines.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "problems"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`get_status` — what the engine is doing, and what the person should be told about its config\n(the change feed's `status` event carries the same body).",
+        "properties": {
+          "catalog_damaged": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/DamagedCatalog"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "While `failed` with `catalog_damaged`: what the integrity check found and the backup a\nrestore would bring in (`restore_catalog_backup`). `null` otherwise. (Optional in the\nschema, so a body from before it fits; always sent.)"
+          },
+          "code": {
+            "description": "When `failed`: catalog_locked | schema_too_new | catalog_open_failed | catalog_unreadable\n| catalog_damaged | no_catalog_location. Absent otherwise.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "config_recovered": {
+            "description": "Where an unreadable config was set aside at start (its file name only, to an agent);\n`null` when it was not, or once dismissed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "config_unreadable": {
+            "description": "Why the config cannot be loaded, while it cannot; settings are not saved until it can.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "from": {
+            "description": "While `migrating`: the schema version the catalog is coming from. Absent otherwise.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "message": {
+            "description": "When `failed`: what to do about it. Absent otherwise.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "description": "starting | migrating | ready | failed.",
+            "type": "string"
+          },
+          "to": {
+            "description": "While `migrating`: the schema version it is going to. Absent otherwise.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "StatusReport",
+        "type": "object"
+      },
+      "path": "/v1/status/restore-catalog-backup",
+      "summary": "The catalog failed its integrity check at start (`catalog_damaged`): restore the backup the status offers, as the person asked. The damaged file is moved aside, never deleted, the backup is copied into place and the catalog opens. Refused while the catalog is not damaged. Answers the engine's status."
     },
     {
       "audience": "ui",

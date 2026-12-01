@@ -304,3 +304,58 @@ fn a_read_with_its_own_transaction_joins_a_consistent_one() {
     assert_eq!(seen, (1, 1), "a joined read straddled a write");
     assert_eq!(reader.embedding_snapshot("m").expect("after").len(), 2);
 }
+
+/// S9 (M12). Under a rebuild bound, a query inside the bound is answered from the snapshot it
+/// already has although a vector was written since; the first query after the bound rebuilds.
+/// Eligibility stays exact all along: an asset taken out of the library leaves the results at
+/// once, stale vectors or not. Without a bound — the default — every write is seen by the next
+/// query.
+#[test]
+fn a_rebuild_bound_serves_the_last_snapshot_until_it_has_passed() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let mut c = catalog_on_disk(dir.path(), "catalog.db");
+    let src = c
+        .upsert_import_source("Lib", "C:/lib", "folder")
+        .expect("src");
+    let a = asset(&mut c, src, "a.png", "image");
+    let b = asset(&mut c, src, "b.png", "image");
+    c.upsert_embedding(a, "m", "image", None, None, &[1.0, 0.0])
+        .expect("a");
+    let reader = Catalog::open_reader(&dir.path().join("catalog.db")).expect("reader");
+    let bound = std::time::Duration::from_millis(400);
+    reader.bound_snapshot_rebuilds(bound);
+
+    let first = reader.embedding_snapshot("m").expect("snapshot");
+    assert_eq!(first.len(), 1);
+    c.upsert_embedding(b, "m", "image", None, None, &[0.0, 1.0])
+        .expect("b");
+    let served = reader.embedding_snapshot("m").expect("inside the bound");
+    assert!(
+        std::sync::Arc::ptr_eq(&first, &served),
+        "rebuilt inside the bound"
+    );
+    // Which assets may be returned is read fresh, not from the snapshot.
+    c.conn
+        .execute("UPDATE asset SET deleted_at = 1 WHERE id = ?1", params![a])
+        .expect("trash");
+    let eligible = reader.eligible_for_search(None).expect("eligible");
+    assert!(
+        served
+            .index
+            .knn_eligible(&[1.0, 0.0], 5, &eligible)
+            .is_empty(),
+        "a removed asset was ranked from a stale snapshot"
+    );
+
+    std::thread::sleep(bound + std::time::Duration::from_millis(50));
+    let after = reader.embedding_snapshot("m").expect("after the bound");
+    assert_eq!(after.len(), 2, "the first query after the bound rebuilds");
+    assert!(after.generation > first.generation);
+
+    // Taken off: the next write is seen by the next query.
+    reader.bound_snapshot_rebuilds(std::time::Duration::ZERO);
+    let d = asset(&mut c, src, "d.png", "image");
+    c.upsert_embedding(d, "m", "image", None, None, &[1.0, 1.0])
+        .expect("d");
+    assert_eq!(reader.embedding_snapshot("m").expect("fresh").len(), 3);
+}

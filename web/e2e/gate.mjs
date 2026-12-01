@@ -96,6 +96,9 @@ const PAGES = [
   // The engine's config notices as built (plan 2026-11-26-v2-designs-3 §7).
   screen("library-config", "#library-config", "library+config"),
   screen("library-config-unreadable", "#library-config-unreadable", "library+config+unreadable"),
+  // A damaged catalog and its restore confirm (ADR-0041; plan 2026-12-01-r5-scale-safety).
+  screen("damaged", "#damaged", "damaged"),
+  screen("damaged-ask", "#damaged-ask", "damaged+ask"),
   // The Folders view (drawn 2026-11-23; plan 2026-11-25-v2-conform-3 §1).
   screen("folders", "#library-folders", "library+folders"),
   screen("folders-pack", "#library-folders-pack", "library+folders+pack"),

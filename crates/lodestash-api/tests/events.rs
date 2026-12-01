@@ -311,7 +311,7 @@ async fn status_answers_the_engines_state_and_the_feed_needs_credentials() {
     .unwrap();
     assert_eq!(
         body,
-        json!({ "state": "ready", "config_recovered": null, "config_unreadable": null })
+        json!({ "state": "ready", "config_recovered": null, "config_unreadable": null, "catalog_damaged": null })
     );
     // Not a tool: switching every agent tool off does not hide it.
     f.allow_only(&[]);

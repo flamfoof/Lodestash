@@ -250,6 +250,9 @@ Two stages, so the embedding does the semantic lift while constraints stay cheap
 > hoping the vector encodes it; pre-filtering means the ANN only scores a small candidate set
 > (sqlite-vec partition keys + metadata filter in one query, DATA-MODEL §2). The query parse itself is
 > cached by query string.
+> *As built (measured in §9):* the vectors are a resident brute-force snapshot per model, scored over
+> the eligible set — about a quarter second at 100k assets; sqlite-vec stays the seam behind
+> `VectorIndex`.
 
 ### C. AI / MCP agent — reason, look, refine, retrieve
 An MCP client (Claude, Claude Code, Cursor) drives the same catalog through tools, decomposing the
@@ -318,3 +321,60 @@ A near group's percentage — the row's `near-identical · 96%` and the reason's
 `duplicate_groups` answers it as `DuplicateGroup.similarity` (whole percent) beside the `reason`
 line that spells it out (`read_sql::near_similarity`). Decided in
 [designs 12](superpowers/plans/2026-11-30-v2-designs-12.md) §1.
+
+---
+
+## 9. Scale budgets — the 100k rehearsal
+
+Measured, not promised (release-readiness review M12; card R5,
+[plan](superpowers/plans/2026-12-01-r5-scale-safety.md)). The rehearsal is
+`crates/lodestash-engine/tests/scale_rehearsal.rs` (`#[ignore]`d; its header says how to run it):
+it writes **100,000 files** into one temp dir — 70k 64×64 PNGs, 20k quarter-second WAVs, 10k
+12-triangle OBJs, 0.9 GB — and drives the engine through its public operations with stand-in
+embedders (768-wide visual, 512-wide audio, microseconds a call), so every appraisal figure is the
+work **around** inference; a real model adds its own time per asset. The Library's reads are
+`read_model_bench.rs` (the read-model plan's tables).
+
+**Machine:** AMD Ryzen 9 7950X3D, 31 GB, Windows 11 Pro (26200), the catalog and files on an NVMe
+SSD (SK hynix Platinum P41); release build, Rust 1.96.0; 2026-12-01. Two full runs, with other
+work on the machine during the second — where they differ, both are given.
+
+| Path, at 100k | Measured | Budget |
+|---|---|---|
+| Scan + index (`add_source`) | 13.8–14.4 s (≈7,000 files/s) | — |
+| One ✦ Identify kick (each stage its 20 s) | measured 180/s · perceptual hashes 128/s · previews 55/s · **vectors 3/s visual, 2/s audio** | — |
+| The idle lane, auto-identify on (5 min) | measured 225–228/s · hashes 158–160/s · previews 11/s · **vectors 1.5/s per space** — the whole backlog at that rate: **≈19.5 h** | — |
+| First thumbnail of a picture | median 0.7–1.0 ms (570–1,350/s) | — |
+| First AI search after start (both snapshots built: 77k × 768 + 19k × 512) | 0.87–1.0 s; **274 MB** resident | — |
+| AI search, steady (nothing writing) | median **223–272 ms** | 300 ms |
+| AI search while a kick writes vectors, **no rebuild bound** | median 368–496 ms, p95 720–984 ms; **42–49 snapshot builds a minute**; heap high-water ~500 MB | — |
+| …**with S9's bound** (`SNAPSHOT_REBUILD_EVERY`, 10 s) | median 250–260 ms, p95 581–828 ms; **6 builds**, the other ~75 queries served the last snapshot; high-water ~500 MB | 300 ms median |
+| Engine start on the 100k catalog (integrity check included) | 634–653 ms | — |
+| `PRAGMA quick_check` alone (518 MB catalog) | 1.37 s (217 ms at 90 MB, before vectors) | — |
+| Daily backup, `VACUUM INTO` (518 MB) | 1.34 s (236 ms at 90 MB) | — |
+
+What the numbers say:
+
+- **The review's hypothesis held.** Every vector an appraisal stores moves the model's generation,
+  and every AI search after it rebuilt the snapshot — a read of every vector (~0.3 s at 100k) per
+  query. S9 bounds it ([`catalog/snapshots.rs`](../crates/lodestash-core/src/catalog/snapshots.rs)):
+  the engine's reading connections rebuild a model's snapshot **at most every 10 s**, serving the
+  last one in between. What can be stale is only the vectors — an asset embedded in the last ten
+  seconds is not ranked yet, or is ranked by the vector it had — never **which assets may be
+  returned**: eligibility (trash, facets, sources) is read fresh on every query (§5B "More like
+  this"; the same rule). A catalog nothing writes has nothing stale.
+- **The high-water is a rebuild's, not the bound's.** A query holding the old snapshot while the
+  new one loads holds both (~500 MB at 100k, the review's "doubles for a moment"); S9 makes that
+  six times a minute instead of every query, not smaller. Smaller is the ANN seam's
+  (`vector::VectorIndex`), past 1.0.
+- **A steady AI search is ~0.25 s at 100k** — brute force over 96k vectors and a fresh eligibility
+  set per query (§5B's resident snapshot; `vector.rs`). Within its budget; the "Why this is fast"
+  note above describes the sqlite-vec design, which is not what ships.
+- **A first appraisal at 100k is slow by design, not by model.** The idle lane takes 8 assets per
+  model stage every fourth quiet second (ADR-0014's duty cycle; `EMBED_SLICE`), so with any model
+  it embeds ~1.5 assets a second per space — about 19 hours for 100k. A kick embeds faster but
+  spends most of each unit re-counting the backlog for its progress bar (`unit_done` →
+  `identify_pending_within`, **58 ms** per unit at 100k, against 0.1 ms to read the next job). No
+  budget names these yet; they are recorded for the next card rather than changed here.
+- **Not measured:** the Asset Store cache's first sync, and the thumbnail cache's churn at its
+  2 GB cap (the review's other two rows).

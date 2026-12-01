@@ -7828,6 +7828,7 @@ pub(crate) fn record_op_in(
 // The two large `impl Catalog` blocks above stay too: the 94 functions in the second do not fall
 // into clean domains without a judgement pass over each one, and a bad split is worse than none.
 
+pub mod backup;
 mod browse;
 mod collections;
 mod confirm;
@@ -7862,6 +7863,8 @@ mod relink;
 mod snapshots;
 mod tagbatch;
 mod taxonomy;
+#[cfg(test)]
+mod tests_backup;
 #[cfg(test)]
 mod tests_browse;
 #[cfg(test)]
@@ -7909,7 +7912,10 @@ pub use moves::{Reconciled, SUPERSEDED_DIR};
 pub use prefab::{PrefabBindingRow, PrefabFileScan, LEGACY_PREFAB_SCOPE};
 pub use reader::{CatalogReader, CatalogWriter};
 pub use relink::{MissingFile, RelinkJudgement, RelinkPlace, RelinkSubject};
-pub use snapshots::{clear_resident_snapshots, resident_snapshot_count, EmbeddingSnapshot};
+pub use snapshots::{
+    clear_resident_snapshots, forget_resident_snapshots, resident_snapshot_count, snapshot_builds,
+    stale_snapshot_serves, EmbeddingSnapshot, SNAPSHOT_REBUILD_EVERY,
+};
 pub use tagbatch::{
     ai_source, assignment_problem, is_ai_source, source_problem, validate_assignments, AssetTagRow,
     HistoryOrigin, TagBatch, TagBatchItem, TagBatchOutcome, TagMode, TagReceipt, TagReceiptKey,

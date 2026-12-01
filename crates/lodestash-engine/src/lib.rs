@@ -37,7 +37,10 @@ pub mod writer;
 pub use about::AppShell;
 pub use changes::{ChangedEvent, Origin};
 pub use config_store::ConfigStore;
-pub use engine::{Engine, EngineConfig, EngineReport, EngineStatus, ReadError, START_UP_BOUND};
+pub use engine::{
+    BackupOffer, CatalogDamage, Engine, EngineConfig, EngineReport, EngineStatus, ReadError,
+    START_UP_BOUND,
+};
 /// The operation catalog and its wire types, as the engine implements them — so a shell that
 /// calls the engine's operations names their inputs without a dependency of its own.
 pub use lodestash_protocol as protocol;
@@ -60,6 +63,8 @@ mod tests_facets;
 mod tests_failures;
 #[cfg(test)]
 mod tests_identity;
+#[cfg(test)]
+mod tests_integrity;
 #[cfg(test)]
 mod tests_pause;
 #[cfg(test)]

@@ -463,9 +463,16 @@ these folders. The full list is under [Uninstall](#uninstall).
 Before an update changes the catalog's format, Lodestash saves a copy of it beside the catalog as
 `catalog.db.v<N>.bak`.
 
-<!-- R5 -->
-*Daily catalog backups and an integrity check are being added for 1.0 (card R5). This paragraph
-will say where they are kept and how to restore one.*
+Once a day, when Lodestash has been quiet for a minute, it also copies the catalog beside itself
+as `catalog.db.daily-<date-time>.bak` and keeps the newest three. The format-update copies above
+are kept separately and never pruned by the daily ones.
+
+Every time Lodestash starts, it checks the catalog first. If the check finds damage, Lodestash does
+not open it. Instead the window says **Your library’s catalog is damaged** and offers the newest
+backup that passes the same check, with **Restore this backup…**. Restoring asks first, because
+anything you changed since that backup is not in it. Then it moves the damaged file aside (it is
+renamed `catalog.db.damaged-<date-time>`, never deleted) and brings the backup in. If there is no
+good backup, close Lodestash and keep a copy of the damaged file before trying anything on it.
 
 To make your own backup:
 

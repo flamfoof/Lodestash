@@ -1323,7 +1323,31 @@ transaction, in order, on open.
 - Failing to take the backup fails the open; pruning is housekeeping — a backup that cannot be
   removed or a folder that cannot be listed is logged and the catalog still opens. A catalog named
   by a bare relative path backs up into the current directory. A new file and a current one are
-  not backed up.
+  not backed up **before a migration** — the routine copies below cover them.
+- **Routine backups and the integrity check**
+  ([ADR-0041](decisions/ADR-0041-daily-catalog-backups-and-an-integrity-check.md);
+  `catalog/backup.rs`). The catalog holds hand work no rescan recovers, so:
+  - **A daily copy.** At most once a day — when no daily copy is younger than 24 h — the engine's
+    writer, once it has been asked nothing for a minute, copies the catalog with `VACUUM INTO` to
+    `<catalog>.daily-<YYYYMMDD-HHMMSS>.bak` (UTC) beside it: the same private temporary name and
+    rename as a migration backup, so a copy is whole or absent. **The newest 3 are kept**, ranked
+    by the time in their name (one stamped in the future, a clock set back, does not hold the next
+    copy off). Pruning is housekeeping, as above, and lists `<catalog>.daily-*` only — it can
+    never reach a `.v<N>.bak`, so the v1-era backup stays permanent and the migration rotation is
+    unchanged. A failed copy is logged and tried again at the writer's next look (every ten
+    minutes).
+  - **`PRAGMA quick_check` before the open.** The writer checks an existing file before anything
+    migrates, backs up or writes it. Damage is what SQLite calls damage — rows other than `ok`,
+    or a corrupt / not-a-database error; a lock or a permission is not, and the open reports it
+    as it always has. A damaged catalog is **not opened**: the engine starts `failed` with
+    `catalog_damaged` and offers the newest backup — daily or migration — that passes the same
+    check (ENGINE-API §1, §2 `get_status`).
+  - **Restoring is the person's act** (`restore_catalog_backup`, UI only, behind a confirm): the
+    backup is copied beside the catalog, the damaged file and its `-wal`/`-shm` are **moved
+    aside** to `<catalog>.damaged-<stamp>` — never deleted — and the copy is renamed into place; a
+    step that fails puts back what the earlier ones moved, so the catalog's path is never left
+    empty (an empty path would be created afresh). The restored file then opens, and migrates if
+    the backup is older; what changed after the backup is not in it.
 - Each step takes the write lock first (`BEGIN IMMEDIATE`) and re-reads `user_version` under it, so
   two processes opening one file apply every step once; the loser of the race skips the steps the
   winner applied. A failing step rolls back alone and the open fails, leaving the catalog at the

@@ -157,6 +157,30 @@ describe("EngineScreen", () => {
     expect(onretry).toHaveBeenCalledTimes(1);
   });
 
+  it("a damaged catalog offers its newest good backup, and restores it only once confirmed (ADR-0041)", async () => {
+    const onrestore = vi.fn(async () => null);
+    const backup = { file: "catalog.db.daily-20261201-093000.bak", kind: "daily", taken_at: new Date(2026, 11, 1, 9, 30).getTime() / 1000 };
+    app = mount(EngineScreen, { target: document.body, props: { view: { kind: "failed", code: "catalog_damaged", message: "", backup }, onrestore } });
+    flushSync();
+    expect(screen().textContent).toContain("Your library’s catalog is damaged");
+    expect(screen().textContent).toContain("from 1 Dec 2026, 09:30 — catalog.db.daily-20261201-093000.bak");
+    expect(screen().textContent).not.toContain("Try again");
+    document.querySelector<HTMLElement>('[data-anchor="engine.restore"]')!.click();
+    flushSync();
+    expect(onrestore).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-anchor="confirm.title"]')!.textContent).toContain("Restore the backup from 1 Dec 2026?");
+    document.querySelector<HTMLElement>('[data-anchor="confirm.yes"]')!.click();
+    flushSync();
+    await Promise.resolve();
+    expect(onrestore).toHaveBeenCalledWith("catalog.db.daily-20261201-093000.bak");
+  });
+
+  it("a damaged catalog with no good backup says so and offers nothing", () => {
+    render({ kind: "failed", code: "catalog_damaged", message: "", backup: null });
+    expect(screen().textContent).toContain("there is no good backup beside it");
+    expect(screen().querySelector("button")).toBeNull();
+  });
+
   it("unreachable and signed-out are told apart", () => {
     render({ kind: "unreachable", message: "The app did not answer." });
     expect(screen().textContent).toContain("not answering");
