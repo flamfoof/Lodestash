@@ -1,8 +1,10 @@
 //! Tag writes from the agent surface (ENGINE-API §2 `add_tag`, §8.3 `write_tags`).
 //!
-//! Nothing an agent writes is credited to the person: the legacy one-tag `add_tag` writes as
-//! `ai:legacy-agent`, and `write_tags` as `ai:<the producer configured for this host>` — refused
-//! when none is configured, rather than credited to a producer nobody chose.
+//! Nothing an agent writes is credited to the person, and nothing an agent writes lands before the
+//! person approves it: `write_tags`, and an agent's one-tag `add_tag` (ADR-0047), each park on the
+//! approval gate and write as `ai:<the producer configured for this host>` — refused when none is
+//! configured, rather than credited to a producer nobody chose. The person's own `add_tag` writes
+//! at once, as `ai:legacy-agent`, as it always has.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -11,11 +13,11 @@ use lodestash_core::catalog::{
     ai_source, validate_assignments, HistoryOrigin, TagAssignment, TagBatch, TagBatchItem, TagMode,
     TagReceiptKey, VocabularyGuard, VocabularyPolicy, MAX_BATCH_ASSETS, MAX_DESCRIPTION_CHARS,
 };
-use lodestash_protocol::dto::{AddTagArgs, TagBatchRequest};
+use lodestash_protocol::dto::{AddTagArgs, TagBatchAsset, TagBatchRequest, TagIn};
 use lodestash_protocol::{ApiError, Caller};
 use serde_json::{json, Value};
 
-use super::{core_err, gate::Parked, invalid};
+use super::{core_err, gate::Parked, invalid, is_person};
 use crate::jobs::{Job, JobState};
 use crate::writer::Op;
 use crate::Engine;
@@ -146,17 +148,27 @@ pub(crate) fn vocabulary_guard(
 }
 
 impl Engine {
-    /// `add_tag` — one `(namespace, value)` on one asset, through the writer, at once.
+    /// `add_tag` — one `(namespace, value)` on one asset.
     ///
-    /// Held to the vocabulary policy as `write_tags` is (ENGINE-API §8.5, ADR-0033), or it would
-    /// be the way around it: under `open` it writes as it always has; under `controlled` and
-    /// `extend_with_approval` the term must be a trait that applies to the asset — checked here,
-    /// so the refusal is `vocabulary_term_unknown`, and again inside the write's transaction.
+    /// **An agent's waits for the person** (ADR-0047): it is a one-asset, one-tag `write_tags` —
+    /// the configured producer required and credited, the term held to the vocabulary policy at
+    /// the request and inside the write's transaction, parked as an `add_tag` job the approval
+    /// prompt previews — so it is no way around the gate. The asset's annotation revision is read
+    /// here and carried, so an approval of an asset that changed since the agent asked is refused
+    /// rather than applied to something nobody looked at.
+    ///
+    /// **The person's own writes at once**, as it always has (ADR-0033): as `ai:legacy-agent`;
+    /// under `open` any in-schema term, under `controlled` and `extend_with_approval` only a trait
+    /// that applies to the asset — checked here, so the refusal is `vocabulary_term_unknown`, and
+    /// again inside the write's transaction.
     pub(crate) fn legacy_add_tag(
         &self,
         caller: &Caller,
         input: AddTagArgs,
     ) -> Result<Value, ApiError> {
+        if !is_person(caller) {
+            return self.agent_add_tag(caller, input).map(|k| k.to_json());
+        }
         let policy = self.config_store().read(|c| c.vocabulary_policy());
         let batch = legacy_agent_batch(
             input.asset_id,
@@ -182,6 +194,49 @@ impl Engine {
         Ok(json!({ "changed": r.changed }))
     }
 
+    /// An agent's `add_tag` as the `write_tags` request it stands for: the configured producer,
+    /// `append`, the revision the asset has now and a fresh request id — then every rule
+    /// [`Self::request_tag_batch`] holds a `write_tags` to, and the same gate, under its own job
+    /// kind so the tray, the prompt and the allow-list name what was asked.
+    fn agent_add_tag(
+        &self,
+        caller: &Caller,
+        input: AddTagArgs,
+    ) -> Result<TagBatchKickoff, ApiError> {
+        let producer_id = self.configured_producer()?;
+        let expected_revision = self.with_reader(|cat| {
+            if cat
+                .asset_summaries(&[input.asset_id])
+                .map_err(core_err)?
+                .is_empty()
+            {
+                return Err(ApiError::new(
+                    "asset_not_found",
+                    format!("asset {} does not exist", input.asset_id),
+                ));
+            }
+            cat.annotation_revision(input.asset_id).map_err(core_err)
+        })?;
+        let req = TagBatchRequest {
+            request_id: uuid::Uuid::new_v4().to_string(),
+            vocabulary_revision: None,
+            assets: vec![TagBatchAsset {
+                asset_id: input.asset_id,
+                expected_revision,
+                producer_id,
+                model_id: None,
+                mode: "append".into(),
+                tags: vec![TagIn {
+                    namespace: input.namespace,
+                    value: input.value,
+                    confidence: None,
+                }],
+                description: None,
+            }],
+        };
+        self.park_tag_batch(caller, req, "add_tag")
+    }
+
     /// `write_tags` (ENGINE-API §8.3): validate the whole request, answer a replay from its
     /// durable receipt or its pending job, and otherwise gate it. Everything that can be refused is
     /// refused here — the person is never asked to approve something that could not be written.
@@ -189,6 +244,17 @@ impl Engine {
         &self,
         caller: &Caller,
         req: TagBatchRequest,
+    ) -> Result<TagBatchKickoff, ApiError> {
+        self.park_tag_batch(caller, req, "write_tags")
+    }
+
+    /// [`Self::request_tag_batch`] for the tool `kind` — `write_tags`, or an agent's `add_tag` —
+    /// which names the job, and is the allow-list entry checked again when it is approved.
+    fn park_tag_batch(
+        &self,
+        caller: &Caller,
+        req: TagBatchRequest,
+        kind: &str,
     ) -> Result<TagBatchKickoff, ApiError> {
         let (digest, size) = digest(&req);
         if size > MAX_TAG_BATCH_BYTES {
@@ -350,10 +416,16 @@ impl Engine {
                 .map(TagBatchKickoff::Started)
                 .ok_or_else(|| ApiError::new("job_failed", "the parked job is gone"));
         }
-        let label = format!("Write tags on {} asset(s) as {source}", req.assets.len());
+        let label = match (kind, req.assets[0].tags.first()) {
+            ("add_tag", Some(t)) => format!(
+                "Add tag {}:{} to asset {} as {source}",
+                t.namespace, t.value, req.assets[0].asset_id
+            ),
+            _ => format!("Write tags on {} asset(s) as {source}", req.assets.len()),
+        };
         let job = self.gate(
             caller,
-            "write_tags",
+            kind,
             label,
             Some(detail),
             Parked::TagBatch(req, digest),
@@ -375,9 +447,13 @@ impl Engine {
         if job.is_cancelled() {
             return job.set_state(JobState::Cancelled);
         }
-        // The tool switched off while the request waited: the person's later "no" wins.
-        if job.origin == crate::changes::Origin::Agent && !self.agent_tool_enabled("write_tags") {
-            return job.fail("tool_disabled: write_tags was switched off before it ran");
+        // The tool switched off while the request waited: the person's later "no" wins. The job's
+        // kind is the tool that asked — `write_tags`, or an agent's `add_tag`.
+        if job.origin == crate::changes::Origin::Agent && !self.agent_tool_enabled(&job.kind) {
+            return job.fail(format!(
+                "tool_disabled: {} was switched off before it ran",
+                job.kind
+            ));
         }
         // The producer is checked again (ENGINE-API §8.3, "revalidate at execution time"): a person
         // who renamed or cleared it while the request waited did not mean the old name to be

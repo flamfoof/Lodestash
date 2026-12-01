@@ -16,15 +16,16 @@ use crate::config::AppConfig;
 use crate::jobs::JobProgress;
 
 /// A loopback endpoint that answers each `/chat/completions` request with the next canned
-/// response (the last one again once they run out), and counts the requests it was sent.
-struct Endpoint {
-    url: String,
+/// response (the last one again once they run out), and counts the requests it was sent. Also the
+/// stand-in `ops::tests_agent_writes` bills against (ADR-0047).
+pub(crate) struct Endpoint {
+    pub(crate) url: String,
     requests: Arc<AtomicUsize>,
     stop: Arc<AtomicBool>,
 }
 
 impl Endpoint {
-    fn answering(responses: &[&str]) -> Self {
+    pub(crate) fn answering(responses: &[&str]) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
         listener.set_nonblocking(true).expect("nonblocking");
         let url = format!("http://{}/v1", listener.local_addr().expect("addr"));
@@ -54,7 +55,7 @@ impl Endpoint {
         }
     }
 
-    fn requests(&self) -> usize {
+    pub(crate) fn requests(&self) -> usize {
         self.requests.load(Ordering::SeqCst)
     }
 }
@@ -112,7 +113,7 @@ fn unauthorized() -> String {
     )
 }
 
-fn tagged(subject: &str) -> String {
+pub(crate) fn tagged(subject: &str) -> String {
     let content = format!(r#"{{\"subject\":[\"{subject}\"]}}"#);
     http(
         "200 OK",
@@ -168,8 +169,19 @@ fn catalog_with_images(dir: &std::path::Path, names: &[&str]) -> (Catalog, Vec<i
     (cat, ids)
 }
 
-/// One pass's tag stage under `config`, with no local embedder (so no zero-shot rides along).
+/// One pass's tag stage under `config`, with no local embedder (so no zero-shot rides along) — the
+/// person's pass, which may call the endpoint.
 fn tag_pass(cat: &mut Catalog, config: &AppConfig, cache: &std::path::Path) -> JobProgress {
+    tag_pass_as(cat, config, cache, true)
+}
+
+/// [`tag_pass`], as the person's own pass (`may_use_cloud`) or anyone else's.
+fn tag_pass_as(
+    cat: &mut Catalog,
+    config: &AppConfig,
+    cache: &std::path::Path,
+    may_use_cloud: bool,
+) -> JobProgress {
     let progress = JobProgress::default();
     let graph_due = AtomicBool::new(false);
     let env = Env {
@@ -182,8 +194,43 @@ fn tag_pass(cat: &mut Catalog, config: &AppConfig, cache: &std::path::Path) -> J
         graph_due: &graph_due,
         ctl: PassCtl::NONE,
     };
-    tag_stage(cat, &Scope::All, &env, Budget::KICK);
+    tag_stage(cat, &Scope::All, &env, Budget::KICK, may_use_cloud);
     progress
+}
+
+/// ADR-0047: a pass that is not the person's own never calls the endpoint — not once, not with
+/// a working one — and leaves the queue to the person's run, as the idle lane does; the person's
+/// pass over the same queue still goes to the cloud.
+#[test]
+fn only_the_persons_pass_calls_the_endpoint() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let cache = tempfile::tempdir().expect("cache");
+    let (mut cat, ids) = catalog_with_images(dir.path(), &["a.png", "b.png"]);
+    let endpoint = Endpoint::answering(&[&tagged("rock")]);
+    let config = cloud_at(&endpoint.url);
+
+    tag_pass_as(&mut cat, &config, cache.path(), false);
+    assert_eq!(
+        endpoint.requests(),
+        0,
+        "an agent's pass reached the endpoint"
+    );
+    assert_eq!(
+        cat.count_needing_tags().expect("queue"),
+        2,
+        "the queue waits"
+    );
+    for &id in &ids {
+        assert_eq!(cat.asset_tag_rows(id).expect("rows"), Vec::new());
+    }
+
+    tag_pass_as(&mut cat, &config, cache.path(), true);
+    assert_eq!(
+        endpoint.requests(),
+        2,
+        "the person's pass: one request an asset"
+    );
+    assert_eq!(cat.count_needing_tags().expect("queue"), 0);
 }
 
 /// The R17 bug: with no Ollama model, the fallback was the file-name tagger, so a wrong key

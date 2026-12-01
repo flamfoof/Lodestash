@@ -8,7 +8,7 @@ import type { ExportResult, JobRow, Jobs } from "../../api/generated";
  * do not use it: the head's meter is the gold aggregate and each row's bar is arcane — two
  * measures, two colours (designs 2 §13).
  */
-export const jobTone = (job: Pick<JobRow, "kind">): "arcane" | "gold" => (["identify", "appraise", "write_tags", "embed"].includes(job.kind) ? "arcane" : "gold");
+export const jobTone = (job: Pick<JobRow, "kind">): "arcane" | "gold" => (["identify", "appraise", "write_tags", "add_tag", "embed"].includes(job.kind) ? "arcane" : "gold");
 
 export const isActive = (job: Pick<JobRow, "state">): boolean => ["awaiting_approval", "queued", "running"].includes(job.state);
 

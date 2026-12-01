@@ -79,7 +79,23 @@ pub fn cloud_tagger(cfg: &AppConfig, teach: &[TeachTrait]) -> Option<OpenAiTagge
 /// which was free while no embedder would load, and the moment one did, a trivial user write went
 /// from 25 ms to **16.6 s** because the single writer was re-encoding the same labels when the op
 /// arrived. One `LIMIT 1` query is the whole fix.
-pub(super) fn tag_stage(cat: &mut Catalog, scope: &Scope, env: &Env<'_>, budget: Budget) {
+///
+/// `may_use_cloud`: the person's own pass ([`super::AppraisePlan::may_use_cloud`]). Any other —
+/// an agent's `identify_asset` — **never calls the endpoint** (ADR-0047): with cloud tagging on it
+/// leaves the generic tag stage, and the assets queued for it, to the person's own run, as the
+/// idle lane does; with it off it tags locally as before. Not the file-name tagger in the
+/// endpoint's place: that would finish, with a name's words, assets the person means a vision
+/// model to see (KANBAN R18).
+pub(super) fn tag_stage(
+    cat: &mut Catalog,
+    scope: &Scope,
+    env: &Env<'_>,
+    budget: Budget,
+    may_use_cloud: bool,
+) {
+    if !may_use_cloud && cloud_configured(env.config) {
+        return;
+    }
     let zero_shot_on = env.embedder.as_ref().is_some_and(|e| e.supports_image());
     if tag_batch(cat, 1, scope, zero_shot_on).is_empty() {
         return;

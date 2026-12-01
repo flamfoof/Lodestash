@@ -104,7 +104,8 @@ impl Fixture {
     }
 
     /// The `open` vocabulary policy — an upgraded config's (ADR-0033) — for a test of something
-    /// else that tags with `add_tag`: a new config's `extend_with_approval` admits only traits.
+    /// else that tags with `add_tag` ([`Self::agent_add_tag`]): a new config's
+    /// `extend_with_approval` admits only traits.
     pub fn open_vocabulary(&self) {
         self.engine
             .config_store()
@@ -135,6 +136,27 @@ impl Fixture {
                 c.agent_destinations = Some(list);
             })
             .unwrap();
+    }
+
+    /// An agent's `add_tag` (`body`: `namespace?`, `value`) on `asset`, approved by the person:
+    /// it parks on the gate (ADR-0047), is approved, and has been written when this returns — as
+    /// `ai:codex@test` when no producer was set. Answers the finished job.
+    pub async fn agent_add_tag(&self, asset: i64, body: Value) -> Value {
+        if self
+            .engine
+            .config_store()
+            .read(|c| c.agent_producer_id.is_none())
+        {
+            self.set_producer("codex@test");
+        }
+        let (s, parked) = self.post(&format!("/v1/assets/{asset}/tags"), body).await;
+        assert_eq!(s, StatusCode::ACCEPTED, "{parked}");
+        assert_eq!(parked["state"], "awaiting_approval", "{parked}");
+        let id = parked["job_id"].as_str().unwrap();
+        self.engine.approve_job(id);
+        let done = self.settle(id).await;
+        assert_eq!(done["state"], "done", "{done}");
+        done
     }
 
     pub fn set_producer(&self, producer: &str) {

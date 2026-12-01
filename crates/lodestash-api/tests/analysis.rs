@@ -669,26 +669,162 @@ async fn evidence_is_denied_then_delivers_the_advertised_views() {
     assert_eq!(original, CUBE, "the original is never touched");
 }
 
-/// The legacy `add_tag` is held to the same vocabulary policy as `write_tags` (ENGINE-API §8.5,
-/// ADR-0033): under `open` it writes as it always has; under `controlled` and
-/// `extend_with_approval` a term that is not an applicable trait is `vocabulary_term_unknown`
-/// and nothing is written — the one-tag path is not a way around the vocabulary — and a trait
-/// that applies is written at once, still as `ai:legacy-agent`.
+fn add(value: &str) -> Value {
+    json!({"namespace": "subject", "value": value})
+}
+
+/// The `(source, value)` tags `id` carries whose value is `value`.
+async fn holders(f: &Fixture, id: i64, value: &str) -> Vec<String> {
+    sorted_tags(&detail(f, id).await)
+        .into_iter()
+        .filter(|(_, v)| v == value)
+        .map(|(s, _)| s)
+        .collect()
+}
+
+/// The `add_tag` jobs the engine holds.
+fn add_tag_jobs(f: &Fixture) -> usize {
+    f.engine
+        .jobs()
+        .list()
+        .iter()
+        .filter(|j| j.kind == "add_tag")
+        .count()
+}
+
+/// KANBAN R21, ADR-0047 (pre-release review S2): an agent's `add_tag` is a write the person
+/// approves. With no producer it is refused and parks nothing; with one it answers `202` with a
+/// job `awaiting_approval` and writes nothing; the prompt previews the one tag it adds, credited
+/// to the producer; denied, nothing is written; approved, exactly that tag is written as
+/// `ai:<producer>` — never `ai:legacy-agent`, never the person — and the asset is not confirmed.
+/// An asset that changed while it waited is stale in the preview and refused at approval; a tool
+/// switched off while it waited writes nothing.
+#[tokio::test]
+async fn an_agents_add_tag_waits_for_approval_and_writes_as_its_producer() {
+    use axum::http::Method;
+    let (f, model, _) = library();
+    f.open_vocabulary();
+    let uri = format!("/v1/assets/{model}/tags");
+    let before = detail(&f, model).await;
+
+    // No producer: nobody to credit, so nothing is asked of the person.
+    f.engine
+        .config_store()
+        .update(|c| c.agent_producer_id = None)
+        .unwrap();
+    let (s, e) = f.post(&uri, add("brick")).await;
+    assert_eq!(
+        (s, code(&e)),
+        (StatusCode::CONFLICT, Some("producer_not_configured")),
+        "{e}"
+    );
+    assert_eq!(add_tag_jobs(&f), 0, "a refused request parked a job");
+    f.set_producer("codex@test");
+
+    // Parked: 202, a job waiting on the person, nothing written.
+    let (s, parked) = f.post(&uri, add("brick")).await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{parked}");
+    assert_eq!(
+        (&parked["kind"], &parked["state"]),
+        (&json!("add_tag"), &json!("awaiting_approval")),
+        "{parked}"
+    );
+    assert_eq!(holders(&f, model, "brick").await, Vec::<String>::new());
+    assert_eq!(
+        detail(&f, model).await["annotation_revision"],
+        before["annotation_revision"]
+    );
+    let id = parked["job_id"].as_str().unwrap().to_string();
+
+    // The prompt's preview: the one tag, added, as the producer's.
+    let (s, p) = as_person(&f, Method::GET, &format!("/v1/jobs/{id}/preview"), None).await;
+    assert_eq!(s, StatusCode::OK, "{p}");
+    assert_eq!(
+        (&p["kind"], &p["producer"], &p["assets_total"]),
+        (&json!("add_tag"), &json!("ai:codex@test"), &json!(1)),
+        "{p}"
+    );
+    let a = &p["assets"][0];
+    assert_eq!(
+        (&a["asset_id"], &a["mode"], &a["stale"]),
+        (&json!(model), &json!("append"), &json!(false))
+    );
+    assert_eq!(
+        a["tags"],
+        json!([{"namespace": "subject", "value": "brick", "source": "ai:codex@test",
+                "change": "add", "reason": null}])
+    );
+
+    // Denied: nothing written, for good.
+    let (_, denied) = f.post(&uri, add("granite")).await;
+    f.engine.deny_job(denied["job_id"].as_str().unwrap());
+    assert_eq!(
+        f.settle(denied["job_id"].as_str().unwrap()).await["state"],
+        "cancelled"
+    );
+    assert_eq!(holders(&f, model, "granite").await, Vec::<String>::new());
+
+    // Approved: exactly that tag, as the producer's, and nothing confirmed.
+    let done = approve(&f, &parked).await;
+    assert_eq!(done["result"]["changed_assets"], json!([model]), "{done}");
+    assert_eq!(holders(&f, model, "brick").await, vec!["ai:codex@test"]);
+    let after = detail(&f, model).await;
+    assert!(!after.to_string().contains("ai:legacy-agent"), "{after}");
+    assert_eq!(
+        after["status"], before["status"],
+        "approving never confirms"
+    );
+
+    // Changed while it waited: stale in the preview, refused at approval.
+    let (_, parked) = f.post(&uri, add("basalt")).await;
+    let id = parked["job_id"].as_str().unwrap().to_string();
+    let (s, w) = as_person(
+        &f,
+        Method::POST,
+        "/v1/tags/assign",
+        Some(json!({"asset_ids": [model], "value": "mine"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{w}");
+    let (_, p) = as_person(&f, Method::GET, &format!("/v1/jobs/{id}/preview"), None).await;
+    assert_eq!(p["assets"][0]["stale"], true, "{p}");
+    f.engine.approve_job(&id);
+    let refused = f.settle(&id).await;
+    assert_eq!(refused["state"], "error", "{refused}");
+    assert!(
+        refused["error"].as_str().unwrap().contains("revision"),
+        "{refused}"
+    );
+    assert_eq!(holders(&f, model, "basalt").await, Vec::<String>::new());
+
+    // Switched off while it waited: the person's later "no" wins.
+    let (_, parked) = f.post(&uri, add("marble")).await;
+    f.disable(&["add_tag"]);
+    let id = parked["job_id"].as_str().unwrap();
+    f.engine.approve_job(id);
+    let off = f.settle(id).await;
+    assert_eq!(off["state"], "error", "{off}");
+    assert!(
+        off["error"].as_str().unwrap().contains("tool_disabled"),
+        "{off}"
+    );
+    assert_eq!(holders(&f, model, "marble").await, Vec::<String>::new());
+    // And switched off, the request is refused at the door.
+    let (s, e) = f.post(&uri, add("marble")).await;
+    assert_eq!(
+        (s, code(&e)),
+        (StatusCode::FORBIDDEN, Some("tool_disabled"))
+    );
+}
+
+/// An agent's `add_tag` is held to the vocabulary policy as `write_tags` is (ENGINE-API §8.5,
+/// ADR-0033, ADR-0047): under `controlled` and `extend_with_approval` a term that is not an
+/// applicable trait is `vocabulary_term_unknown` at the request — no job, nothing to approve —
+/// and a trait that applies parks, and once approved is written as the producer's.
 #[tokio::test]
 async fn add_tag_is_held_to_the_vocabulary_policy() {
     let (f, model, _) = library();
-    let add = |value: &str| json!({"namespace": "subject", "value": value});
-    let tags_of = |v: Value| v["tag_provenance"].to_string();
     let uri = format!("/v1/assets/{model}/tags");
-
-    f.engine
-        .config_store()
-        .update(|c| c.mcp_vocabulary_policy = "open".into())
-        .unwrap();
-    let (s, r) = f.post(&uri, add("brick")).await;
-    assert_eq!((s, &r["changed"]), (StatusCode::OK, &json!(1)), "{r}");
-    assert!(tags_of(detail(&f, model).await).contains("brick"));
-
     for policy in ["controlled", "extend_with_approval"] {
         f.engine
             .config_store()
@@ -703,20 +839,44 @@ async fn add_tag_is_held_to_the_vocabulary_policy() {
             ),
             "{policy}: {e}"
         );
-        assert!(
-            !tags_of(detail(&f, model).await).contains("slate"),
-            "{policy}: refused, yet written"
-        );
+        assert_eq!(add_tag_jobs(&f), 0, "{policy}: a refused term parked a job");
     }
 
     let (s, r) = f.send_ui_trait("slate").await;
     assert_eq!(s, StatusCode::OK, "{r}");
-    let (s, r) = f.post(&uri, add("slate")).await;
-    assert_eq!((s, &r["changed"]), (StatusCode::OK, &json!(1)), "{r}");
-    let tags = tags_of(detail(&f, model).await);
-    assert!(
-        tags.contains("slate") && tags.contains("ai:legacy-agent"),
-        "{tags}"
+    let (s, parked) = f.post(&uri, add("slate")).await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{parked}");
+    assert_eq!(holders(&f, model, "slate").await, Vec::<String>::new());
+    approve(&f, &parked).await;
+    assert_eq!(holders(&f, model, "slate").await, vec!["ai:codex@test"]);
+}
+
+/// The person's own `add_tag` is unchanged by ADR-0047: written at once (`200`, `{changed}`), no
+/// job and no prompt, as `ai:legacy-agent` as before — and still held to the policy (ADR-0033).
+#[tokio::test]
+async fn the_persons_add_tag_is_immediate() {
+    use axum::http::Method;
+    let (f, model, _) = library();
+    f.open_vocabulary();
+    let uri = format!("/v1/assets/{model}/tags");
+    let (s, r) = as_person(&f, Method::POST, &uri, Some(add("brick"))).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r, json!({"changed": 1}));
+    assert_eq!(holders(&f, model, "brick").await, vec!["ai:legacy-agent"]);
+    assert_eq!(add_tag_jobs(&f), 0, "the person's write parked a job");
+
+    f.engine
+        .config_store()
+        .update(|c| c.mcp_vocabulary_policy = "controlled".into())
+        .unwrap();
+    let (s, e) = as_person(&f, Method::POST, &uri, Some(add("slate"))).await;
+    assert_eq!(
+        (s, code(&e)),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("vocabulary_term_unknown")
+        ),
+        "{e}"
     );
 }
 

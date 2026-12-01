@@ -1,6 +1,9 @@
 # ADR-0033 — The vocabulary policy is decided once, and `add_tag` is held to it
 
-- **Status:** accepted, implemented on v2 (branch `v2/policy-handoff`, 2026-11-23)
+- **Status:** accepted, implemented on v2 (branch `v2/policy-handoff`, 2026-11-23); its "`add_tag`
+  still writes at once and as `ai:legacy-agent`" is **superseded for an agent caller** by
+  [ADR-0047](ADR-0047-an-agents-writes-and-runs-wait-for-the-person.md) (2026-12-01): an agent's
+  `add_tag` waits for approval and writes as the Agent producer; the person's is unchanged
 - **Decided by:** the owner, 2026-11-23, after an independent review (HANDOFF §6)
 - **Amends:** [ENGINE-API](../ENGINE-API.md) §2 (`add_tag`, Settings) and §8.5 ("Policy");
   complements [ADR-0031](ADR-0031-bounded-agent-evidence-and-global-vocabulary-revisions.md)

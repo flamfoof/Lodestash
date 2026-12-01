@@ -261,14 +261,14 @@ side-effecting routes are flagged; the server **confirms and sandboxes them rega
 > Trash still draws it (`thumb`, `mesh`, `slottex`). The
 > four rows marked "—" are `Engine`-audience: HTTP only, either caller, no tool switch.
 | `list_tags` | `GET /v1/tags?prefix=` | typed: `{tags: [{namespace, value, count}]}` — live-asset counts, most used first; `limit` (default 500) |
-| `add_tag` | `POST /v1/assets/{asset_id}/tags` | *mutating*; writes as `ai:legacy-agent`, never as the person (S05); held to the vocabulary policy (§8.5, [ADR-0033](decisions/ADR-0033-the-vocabulary-policy-is-decided-once.md)): under `open` as before, under `controlled` and `extend_with_approval` a term that is not an applicable trait is `vocabulary_term_unknown` (422) and nothing is written |
+| `add_tag` | `POST /v1/assets/{asset_id}/tags` | *mutating, approval-gated* for an agent → `202` job (kind `add_tag`, [ADR-0047](decisions/ADR-0047-an-agents-writes-and-runs-wait-for-the-person.md)): a one-asset, one-tag `write_tags` (§8.3) — `append`, as `ai:<agent_producer_id>` (`409 producer_not_configured` while none is set, nothing parked), the asset's `annotation_revision` read at the request and checked at approval (changed since: the job fails, nothing written), previewed by `approval_preview`, re-checked against the allow-list at approval. The person's own call writes at once (`200 {changed}`), as `ai:legacy-agent`, never as the person (S05). Both are held to the vocabulary policy (§8.5, [ADR-0033](decisions/ADR-0033-the-vocabulary-policy-is-decided-once.md)): under `open` any in-schema term, under `controlled` and `extend_with_approval` a term that is not an applicable trait is `vocabulary_term_unknown` (422) and nothing is written or parked |
 | `write_tags` | `POST /v1/tags/batch` | *mutating, approval-gated* → `202` job; attributed batch of tags + caption (§8.3); held to the vocabulary policy (§8.5); `vocabulary_revision` recommended — sent, a stale one is `vocabulary_conflict`; absent, it is still a valid request |
 | `get_vocabulary` | `GET /v1/vocabulary` | read-only; typed `Vocabulary`: the traits, the taxonomy's categories, aliases and rules, paged together, one `revision` for the whole vocabulary, the `policy`, and `writable_namespaces` `{person, agent}` — the one list of the namespaces each author may write, which the web's tag editor reads (§8.5) |
 | `review_tags` | `POST /v1/tags/review` | *mutating, approval-gated* → `202` job; accept/reject named AI associations with reasons (§8.5) |
 | `propose_vocabulary_changes` | `POST /v1/vocabulary/proposals` | *mutating, approval-gated* → `202` job; new traits / taxonomy categories, all or none (§8.5) |
 | `list_collections` | `GET /v1/collections` | typed: `{collections: [{id, name, is_staging, asset_count, preview}]}` — the named collections by name, then the active staging tray (`is_staging`); `asset_count` is live members; `preview` is the first five members in the order added (`id`, `name`, `media_type`, `preview_url`) |
 | `apply_mapping` | `POST /v1/mapping/apply` | *mutating*; `{taxonomy_id}` — the whole taxonomy; there is no narrower scope → `{op_id: null, changed, gen, assigned, pinned_kept, unassigned, rules_applied, rules_skipped}`: assets a rule assigned (`changed` is the same number), assets whose pinned assignment was left alone, live assets no rule matched, rules evaluated, and enabled rules skipped because their match type (`regex`, `embedding_knn`) is not evaluated yet. Not undoable |
-| `identify_asset` | `POST /v1/identify` | *long-running* → `job_id`; `{asset_ids}` — every tier the appraisal plan has for each asset (ADR-0026); a caller does not pick tiers. While the person has paused identification (`pause_identify`) it is `409 conflict`; the job is cancellable (`cancel_job` ends the pass at its next asset) |
+| `identify_asset` | `POST /v1/identify` | *long-running* → `job_id`; `{asset_ids}` — every tier the appraisal plan has for each asset (ADR-0026); a caller does not pick tiers. **An agent's run uses local models only** ([ADR-0047](decisions/ADR-0047-an-agents-writes-and-runs-wait-for-the-person.md)): it never calls the cloud tagger, and while cloud tagging is configured it leaves the generic tag stage — and the assets queued for it — to the person's own run, as the idle lane does; the person's call (the UI session) tags through the cloud as an Identify-screen run does. While the person has paused identification (`pause_identify`) it is `409 conflict`; the job is cancellable (`cancel_job` ends the pass at its next asset) |
 | `suggest_tags` | `GET /v1/assets/{id}/suggest-tags` | read-only tag proposals + confidences |
 | `list_packages` | `GET /v1/packages` | every pack, unfiltered and unpaged |
 | `unpack_package` | `POST /v1/packages/unpack` | *long-running* → returns `job_id` |
@@ -1389,7 +1389,7 @@ MODEL CONTEXT PROTOCOL's **Agent producer** through `update_settings` (`Ui` only
 `mcp_server_status` row has its rules) — never `config.json` by hand, never an agent. A stored id
 the rules refuse (a config edited to one of the app's own taggers' names) is treated as none:
 `producer_not_configured`, never a write credited as Lodestash's own tagger. It is checked again
-when a waiting `write_tags` is approved: renamed or cleared meanwhile, the job fails
+when a waiting `write_tags` (or an agent's `add_tag`, the same request for one tag — §2) is approved: renamed or cleared meanwhile, the job fails
 `producer_mismatch` (or `producer_not_configured`) and writes nothing.
 *Shipped with S11 (2026-09-12)*; `job_not_found` since v2 plan Task 3.4 (`get_job_status` and
 `cancel_job` answered `not_found` before). *v2 plan P4:* the server is the standalone `lodestash-mcp`; it has no catalog, so the
@@ -1516,7 +1516,7 @@ not rolled back when a later review batch fails; report the completed and failed
   `extend_with_approval` and is written at first start; a config saved before the setting existed
   (no key) is `open` — an upgrade changes nothing an agent could do — and the next save writes
   that down. A stored word this build does not know reads as `controlled`. `add_tag` is held to
-  the same policy (§2).
+  the same policy, and an agent's waits for approval as `write_tags` does (§2, ADR-0047).
 - **One revision** (`v2-…`) hashes every trait (id, key, namespace, scope, usage note, teach), every
   taxonomy with its categories, aliases and rules, and the policy — never a read's filters, page or
   usage counts. Every guarded write checks it **inside its writer transaction**; a mismatch is

@@ -69,16 +69,7 @@ async fn the_newly_typed_answers_keep_their_fields() {
     );
 
     for (asset, tag) in [(oak, "bark"), (pine, "bark"), (pine, "needle")] {
-        let (s, _, b) = send(
-            &f,
-            post_req(
-                &format!("/v1/assets/{asset}/tags"),
-                Some(&token),
-                json!({ "value": tag }),
-            ),
-        )
-        .await;
-        assert_eq!(s, StatusCode::OK, "{b}");
+        f.agent_add_tag(asset, json!({ "value": tag })).await;
     }
     let (_, _, tags) = send(&f, get_req("/v1/tags", Some(&token), None)).await;
     assert_eq!(
@@ -172,12 +163,11 @@ async fn the_library_reads_carry_the_tag_facet_tag_times_and_the_editor_version(
         json!({ "asset_ids": [pine], "value": "needle" }),
     )
     .await;
-    // The same value in another namespace is one facet entry.
-    f.post(
-        &format!("/v1/assets/{oak}/tags"),
-        json!({ "namespace": "subject", "value": "needle" }),
-    )
-    .await;
+    // The same value in another namespace is one facet entry. (Until R21 this write was refused
+    // unseen — a new config's `extend_with_approval` — and its answer was not checked.)
+    f.open_vocabulary();
+    f.agent_add_tag(oak, json!({ "namespace": "subject", "value": "needle" }))
+        .await;
 
     let (s, _, counts) = send(
         &f,

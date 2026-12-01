@@ -21,7 +21,12 @@ except the attributed write, `write_tags`, which shipped 2026-09-11 (v1 plan S05
 > evidence answer is `denied` and names the missing consent. `write_tags`, `review_tags` and `propose_vocabulary_changes` also need the
 > **Agent producer** set in the same card (`agent_producer_id`, ENGINE-API §8.3; a setting since
 > 2026-12-01, R9), and each waits in the approval prompt, which shows its per-asset tag and caption
-> diff (UI-SPEC §11.6b). The *Interaction* steps below are the workflow those operations serve; "the
+> diff (UI-SPEC §11.6b). Since R21 (2026-12-01,
+> [ADR-0047](decisions/ADR-0047-an-agents-writes-and-runs-wait-for-the-person.md)) so does an
+> agent's one-tag `add_tag` — it is no way around the gate or the producer — and step 5's
+> `identify_asset` runs local models only: with cloud tagging on, the selected assets' tags stay
+> queued for the person's own Identify run, so the pilot's identification results are the local
+> taggers' (or none). The *Interaction* steps below are the workflow those operations serve; "the
 > stdio server", "`lodestash-desktop --mcp`" and the diagram describe v1.
 The user requested this design and plan, including search, single/list retrieval, evidence and
 file access, surgical Unity-package extraction, and LLM-authored tag updates.
@@ -116,7 +121,8 @@ an MCP endpoint. A local HTTP URL is reachable by a local host, not automaticall
 4. Read existing assignments and fetch `get_asset_evidence` per asset. Save this before-state and
    the actual previews, including limitations. Read `get_vocabulary` for applicable traits, usage
    notes, taxonomy and acceptance policy; preserve its revision.
-5. Run `identify_asset` on the same IDs using configured models and existing consent/budget controls.
+5. Run `identify_asset` on the same IDs using the configured local models (never the cloud tagger:
+   ADR-0047) and existing consent/budget controls.
    Poll its app-owned job, then independently read assignments again. This operation persists AI
    output today; it is not a dry-run suggestion tool. Refresh revisions after identification.
 6. Codex assesses evidence and assigned tags against the vocabulary. It proposes keep/reject

@@ -59,33 +59,111 @@ fn search_assets_returns_the_seeded_asset() {
     assert!(mcp.close().success());
 }
 
-/// The write and the read are separate calls: what `get_asset` shows is what the catalog holds,
-/// not an echo of the write's own answer.
+/// The same operation over REST, with the app's token: `(status, body)`.
+fn rest(app: &App, method: &str, path: &str, body: Option<&Value>) -> (u16, Value) {
+    let req = ureq::request(method, &format!("http://127.0.0.1:{}{path}", app.port))
+        .set("Authorization", &format!("Bearer {}", app.token));
+    let res = match body {
+        Some(b) => req.send_json(b.clone()),
+        None => req.call(),
+    };
+    let res = match res {
+        Ok(r) | Err(ureq::Error::Status(_, r)) => r,
+        Err(e) => panic!("{path}: {e}"),
+    };
+    let status = res.status();
+    (status, res.into_json().unwrap_or(Value::Null))
+}
+
+/// KANBAN R21, ADR-0047: an agent's `add_tag` waits for the person, over MCP as over REST — the
+/// same refusal while no producer is set, the same parked job, the same job read back on both
+/// planes — and a separate `get_asset` sees the tag only once it is approved, as the configured
+/// producer's. The write and the read are separate calls: what `get_asset` shows is what the
+/// catalog holds, not an echo of the write's own answer.
 #[test]
-fn add_tag_is_seen_by_a_separate_get_asset() {
+fn add_tag_parks_for_approval_and_a_separate_get_asset_sees_it_once_approved() {
     let (app, mut mcp) = connected();
-    // An upgraded config's policy (ADR-0033): `add_tag` writes any in-schema term.
-    app.state
-        .0
+    let engine = &app.state.0;
+    // An upgraded config's policy (ADR-0033), and no producer yet.
+    engine
         .config_store()
-        .update(|c| c.mcp_vocabulary_policy = "open".into())
+        .update(|c| {
+            c.mcp_vocabulary_policy = "open".into();
+            c.agent_producer_id = None;
+        })
         .unwrap();
-    let before = mcp.call("get_asset", json!({"id": app.asset}));
-    assert!(
-        !body(&before)["tags"].to_string().contains("rusty"),
-        "{before}"
-    );
+    let uri = format!("/v1/assets/{}/tags", app.asset);
+    let ask = json!({"asset_id": app.asset, "value": "rusty"});
+    let has_rusty = |mcp: &mut Mcp| {
+        let asset = mcp.call("get_asset", json!({"id": app.asset}));
+        body(&asset)["tags"]
+            .as_array()
+            .expect("tags")
+            .iter()
+            .any(|t| t["namespace"] == "free" && t["value"] == "rusty")
+    };
 
-    let wrote = mcp.call("add_tag", json!({"asset_id": app.asset, "value": "rusty"}));
-    assert_eq!(body(&wrote)["changed"], 1, "{wrote}");
-
-    let after = mcp.call("get_asset", json!({"id": app.asset}));
-    let tags = body(&after)["tags"].as_array().expect("tags");
-    assert!(
-        tags.iter()
-            .any(|t| t["namespace"] == "free" && t["value"] == "rusty"),
-        "{after}"
+    // No producer: refused alike on both planes, nothing parked.
+    let refused = mcp.call("add_tag", ask.clone());
+    assert_eq!(refused["isError"], true, "{refused}");
+    let (s, over_rest) = rest(&app, "POST", &uri, Some(&json!({"value": "rusty"})));
+    assert_eq!(
+        (s, &over_rest),
+        (409, &refused["structuredContent"]),
+        "one refusal, two planes"
     );
+    assert_eq!(over_rest["error"]["code"], "producer_not_configured");
+    engine
+        .config_store()
+        .update(|c| c.agent_producer_id = Some("codex@test".into()))
+        .unwrap();
+
+    // Parked alike: a job awaiting approval, nothing written.
+    let parked = body(&mcp.call("add_tag", ask.clone())).clone();
+    let (s, via_rest) = rest(&app, "POST", &uri, Some(&json!({"value": "rusty"})));
+    assert_eq!(s, 202, "{via_rest}");
+    for job in [&parked, &via_rest] {
+        assert_eq!(
+            (&job["kind"], &job["state"]),
+            (&json!("add_tag"), &json!("awaiting_approval")),
+            "{job}"
+        );
+    }
+    assert_eq!(parked["label"], via_rest["label"]);
+    assert!(!has_rusty(&mut mcp), "written before the person approved");
+    engine.deny_job(via_rest["job_id"].as_str().unwrap());
+
+    // The same job, read on both planes.
+    let id = parked["job_id"].as_str().unwrap();
+    let job = body(&mcp.call("get_job_status", json!({"job_id": id}))).clone();
+    let (s, job_rest) = rest(&app, "GET", &format!("/v1/jobs/{id}"), None);
+    assert_eq!((s, &job_rest), (200, &job), "one job, two planes");
+
+    // Approved: a separate read sees it, as the producer's.
+    app.state.approve_job(id);
+    let until = Instant::now() + STEP;
+    loop {
+        let job = body(&mcp.call("get_job_status", json!({"job_id": id}))).clone();
+        if job["state"] == "done" {
+            break;
+        }
+        assert!(
+            matches!(job["state"].as_str(), Some("queued" | "running")),
+            "{job}"
+        );
+        assert!(Instant::now() < until, "never ended: {job}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(has_rusty(&mut mcp));
+    let (_, detail) = rest(&app, "GET", &format!("/v1/assets/{}", app.asset), None);
+    let sources: Vec<&Value> = detail["tag_provenance"]
+        .as_array()
+        .expect("provenance")
+        .iter()
+        .filter(|t| t["value"] == "rusty")
+        .map(|t| &t["source"])
+        .collect();
+    assert_eq!(sources, vec!["ai:codex@test"], "{detail}");
 }
 
 /// A refusal from the app is a tool result with `isError` and the app's error envelope — a domain

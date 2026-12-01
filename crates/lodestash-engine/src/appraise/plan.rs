@@ -224,6 +224,14 @@ impl AppraisePlan {
             remeasure: true,
         }
     }
+
+    /// May this pass call the cloud tagger? Only the person's own (ADR-0047): a cloud pass bills
+    /// their key and sends their pictures, so it is always their explicit act — the Identify
+    /// screen's ✦ or **Identify**, behind its cost confirmation (AI-PIPELINE §5.1). An agent's
+    /// `identify_asset` and the idle lane run local models only.
+    pub fn may_use_cloud(&self) -> bool {
+        self.origin == Origin::User
+    }
 }
 
 /// What a pass reads besides the catalog.
@@ -438,7 +446,7 @@ fn run_stage(
                     drain_image_embeddings(cat, emb.as_ref(), scope, ws, cache, deadline, &env.ctl);
                 }
             }
-            Stage::Tags => tag::tag_stage(cat, scope, env, plan.budget),
+            Stage::Tags => tag::tag_stage(cat, scope, env, plan.budget, plan.may_use_cloud()),
             Stage::Promote => match cat.promote_statuses_within(scope) {
                 Ok(promoted) if promoted.is_empty() => {}
                 Ok(promoted) => {

@@ -1627,7 +1627,8 @@ oldest first; the window repaints itself when a request arrives rather than wait
 Approving or denying raises a toast. This is the desktop half of ENGINE-API's server-side
 confirmation gate.
 
-Agent tag writes (`write_tags`, ENGINE-API §8.3) wait on the same gate. The prompt lists, per
+Agent tag writes (`write_tags`, ENGINE-API §8.3, and an agent's one-tag `add_tag` — titled *…to
+add a tag* — since R21, ADR-0047) wait on the same gate. The prompt lists, per
 asset, that producer's current tags → the proposal, and any proposed caption, so the person
 approves what will actually be written. Approving never confirms an asset.
 

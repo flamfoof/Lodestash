@@ -46,6 +46,8 @@ mod tags;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_agent_writes;
+#[cfg(test)]
 mod tests_ai_match;
 #[cfg(test)]
 mod tests_connect;

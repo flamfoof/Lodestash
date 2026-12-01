@@ -973,9 +973,20 @@ agent ticks its own card, and no two batches in a wave share a file.
   ([pre-release review](reviews/2026-12-01-pre-release-review.md) S1): records keep no size or hash,
   undo `remove_file`s whatever is at the recorded path and Overwrite replaces it — so an edited copy,
   or the person's own file now at that name, is lost outside the Recycle Bin
-- [ ] **R21** Agent writes behave as the guide says (pre-release review S2, S3): `add_tag` is an
+- [x] **R21** Agent writes behave as the guide says (pre-release review S2, S3): `add_tag` is an
   ungated agent write under an upgraded profile's `open` vocabulary, and an agent's
-  `identify_asset` can start a billed cloud tagging run with no approval
+  `identify_asset` can start a billed cloud tagging run with no approval *(as built 2026-12-01,
+  [plan](superpowers/plans/2026-12-01-r21-agent-writes.md),
+  [ADR-0047](decisions/ADR-0047-an-agents-writes-and-runs-wait-for-the-person.md)): `add_tag` is
+  `Gated`; an agent's is a one-tag `write_tags` (`agent_add_tag` → `park_tag_batch`, job kind
+  `add_tag`) — the producer required and credited, the policy held, the revision pinned, the R9
+  prompt's preview, the allow-list re-checked at approval; the person's writes at once as before.
+  An agent's `identify_asset` never calls the cloud tagger (`AppraisePlan::may_use_cloud`): with
+  cloud tagging on its tag stage is left to the person's run, as the idle lane leaves it. MCP and
+  REST give the same refusal and the same job (`lodestash-mcp/tests/e2e.rs`); a counting loopback
+  endpoint sees no request from an agent's identify and one an asset from the person's
+  (`ops/tests_agent_writes.rs`); the app gate parks, denies and approves an `add_tag` over the real
+  `lodestash-mcp`.*
 - [ ] **R7** The owner's: the clean-VM run (M10), the real-profile rehearsal (M13), the Codex pilot
   (S8), then publishing
 

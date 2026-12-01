@@ -577,13 +577,7 @@ async fn undo_by_op_id_reverts_that_op_not_a_newer_agent_op() {
         )
         .await;
     let mine = w["op_id"].as_i64().unwrap();
-    let (s, b) =
-        l.f.post(
-            &format!("/v1/assets/{acorn}/tags"),
-            json!({ "value": "pine" }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{b}");
+    l.f.agent_add_tag(acorn, json!({ "value": "pine" })).await;
     let (_, history) = l.get("/v1/history").await;
     assert_ne!(
         history["undo"][0]["op_id"], mine,
