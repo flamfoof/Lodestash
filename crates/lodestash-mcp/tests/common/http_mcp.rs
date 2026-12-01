@@ -22,16 +22,31 @@ pub struct HttpMcp {
 
 impl HttpMcp {
     pub fn spawn(handshake: &Path, app: &Path, token: Option<&str>) -> Result<HttpMcp, Child> {
+        HttpMcp::spawn_admitting(handshake, app, token, None)
+    }
+
+    /// [`Self::spawn`], admitting the agent destinations' own `destinations` too (ADR-0044), as
+    /// the app hands them over: comma-separated in `LODESTASH_MCP_DESTINATION_TOKENS`.
+    pub fn spawn_admitting(
+        handshake: &Path,
+        app: &Path,
+        token: Option<&str>,
+        destinations: Option<&str>,
+    ) -> Result<HttpMcp, Child> {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_lodestash-mcp"));
         cmd.args(["--http", "0"])
             .env("LODESTASH_ENGINE_JSON", handshake)
             .env("LODESTASH_APP", app)
             .env_remove("LODESTASH_MCP_TOKEN")
+            .env_remove("LODESTASH_MCP_DESTINATION_TOKENS")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
         if let Some(token) = token {
             cmd.env("LODESTASH_MCP_TOKEN", token);
+        }
+        if let Some(destinations) = destinations {
+            cmd.env("LODESTASH_MCP_DESTINATION_TOKENS", destinations);
         }
         let mut child = cmd.spawn().expect("spawn lodestash-mcp --http");
         let stdout = child.stdout.take().unwrap();
@@ -71,6 +86,21 @@ impl HttpMcp {
         (status, serde_json::from_str(&json).ok())
     }
 
+    /// One JSON-RPC request with `bearer` in place of the server's token: the HTTP status and the
+    /// JSON body, if it had one.
+    #[allow(dead_code)]
+    pub fn request_as(
+        &self,
+        bearer: &str,
+        id: i64,
+        method: &str,
+        params: Value,
+    ) -> (u16, Option<Value>) {
+        let body = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        let (status, json) = self.exchange_as(bearer, method, &body.to_string());
+        (status, serde_json::from_str(&json).ok())
+    }
+
     fn request_text(&self, method: &str, body: &str) -> Value {
         let (status, json) = self.exchange(method, body);
         assert_eq!(status, 200, "{method}: {json}");
@@ -78,6 +108,10 @@ impl HttpMcp {
     }
 
     fn exchange(&self, method: &str, body: &str) -> (u16, String) {
+        self.exchange_as(TOKEN, method, body)
+    }
+
+    fn exchange_as(&self, bearer: &str, method: &str, body: &str) -> (u16, String) {
         let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
         stream.set_read_timeout(Some(STEP)).unwrap();
         let version = if method == "initialize" {
@@ -87,7 +121,7 @@ impl HttpMcp {
         };
         write!(
             stream,
-            "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {TOKEN}\r\n\
+            "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {bearer}\r\n\
              Content-Type: application/json\r\nAccept: application/json, text/event-stream\r\n\
              {version}Connection: close\r\nContent-Length: {}\r\n\r\n{body}",
             self.port,

@@ -203,6 +203,9 @@ const PAGES = [
   screen("settings-mcp-nobytes", "#settings-mcp-nobytes", "settings+mcp+nobytes"),
   // …with a second destination (drawn 2026-11-26; plan 2026-11-26-v2-designs-3 §6).
   screen("settings-mcp-two", "#settings-mcp-two", "settings+mcp+two"),
+  // …ALLOWED ACTIONS' Read-only pressed, and a destination with its own token (R14; plan 2026-12-01-r14-agent-safety).
+  screen("settings-mcp-readonly", "#settings-mcp-readonly", "settings+mcp+readonly"),
+  screen("settings-mcp-token", "#settings-mcp-token", "settings+mcp+token"),
   // IDENTIFY PROFILE's local models and the destructive confirm (drawn 2026-11-25; plan 2026-11-25-v2-conform-4 §3).
   screen("settings-models", "#settings-models", "settings+models"),
   screen("settings-models-ask", "#settings-models-ask", "settings+models+ask"),

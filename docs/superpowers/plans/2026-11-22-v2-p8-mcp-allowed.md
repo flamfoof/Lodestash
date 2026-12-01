@@ -81,8 +81,11 @@ server.
 
 1. **Listed or hidden?** Built as listed-and-refused (above). Hiding would need `lodestash-mcp` to
    ask the app on every `tools/list` and would still leave a stale list in a host that cached it.
-2. **A bulk switch** ("all read-only", "none"): not in the spec; one row per tool is what card 178
-   asks for. Easy to add as a third `Ui` operation if 27 rows prove tedious.
+2. ~~**A bulk switch** ("all read-only", "none"): not in the spec; one row per tool is what card 178
+   asks for. Easy to add as a third `Ui` operation if 27 rows prove tedious.~~ **Decided
+   2026-11-30** ([ADR-0039](../../decisions/ADR-0039-release-1-0-scope.md) §7) as one "Read-only"
+   preset beside the rows; **built 2026-12-01** ([R14](2026-12-01-r14-agent-safety.md) §1) — UI
+   only, one `update_settings` write, no new operation, the toast's Undo.
 
 ## As built (2026-11-22)
 

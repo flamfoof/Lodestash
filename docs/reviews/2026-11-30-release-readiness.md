@@ -498,11 +498,11 @@ None of the four blocks release.
 | L4 | GPU tiers: DirectML/CUDA execution providers and per-tier model sets (UI-SPEC §11.2) | AI-MODELS-BY-GPU | L |
 | L5 | The UnityPy sidecar for compiled bundles | TECH-STACK §3, README | L |
 | L6 | Long-tail previews: KTX2/ASTC/PVR/CRN, `.kra`/`.pdn`/`.aseprite`, `.blend`, MaterialX (catalogued by `detect.rs`, not drawn) | `crates/lodestash-ingest/src/raster.rs` | M each |
-| L7 | A credential per agent destination; textured evidence views | HANDOFF §5 "Left by the merged slices" | M |
+| L7 | ~~A credential per agent destination~~ (built 2026-12-01, R14, [ADR-0044](../decisions/ADR-0044-a-token-per-agent-destination.md)); textured evidence views | HANDOFF §5 "Left by the merged slices" | M |
 | L8 | The contract gate's steps 2 and 3 (screenshot baseline, side-by-side report) | spec §10.4 | M |
 | L9 | Credits/attribution export; Unity account sync (★ MX) | ROADMAP P7, MILESTONES | M / L |
 | L10 | Models and caches in Local, not Roaming, AppData (with a one-time move) | `models.rs:345`, `paths.rs:93` | S |
-| L11 | MCP HTTP beyond loopback (TLS, OAuth); ALLOWED ACTIONS' read-only preset | MCP HTTP plan | L / S |
+| L11 | MCP HTTP beyond loopback (TLS, OAuth); ~~ALLOWED ACTIONS' read-only preset~~ (built 2026-12-01, R14) | MCP HTTP plan | L / S |
 | L12 | Housekeeping: the untracked stray `$null` file at the repository root | `git status` | S |
 
 ---

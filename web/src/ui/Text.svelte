@@ -24,6 +24,9 @@
    * - `code` — a file name or path inside running text: mono, in the text colour, at its line's size;
    * - `state` / `state-on` — what a group of settings comes to, under it ("Agents get metadata
    *   only…"): 11 px, dim — arcane when it lets something happen.
+   * - `secret` / `secret-none` — a token in a well, beside its buttons (an agent destination's own
+   *   access token): 11 px mono, one line cut with an ellipsis — bright gold, or dim when there is
+   *   none;
    * - `explain` / `explain-warning` — a sentence that explains what is beside it, or a verdict (Locate…'s
    *   note and the engine's answer): 11 px, a block, slate — amber when it refuses.
    * `center` centres a block variant in its container (a caption under a full-width button).
@@ -37,7 +40,7 @@
     children,
     ...rest
   }: HTMLAttributes<HTMLSpanElement> & {
-    variant?: "explain" | "explain-warning" | "label" | "selection" | "hint" | "count" | "prefix" | "note" | "accent" | "empty" | "nothing" | "warning" | "refusal" | "caption" | "lead" | "code" | "state" | "state-on";
+    variant?: "explain" | "explain-warning" | "label" | "selection" | "hint" | "count" | "prefix" | "note" | "accent" | "empty" | "nothing" | "warning" | "refusal" | "caption" | "lead" | "code" | "state" | "state-on" | "secret" | "secret-none";
     center?: boolean;
     wrap?: boolean;
     children: Snippet;
@@ -148,6 +151,21 @@
   .state-on {
     font-size: var(--fs-11);
     color: var(--ls-arcane);
+  }
+
+  .secret,
+  .secret-none {
+    display: block;
+    overflow: hidden;
+    font-family: var(--ff-mono);
+    font-size: var(--fs-11);
+    color: var(--ls-gold-bright);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .secret-none {
+    color: var(--ls-text-dim);
   }
 
   .explain,

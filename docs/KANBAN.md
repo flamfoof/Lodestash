@@ -878,6 +878,22 @@ agent ticks its own card, and no two batches in a wave share a file.
   installing SigLIP after a library was tagged by name, most of the library keeps its old vectors and
   tags. Re-queue every asset whose stored vector or tags are of another model (or none), at the
   polite/brisk pace (ADR-0042), and say so in Settings' model row
+- [x] **R14** Agent safety from the release review: ALLOWED ACTIONS' read-only preset (L11,
+  ADR-0039 §7) and a credential per agent destination (L7) *(drawn and built 2026-12-01,
+  [plan](superpowers/plans/2026-12-01-r14-agent-safety.md),
+  [ADR-0044](decisions/ADR-0044-a-token-per-agent-destination.md)): **◇ Read-only** beside ALLOWED
+  ACTIONS switches off, in one `update_settings` write, every tool whose catalog effect is not
+  `read` (`readOnlyPreset`), never a read on, with the toast's Undo. Each destination can hold its
+  own token (`lode-dst-…`; `regenerate_destination_token`, `reveal_destination_token`,
+  `revoke_destination_token`, `Ui`): kept in Credential Manager as
+  `mcp_destination_token.<id>.Lodestash` on the person's profile, handed to the `--http` child
+  (`LODESTASH_MCP_DESTINATION_TOKENS`) or set by a stdio host (`LODESTASH_DESTINATION_TOKEN`),
+  forwarded as `X-Lodestash-Destination-Token`; the app compares it in constant time and answers
+  that destination's consent alone (`Caller::Destination`, `egress::agent_may_receive_as`), a token
+  it no longer holds `401`; removing the destination deletes it; `redact` knows the prefix; the
+  uninstall hook enumerates `mcp_destination_token.*` with `CredEnumerateW`
+  (`nsis-hooks.test.mjs` builds and runs it on test credentials). States `settings+mcp+readonly`,
+  `settings+mcp+token`.*
 - [ ] **R7** The owner's: the clean-VM run (M10), the real-profile rehearsal (M13), the Codex pilot
   (S8), then publishing
 

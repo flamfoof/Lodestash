@@ -20,7 +20,10 @@
    * `settings+mcp+review`, `+remote`, `+nobytes`): **Review →** pressed (the focus on the name), the
    * destination marked ☁ Remote, or the master switch off. What agents receive is worked out here
    * as the engine does it (`egress::agent_may_receive`: every destination's consent, no audio
-   * while one is remote).
+   * while one is remote). `bytes="token"` is that destination given its own access token (contract
+   * state `settings+mcp+token`, ADR-0044): dots, Show, ⧉ Copy, ↻ Regenerate, Revoke. `preset`
+   * presses ALLOWED ACTIONS' **◇ Read-only** on mount (`settings+mcp+readonly`, R14): the sample's
+   * tools that write go off, the reads stay.
    *
    * `local` is IDENTIFY PROFILE's LOCAL MODELS on the prototype's two (contract states
    * `settings+models`, `+ask`, `+none`): both installed; Remove models… pressed — the destructive
@@ -55,7 +58,8 @@
     drawn = false,
     cloud,
     at,
-  }: { mcp?: boolean; bytes?: "review" | "remote" | "nobytes" | "two"; local?: "installed" | "ask" | "none"; lost?: "open" | "locate" | "verdict" | "refused"; moved?: "open" | "verdict"; drawn?: boolean; cloud?: "tested"; at?: string } = $props();
+    preset,
+  }: { mcp?: boolean; bytes?: "review" | "remote" | "nobytes" | "two" | "token"; preset?: "readonly"; local?: "installed" | "ask" | "none"; lost?: "open" | "locate" | "verdict" | "refused"; moved?: "open" | "verdict"; drawn?: boolean; cloud?: "tested"; at?: string } = $props();
 
   const shell: ShellData = { ...shellData(), route: "settings" };
   // svelte-ignore state_referenced_locally
@@ -94,7 +98,7 @@
   // svelte-ignore state_referenced_locally
   const CARRIED: AgentDestination = { id: "carried-over", name: "", remote: false, visual_bytes: true, audio_bytes: true, carried_over: true };
   // svelte-ignore state_referenced_locally
-  const destinations: AgentDestination[] = bytes === "remote" ? [{ ...CARRIED, remote: true, audio_bytes: false, carried_over: false }] : bytes === "two" ? [CARRIED, { id: "second", name: "", remote: false, visual_bytes: false, audio_bytes: false, carried_over: false }] : [CARRIED];
+  const destinations: AgentDestination[] = bytes === "remote" ? [{ ...CARRIED, remote: true, audio_bytes: false, carried_over: false }] : bytes === "two" ? [CARRIED, { id: "second", name: "", remote: false, visual_bytes: false, audio_bytes: false, carried_over: false }] : bytes === "token" ? [{ ...CARRIED, own_token: true }] : [CARRIED];
   // svelte-ignore state_referenced_locally
   let settings = $state<Settings>({ auto_identify: true, auto_purge_preview_cache: true, cache_extracted: false, cap_kb: 10240, confirm_before_trash: true, l_kb: 4096, m_kb: 1024, xl_kb: 8192, mcp_disabled_tools: [], preview_cache_cap_gb: 8, preview_quality: "medium", skip_onboarding: true, watch_sources: true, api_base_url: cloud === "tested" ? "http://localhost:11434/v1" : "", api_model: cloud === "tested" ? "llava" : null, api_key_configured: false, api_max_per_run: 0, api_tagging_enabled: cloud === "tested", remote_image_bytes: false, mcp_bytes_enabled: bytes !== "nobytes", mcp_http_enabled: mcp, mcp_http_port: 4319, mcp_vocabulary_policy: "extend_with_approval", agent_destinations: destinations });
   /** The engine's answer, `agent_bytes_released`. */
@@ -107,6 +111,7 @@
   onMount(() => {
     if (local === "ask") [...document.querySelectorAll<HTMLButtonElement>("[data-settings-models] button")].find((b) => b.textContent?.trim() === "Remove models…")?.click();
     if (bytes === "review") [...document.querySelectorAll<HTMLButtonElement>("[data-mcp-carried] button")].find((b) => b.textContent?.trim() === "Review →")?.click();
+    if (preset === "readonly") document.querySelector<HTMLButtonElement>("[data-mcp-readonly]")?.click();
     if (at) document.querySelector<HTMLElement>(`[data-anchor="${at}"]`)?.scrollIntoView({ block: "start" });
   });
   // svelte-ignore state_referenced_locally
@@ -185,6 +190,10 @@
     mcp={status}
     mcpTools={tools}
     onmcptool={(name, on) => (tools = tools.map((t) => (t.name === name ? { ...t, enabled: on } : t)))}
+    onmcpreadonly={() => (tools = tools.map((t) => (t.effect === "read" ? t : { ...t, enabled: false })))}
+    ondestinationtoken={(d, action) => {
+      if (action === "create" || action === "revoke") settings = { ...settings, agent_destinations: (settings.agent_destinations ?? []).map((x) => (x.id === d.id ? { ...x, own_token: action === "create" } : x)) };
+    }}
     bridge={{ live: true, port: 51234, token_set: true, tools_enabled: 24, tools_total: 24, bytes_released: false }}
     onwatch={(s, on) => (sources = sources.map((x) => (x.id === s.id ? { ...x, watch_enabled: on, state: on ? "available" : "paused" } : x)))}
     onsettings={(patch) => (settings = { ...settings, ...patch })}

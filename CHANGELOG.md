@@ -48,7 +48,11 @@ The first release. Windows x64, MIT licence.
   would write, tag by tag. The tags an agent writes are recorded under the *Agent producer* you name
   in Settings. By default an agent gets metadata only, and
   previews or files go only to the destinations you name. An optional Streamable HTTP endpoint
-  serves on this PC only, behind an access token.
+  serves on this PC only, behind an access token. *Read-only* switches off every tool that changes
+  the library in one press, with Undo. A destination can have **its own access token**: the host
+  holding it gets exactly that destination's consent, and loses its access when you revoke the
+  token or remove the destination. The uninstaller's *Delete the application data* removes these
+  tokens too.
 - **Settings → ABOUT**: the version, the folders your data is in, the licences, and links to the
   user guide and these notes. Logs are kept for seven days (`%LOCALAPPDATA%\Lodestash\logs`), with no
   tokens or keys in them, and a crash is recorded there.

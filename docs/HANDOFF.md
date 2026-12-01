@@ -210,8 +210,8 @@ and MCP over HTTP ([transport](superpowers/plans/2026-11-22-v2-p8-mcp-http.md),
 - **Left by the merged slices**, worth a card each when picked up: ~~a near duplicate group's
   percentage~~ (built, [designs 12](superpowers/plans/2026-11-30-v2-designs-12.md) §1) and ~~Compare beyond the Library~~ (conform 1; built on Favorites and Identify, [designs 10](superpowers/plans/2026-11-30-v2-designs-10.md)); ~~the match chip on AI results — no score on
   the wire~~ ([designs 7](superpowers/plans/2026-11-30-v2-designs-7.md) *Not done*; built, [designs 13](superpowers/plans/2026-11-30-v2-designs-13.md) — the match defined as a share of the best result's fused score, [ADR-0037](decisions/ADR-0037-an-ai-match-is-a-share-of-the-best.md)); ~~the palette's
-  tags as `namespace:value`~~ (conform 2; built, [designs 10](superpowers/plans/2026-11-30-v2-designs-10.md)); a credential per
-  agent destination (byte consent); ~~a material's shader ball and an archive's model in the orbit
+  tags as `namespace:value`~~ (conform 2; built, [designs 10](superpowers/plans/2026-11-30-v2-designs-10.md)); ~~a credential per
+  agent destination (byte consent)~~ (built, [R14](superpowers/plans/2026-12-01-r14-agent-safety.md), [ADR-0044](decisions/ADR-0044-a-token-per-agent-destination.md)); ~~a material's shader ball and an archive's model in the orbit
   viewport~~ (orbit viewport; built, [designs 11](superpowers/plans/2026-11-30-v2-designs-11.md) — and a sealed pack's entry with no asset, orbited untextured from `package_entry_mesh` in [designs 14](superpowers/plans/2026-11-30-v2-designs-14.md) §3); textured evidence views (MCP asset analysis); ~~the AI result header
   and `✦ NN%`~~ (V2-ST, ADR-0029; built, designs 13 — and its *Not done*, ~~sort while AI ranks~~ and ~~§5B's "or nothing"~~, built in designs 14, [ADR-0038](decisions/ADR-0038-an-ai-search-can-find-nothing-close.md)); ~~a missing file's last-seen time~~ (closed: the owner's drawing states none, [designs 10](superpowers/plans/2026-11-30-v2-designs-10.md) §4) and
   ~~Retarget… from Quick Look~~ (built, [designs 10](superpowers/plans/2026-11-30-v2-designs-10.md); unreachable files); ~~a hand bulk relink of a sub-folder~~ (onboarding
@@ -242,7 +242,7 @@ recommended option while away ([ADR-0039](decisions/ADR-0039-release-1-0-scope.m
 [release-readiness review](reviews/2026-11-30-release-readiness.md) §5): one CPU model set for 1.0;
 no browser-origin allow-list for MCP over HTTP; claim MCP 2026-07-28 once `rmcp` validates its
 headers; no non-Windows credential store in 1.0 (Windows-only release); ALLOWED ACTIONS'
-read-only preset later. The release itself: Windows x64, MIT, 1.0.0, GitHub Releases, unsigned
+read-only preset later (built after all, R14, 2026-12-01). The release itself: Windows x64, MIT, 1.0.0, GitHub Releases, unsigned
 until a certificate exists, Level 1 ships and the Unity plugin is 1.1. The release work is the
 **Release 1.0** lane in [`KANBAN.md`](KANBAN.md). Publishing stays the owner's act.
 
@@ -254,7 +254,8 @@ until a certificate exists, Level 1 ships and the Unity plugin is 1.1. The relea
   security boundary, and a destination so marked never gets audio; enforced by the engine on every
   agent byte path, fail closed; agents can neither read nor change it. *Built 2026-11-23*
   ([ADR-0032](decisions/ADR-0032-agent-destination-consent.md); the destination a request comes
-  from cannot be established, so the most restrictive consent applies; the card section's drawing
+  from cannot be established, so the most restrictive consent applies — until a destination holds
+  its own token, [ADR-0044](decisions/ADR-0044-a-token-per-agent-destination.md), 2026-12-01; the card section's drawing
   is the designer's, DEVIATIONS until then). Before the pilot, the person adds a destination for
   the host with Pictures consent — the switch alone no longer releases anything.
 

@@ -41,8 +41,9 @@ fn fake_server() {
         .cloned()
         .unwrap_or_default();
     let token = std::env::var(TOKEN_ENV).unwrap_or_default();
+    let destinations = std::env::var(DESTINATION_TOKENS_ENV).unwrap_or_else(|_| "-".into());
     let pid = std::process::id();
-    note(&out, &format!("start {pid} {port} {token}"));
+    note(&out, &format!("start {pid} {port} {token} {destinations}"));
     match mode.to_str() {
         Some("die") => {
             eprintln!(
@@ -109,10 +110,12 @@ fn fake(mode: &str, out: &Path) -> McpLaunch {
     }
 }
 
-/// What the stand-ins noted: `(pid, port, token)` per start, and the pids that left.
+/// What the stand-ins noted: `(pid, port, token)` per start, the agent destinations' tokens it
+/// was given (comma-separated, `-` for none), and the pids that left.
 #[derive(Debug, Default)]
 struct Notes {
     starts: Vec<(u32, u16, String)>,
+    destinations: Vec<String>,
     left: Vec<u32>,
 }
 
@@ -121,11 +124,14 @@ fn notes(out: &Path) -> Notes {
     for line in std::fs::read_to_string(out).unwrap_or_default().lines() {
         let parts: Vec<&str> = line.split(' ').collect();
         match parts.as_slice() {
-            ["start", pid, port, token] => n.starts.push((
-                pid.parse().unwrap(),
-                port.parse().unwrap_or(0),
-                token.to_string(),
-            )),
+            ["start", pid, port, token, destinations] => {
+                n.starts.push((
+                    pid.parse().unwrap(),
+                    port.parse().unwrap_or(0),
+                    token.to_string(),
+                ));
+                n.destinations.push(destinations.to_string());
+            }
             ["left", pid] => n.left.push(pid.parse().unwrap()),
             _ => {}
         }
@@ -275,6 +281,157 @@ fn regenerating_restarts_the_server_on_the_new_token() {
         changes.take_pending().config_gen > before,
         "the restart is announced"
     );
+
+    engine.stop_mcp_server();
+    all_left(&out);
+}
+
+/// ADR-0044: a destination's own token reaches the running server — which restarts to admit it,
+/// and again when it is replaced or taken away — in the child's environment only; removing the
+/// destination takes the token out of the next start, and out of the store.
+#[test]
+fn a_destinations_token_restarts_the_server_and_reaches_only_its_environment() {
+    use lodestash_protocol::dto::{AgentDestination, DestinationArgs};
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("fake.log");
+    let engine = engine(dir.path());
+    let vault = crate::secrets::MemoryVault::default();
+    let vault = Arc::new(vault);
+    struct Shared(Arc<crate::secrets::MemoryVault>);
+    impl crate::secrets::SecretVault for Shared {
+        fn load(&self, name: &str) -> Option<String> {
+            self.0.load(name)
+        }
+        fn store(&self, name: &str, secret: &str) -> bool {
+            self.0.store(name, secret)
+        }
+        fn clear(&self, name: &str) {
+            self.0.clear(name)
+        }
+    }
+    engine.set_destination_token_vault(Box::new(Shared(vault.clone())));
+    let host = |id: &str| AgentDestination {
+        id: id.into(),
+        name: format!("host {id}"),
+        remote: false,
+        visual_bytes: true,
+        audio_bytes: false,
+        carried_over: false,
+        own_token: false,
+    };
+    engine
+        .config_store()
+        .update(|c| c.agent_destinations = Some(vec![host("d1"), host("d2")]))
+        .unwrap();
+    engine.attach_mcp_server(fake("listen", &out));
+    switch(&engine, true, 47_318);
+    until("listening", || {
+        state_of(&engine) == McpServerState::Listening
+    });
+    assert_eq!(notes(&out).destinations, ["-"], "none yet");
+
+    let args = |id: &str| DestinationArgs {
+        destination_id: id.into(),
+    };
+    engine
+        .regenerate_destination_token(&Caller::Ui, args("d1"))
+        .expect("made");
+    let first = engine
+        .reveal_destination_token(&Caller::Ui, args("d1"))
+        .unwrap()
+        .token;
+    until("a second start", || notes(&out).starts.len() == 2);
+    assert_eq!(notes(&out).destinations[1], first);
+    assert!(
+        engine
+            .config_store()
+            .settings()
+            .agents
+            .agent_destinations
+            .unwrap()[0]
+            .own_token
+    );
+
+    engine
+        .regenerate_destination_token(&Caller::Ui, args("d2"))
+        .unwrap();
+    let second = engine
+        .reveal_destination_token(&Caller::Ui, args("d2"))
+        .unwrap()
+        .token;
+    until("a third start", || notes(&out).starts.len() == 3);
+    let mut both = notes(&out).destinations[2]
+        .split(',')
+        .map(str::to_string)
+        .collect::<Vec<_>>();
+    both.sort();
+    let mut want = vec![first.clone(), second.clone()];
+    want.sort();
+    assert_eq!(both, want);
+
+    // Nowhere else: not this process's environment, the config file, the settings or status.
+    assert!(std::env::var_os(DESTINATION_TOKENS_ENV).is_none());
+    let config = std::fs::read_to_string(engine.config().config_path()).unwrap();
+    for answer in [
+        config,
+        serde_json::to_string(&engine.config_store().settings()).unwrap(),
+        serde_json::to_string(&engine.mcp_server().status()).unwrap(),
+    ] {
+        assert!(!answer.contains(&first) && !answer.contains(&second));
+    }
+
+    // d1 removed from the list: its token leaves the next start and the store.
+    engine
+        .config_store()
+        .update(|c| {
+            c.agent_destinations = Some(
+                vec![host("d2")]
+                    .into_iter()
+                    .map(|d| AgentDestination {
+                        own_token: true,
+                        ..d
+                    })
+                    .collect(),
+            )
+        })
+        .unwrap();
+    until("a fourth start", || notes(&out).starts.len() == 4);
+    assert_eq!(notes(&out).destinations[3], second);
+    assert!(vault.load("d1").is_none());
+    assert_eq!(vault.load("d2").as_deref(), Some(second.as_str()));
+    assert_eq!(engine.agent_destination(&first), None);
+    assert_eq!(
+        engine
+            .agent_destination(&second)
+            .map(|d| d.as_str().to_string()),
+        Some("d2".to_string())
+    );
+
+    // Taken away: the next start has none, and the store holds none.
+    engine
+        .revoke_destination_token(&Caller::Ui, args("d2"))
+        .unwrap();
+    until("a fifth start", || notes(&out).starts.len() == 5);
+    assert_eq!(notes(&out).destinations[4], "-");
+    assert!(vault.load("d2").is_none());
+    let err = engine
+        .reveal_destination_token(&Caller::Ui, args("d2"))
+        .unwrap_err();
+    assert_eq!(err.code, codes::NOT_FOUND);
+    // An agent may do none of it.
+    for refused in [
+        engine
+            .reveal_destination_token(&Caller::Agent, args("d2"))
+            .err(),
+        engine
+            .regenerate_destination_token(&Caller::Agent, args("d2"))
+            .err(),
+        engine
+            .revoke_destination_token(&Caller::Agent, args("d2"))
+            .err(),
+    ] {
+        assert_eq!(refused.map(|e| e.code), Some(codes::DENIED.to_string()));
+    }
 
     engine.stop_mcp_server();
     all_left(&out);

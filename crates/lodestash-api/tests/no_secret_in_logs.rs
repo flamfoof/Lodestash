@@ -1,7 +1,7 @@
 //! The session cookie is a credential: it appears in the one `Set-Cookie` that issues it and
 //! nowhere else — not in a response body, not in a log line (v2 plan Task 3.2). Nor does any other
-//! secret reach a log: the handshake's bearer token, the sign-in code, the MCP access token, the
-//! cloud API key — not in what the code logs (the capture, unscrubbed), and not in the log file
+//! secret reach a log: the handshake's bearer token, the sign-in code, the MCP access token, an
+//! agent destination's own token (ADR-0044), the cloud API key — not in what the code logs (the capture, unscrubbed), and not in the log file
 //! the app keeps (release review M8: `lodestash_log::file_writer`, the writer the desktop and
 //! `lodestash-mcp` install). Its own test binary, because it installs the process's log
 //! subscriber, at the most verbose level, and serves a real listener so the HTTP stack's own
@@ -161,6 +161,52 @@ fn the_cookie_is_never_in_a_body_or_a_log_line() {
         .unwrap_or_else(|| panic!("no token in {revealed}"))
         .to_string();
     assert!(mcp_token.len() >= 32, "{mcp_token}");
+    // An agent destination's own token (ADR-0044): made, shown to the session, then presented on
+    // an agent request beside the bearer — and once more after it was replaced, refused.
+    f.set_destinations(vec![common::test_destination()]);
+    let regenerated = http(
+        port,
+        with_cookie(
+            "POST",
+            "/v1/settings/mcp/destinations/test/token/regenerate",
+            &origin,
+        ),
+    );
+    assert!(regenerated.starts_with("HTTP/1.1 200"), "{regenerated}");
+    let shown = http(
+        port,
+        with_cookie("POST", "/v1/settings/mcp/destinations/test/token", &origin),
+    );
+    let destination_token = shown
+        .split("\"token\":\"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .unwrap_or_else(|| panic!("no token in {shown}"))
+        .to_string();
+    assert!(destination_token.starts_with("lode-dst-"), "{shown}");
+    let as_destination = |token: &str| {
+        http(
+            port,
+            format!(
+                "GET /v1/server-info HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {bearer}\r\n\
+                 X-Lodestash-Destination-Token: {token}\r\nConnection: close\r\n\r\n"
+            ),
+        )
+    };
+    let identified = as_destination(&destination_token);
+    assert!(identified.starts_with("HTTP/1.1 200"), "{identified}");
+    assert!(!identified.contains(&destination_token), "{identified}");
+    http(
+        port,
+        with_cookie(
+            "POST",
+            "/v1/settings/mcp/destinations/test/token/regenerate",
+            &origin,
+        ),
+    );
+    let refused = as_destination(&destination_token);
+    assert!(refused.starts_with("HTTP/1.1 401"), "{refused}");
+    assert!(!refused.contains(&destination_token), "{refused}");
     let api_key = "sk-lodestash-test-0123456789abcdef";
     let current = http(port, with_cookie("GET", "/v1/settings", ""));
     let mut settings: serde_json::Value =
@@ -201,6 +247,10 @@ fn the_cookie_is_never_in_a_body_or_a_log_line() {
         assert!(!text.contains(&code), "the sign-in code is in {what}");
         assert!(!text.contains(&bearer), "the bearer token is in {what}");
         assert!(!text.contains(&mcp_token), "the MCP token is in {what}");
+        assert!(
+            !text.contains(&destination_token),
+            "a destination's token is in {what}"
+        );
         assert!(!text.contains(api_key), "the API key is in {what}");
     }
 }

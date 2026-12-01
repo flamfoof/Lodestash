@@ -1,5 +1,6 @@
-//! Where a secret rests outside `config.json`: the cloud API key (AI-PIPELINE §5.1) and the MCP
-//! server's access token (UI-SPEC §11.5).
+//! Where a secret rests outside `config.json`: the cloud API key (AI-PIPELINE §5.1), the MCP
+//! server's access token (UI-SPEC §11.5) and each agent destination's own token (ADR-0044,
+//! [`SecretVault`]).
 //!
 //! The person's own profile keeps them in the OS credential store ([`OsCredential`]: Windows
 //! Credential Manager via `keyring`, one entry per secret under the service `Lodestash`). Any other
@@ -67,6 +68,121 @@ impl SecretStore for OsCredential {
     }
 
     fn clear(&self) {}
+}
+
+/// Many secrets of one kind, each under a name — the agent destinations' own tokens (ADR-0044),
+/// one per destination id. Failure-tolerant like [`SecretStore`].
+pub trait SecretVault: Send + Sync {
+    fn load(&self, name: &str) -> Option<String>;
+    /// Store `secret` under `name`; `true` only when it was written.
+    fn store(&self, name: &str, secret: &str) -> bool;
+    fn clear(&self, name: &str);
+}
+
+/// The OS credential store's entries for agent destinations' tokens: one generic credential per
+/// destination, user `mcp_destination_token.<id>` under the service `Lodestash` — so the target
+/// name `keyring` gives it is `mcp_destination_token.<id>.Lodestash`. A destination id is
+/// `[A-Za-z0-9_-]{1,32}` (`DestinationId`), so every such name starts with
+/// [`DESTINATION_TOKEN_PREFIX`] and ends `.Lodestash`: what the uninstaller enumerates
+/// (`crates/lodestash-desktop/nsis/hooks.nsh`, `CredEnumerateW` on the prefix).
+pub(crate) struct OsVault {
+    #[cfg_attr(not(windows), allow(dead_code))]
+    service: String,
+}
+
+/// The user-name prefix of every agent destination token's credential (ADR-0044).
+pub const DESTINATION_TOKEN_PREFIX: &str = "mcp_destination_token.";
+
+impl OsVault {
+    /// The app's own entries.
+    pub(crate) fn destinations() -> Self {
+        Self {
+            service: "Lodestash".into(),
+        }
+    }
+
+    /// Entries under another service — a test's own, which it removes, never the app's.
+    #[cfg(test)]
+    pub(crate) fn under(service: &str) -> Self {
+        Self {
+            service: service.into(),
+        }
+    }
+
+    #[cfg(windows)]
+    fn entry(&self, name: &str) -> Option<keyring::Entry> {
+        keyring::Entry::new(&self.service, &format!("{DESTINATION_TOKEN_PREFIX}{name}")).ok()
+    }
+}
+
+#[cfg(windows)]
+impl SecretVault for OsVault {
+    fn load(&self, name: &str) -> Option<String> {
+        self.entry(name).and_then(|e| e.get_password().ok())
+    }
+
+    fn store(&self, name: &str, secret: &str) -> bool {
+        self.entry(name)
+            .is_some_and(|e| e.set_password(secret).is_ok())
+    }
+
+    fn clear(&self, name: &str) {
+        if let Some(e) = self.entry(name) {
+            let _ = e.delete_credential();
+        }
+    }
+}
+
+#[cfg(not(windows))]
+impl SecretVault for OsVault {
+    fn load(&self, _: &str) -> Option<String> {
+        None
+    }
+
+    fn store(&self, _: &str, _: &str) -> bool {
+        false // no OS store wired for this platform
+    }
+
+    fn clear(&self, _: &str) {}
+}
+
+/// Named secrets held for as long as this process runs, and written nowhere.
+#[derive(Default)]
+pub struct MemoryVault(Mutex<std::collections::BTreeMap<String, String>>);
+
+impl SecretVault for MemoryVault {
+    fn load(&self, name: &str) -> Option<String> {
+        self.0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(name)
+            .cloned()
+    }
+
+    fn store(&self, name: &str, secret: &str) -> bool {
+        self.0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(name.to_string(), secret.to_string());
+        true
+    }
+
+    fn clear(&self, name: &str) {
+        self.0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(name);
+    }
+}
+
+/// Are `a` and `b` the same secret? Every byte of the longer is read whatever they hold, so the
+/// time taken says nothing about where they first differ.
+pub fn same_secret(a: &[u8], b: &[u8]) -> bool {
+    let mut diff = u8::from(a.len() != b.len());
+    for i in 0..a.len().max(b.len()) {
+        diff |= a.get(i).copied().unwrap_or(0) ^ b.get(i).copied().unwrap_or(0);
+    }
+    std::hint::black_box(diff) == 0
 }
 
 /// A secret held for as long as this process runs, and written nowhere.

@@ -11,7 +11,10 @@
 //!
 //! **Every `/v1` request** ([`authenticate`]), then:
 //! - `Authorization: Bearer <engine.json token>` is an **agent** (`Caller::Agent`). A bearer that
-//!   is not the token is `401`, whatever else the request carries.
+//!   is not the token is `401`, whatever else the request carries. With it, an
+//!   `X-Lodestash-Destination-Token` naming one agent destination's own token is that
+//!   destination (`Caller::Destination`, ADR-0044); one that is not a token the engine holds now
+//!   is `401` — never read as an agent nothing identifies.
 //! - Otherwise the session cookie is **the person** (`Caller::Ui`).
 //! - Otherwise `401 unauthorized`.
 //! - A cookie-authenticated request that is not a GET or HEAD must carry an `Origin` (CSRF): a
@@ -81,6 +84,11 @@ pub(crate) async fn request_checks(State(st): State<Shared>, req: Request, next:
     next.run(req).await
 }
 
+/// The header an agent caller names its agent destination by, with that destination's own token
+/// (ADR-0044): `lodestash-mcp` sends the token its host presented. Read only beside a valid
+/// bearer token; the person's session ignores it.
+pub(crate) const DESTINATION_TOKEN_HEADER: &str = "x-lodestash-destination-token";
+
 fn bearer(headers: &HeaderMap) -> Option<&str> {
     headers
         .get(header::AUTHORIZATION)
@@ -99,7 +107,29 @@ pub(crate) fn caller_of(
             .with_detail(json!("Send the bearer token from engine.json."))
     };
     let caller = match bearer(headers) {
-        Some(token) if st.token_matches(token) => Caller::Agent,
+        Some(token) if st.token_matches(token) => match headers.get(DESTINATION_TOKEN_HEADER) {
+            None => Caller::Agent,
+            // A destination's own token that is not one now (revoked, its destination removed)
+            // is refused, never read as no token: its host must not fall back to the shared
+            // consent.
+            Some(presented) => match presented
+                .to_str()
+                .ok()
+                .and_then(|t| st.engine().agent_destination(t))
+            {
+                Some(destination) => Caller::Destination(destination),
+                None => {
+                    return Err(ApiError::new(
+                        "unauthorized",
+                        "This agent destination's token is not one the app knows.",
+                    )
+                    .with_detail(json!(
+                        "It was regenerated or taken away, or its destination removed, in \
+                         Settings ▸ Model Context Protocol."
+                    )))
+                }
+            },
+        },
         Some(_) => return Err(unauthorized()),
         None => match cookie_of(headers) {
             Some(session) if st.sessions().knows(&session) => Caller::Ui,

@@ -911,6 +911,11 @@ export async function runApp({ ROOT, WEB }) {
       await api("PUT", "/v1/settings", { ...write, agent_destinations: kept.agent_destinations.slice(0, 1) });
       Object.assign(kept, await api("GET", "/v1/settings"));
     }
+    for (const d of kept.agent_destinations ?? []) {
+      // A destination's own token a state or a check made (R14) is taken away: a new profile has none.
+      if (d.own_token) await api("DELETE", `/v1/settings/mcp/destinations/${encodeURIComponent(d.id)}/token`);
+    }
+    if ((kept.agent_destinations ?? []).some((d) => d.own_token)) Object.assign(kept, await api("GET", "/v1/settings"));
     if (kept.agent_producer_id) {
       // The agent producer the approval states set (R9) goes again: a new profile has none.
       const { api_key_configured: _read, agent_bytes_released: _released, ...write } = kept;
@@ -1431,6 +1436,30 @@ export async function runApp({ ROOT, WEB }) {
         await goTo("Settings");
         await page.locator("[data-mcp-add-destination]").click();
         await page.locator("[data-mcp-destination]").nth(1).waitFor({ timeout: 4000 });
+        await page.mouse.move(0, 0);
+      },
+    },
+    {
+      // ALLOWED ACTIONS' Read-only (R14): every tool whose catalog effect is not a read goes off in
+      // one write; the preset is then inert. `fresh` switches every tool on again.
+      state: "settings+mcp+readonly",
+      reach: async () => {
+        await goTo("Settings");
+        await page.locator("[data-mcp-readonly]").click();
+        await page.locator('[data-mcp-readonly][aria-disabled="true"]').waitFor({ timeout: 4000 });
+        await page.locator(q("settings.mcp.tools.label")).scrollIntoViewIfNeeded();
+        await page.mouse.move(0, 0);
+      },
+    },
+    {
+      // The destination given its own token (R14, ADR-0044): + Own token, then dots until Show.
+      // `fresh` takes it away again.
+      state: "settings+mcp+token",
+      reach: async () => {
+        await goTo("Settings");
+        await page.locator("[data-mcp-token-create]").first().click();
+        await page.locator(q("settings.mcp.dest.token.value")).waitFor({ timeout: 4000 });
+        await page.locator(q("settings.mcp.dest.token")).scrollIntoViewIfNeeded();
         await page.mouse.move(0, 0);
       },
     },
@@ -4941,6 +4970,68 @@ export async function runApp({ ROOT, WEB }) {
       await new Promise((r) => setTimeout(r, 100));
     }
     return `listening on ${endpoint}: ${tools.names.length} tools with the token, 401 without · get_server_info switched off in the card: tool_disabled, still listed, list_tags answers; on again: answers · regenerated: old token 401, new 200 · off: port ${port} free`;
+  });
+
+  // ---- Agent safety (R14; plan 2026-12-01-r14-agent-safety, ADR-0044) ----
+
+  await behaviour("settings: ◇ Read-only switches off every tool that writes in one write and its Undo puts them back; a destination's own token made in the card is admitted by the real server and named by get_server_info, the shared token is not, and Revoke (asked first) locks it out", async () => {
+    const port = await freePort();
+    const { api_key_configured: _read, agent_bytes_released: _released, ...write } = await api("GET", "/v1/settings");
+    await api("PUT", "/v1/settings", { ...write, mcp_http_enabled: true, mcp_http_port: port });
+    await goTo("Settings");
+    const mcp = page.locator('[data-settings="mcp"]');
+    await page.locator('[data-mcp-state="listening"]').waitFor({ timeout: 10_000 });
+    const poll = async (what, probe) => {
+      const by = Date.now() + 10_000;
+      for (;;) {
+        const got = await probe();
+        if (got) return got;
+        if (Date.now() > by) throw new Error(`never happened: ${what}`);
+        await new Promise((r) => setTimeout(r, 150));
+      }
+    };
+    // Read-only: what writes is the catalog's effect; reads stay on.
+    const before = (await api("GET", "/v1/settings/mcp/tools")).tools;
+    const writers = before.filter((t) => t.effect !== "read").length;
+    await mcp.locator("[data-mcp-readonly]").click();
+    const after = await poll("every tool that writes is off", async () => {
+      const tools = (await api("GET", "/v1/settings/mcp/tools")).tools;
+      return tools.every((t) => t.effect === "read" || !t.enabled) ? tools : null;
+    });
+    if (after.some((t) => t.effect === "read" && !t.enabled)) throw new Error("Read-only switched a read off");
+    await page.locator(".toast").getByRole("button", { name: "Undo" }).click();
+    await poll("Undo puts every switch back", async () => (await api("GET", "/v1/settings/mcp/tools")).tools.every((t) => t.enabled));
+    // A destination's own token, made in the card and shown on Show.
+    const id = (await api("GET", "/v1/settings")).agent_destinations[0].id;
+    const well = mcp.locator(`[data-mcp-destination-token="${id}"]`);
+    await well.locator("[data-mcp-token-create]").click();
+    await poll("the destination has its own token", async () => (await api("GET", "/v1/settings")).agent_destinations[0].own_token);
+    await well.getByRole("button", { name: "Show" }).click();
+    await until("its token is shown", (s) => document.querySelector(s)?.textContent?.startsWith("lode-dst-"), q("settings.mcp.dest.token.value"));
+    const own = (await page.locator(q("settings.mcp.dest.token.value")).textContent()).trim();
+    await well.getByRole("button", { name: "Hide" }).click();
+    const endpoint = `http://127.0.0.1:${port}/mcp`;
+    const named = await poll("the restarted server lets the destination's token in, and the app names it", async () => {
+      const r = await mcpTool(endpoint, own, "get_server_info", {}).catch(() => null);
+      return r?.answer?.agent_destination === id ? r : null;
+    });
+    const shared = (await api("POST", "/v1/settings/mcp/token")).token;
+    const anyone = await mcpTool(endpoint, shared, "get_server_info", {});
+    if (anyone.status !== 200 || anyone.answer?.agent_destination !== undefined) throw new Error(`the shared token was named a destination: ${JSON.stringify(anyone.answer)}`);
+    const leaked = [JSON.stringify(await api("GET", "/v1/settings")), JSON.stringify(await api("GET", "/v1/settings/mcp")), await page.content()].some((t) => t.includes(own));
+    if (leaked) throw new Error("the destination's token is in a read or on the page after Hide");
+    // Revoke asks first; yes locks the host out.
+    await well.getByRole("button", { name: /^Revoke the access token of/ }).click();
+    const ask = page.getByRole("dialog", { name: /^Revoke .*'s token\?$/ });
+    await ask.waitFor({ timeout: 4000 });
+    await ask.getByRole("button", { name: "Revoke", exact: true }).click();
+    await poll("the token is taken away", async () => !(await api("GET", "/v1/settings")).agent_destinations[0].own_token);
+    await poll("the restarted server refuses the revoked token", async () => (await mcpList(endpoint, own)).status === 401);
+    if ((await mcpList(endpoint, shared)).status !== 200) throw new Error("the shared token stopped working");
+    const { api_key_configured: _r2, agent_bytes_released: _r3, ...off } = await api("GET", "/v1/settings");
+    await api("PUT", "/v1/settings", { ...off, mcp_http_enabled: false });
+    await page.locator('[data-mcp-state="off"]').waitFor({ timeout: 10_000 });
+    return `Read-only: ${writers} of ${before.length} tools off, reads on; Undo: all on · own token ${own.slice(0, 9)}… admitted, named ${named.answer.agent_destination}; the shared token named none · revoked (asked first): 401, the shared token 200`;
   });
 
   // ---- Import into the project (UI-SPEC §16.2; typed answers, P8 Task 8a) ----

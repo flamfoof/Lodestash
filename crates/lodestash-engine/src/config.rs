@@ -608,6 +608,7 @@ fn carried_over_destinations(
         visual_bytes: true,
         audio_bytes: true,
         carried_over: true,
+        own_token: false,
     }]
 }
 

@@ -304,5 +304,6 @@ pub fn test_destination() -> lodestash_protocol::dto::AgentDestination {
         visual_bytes: true,
         audio_bytes: true,
         carried_over: false,
+        own_token: false,
     }
 }

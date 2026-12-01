@@ -12,6 +12,10 @@
   decide-once rule; enforced fail-closed per [ADR-0024](ADR-0024-the-boundary-fails-closed.md).
 - **Contract:** [ENGINE-API §8.2](../ENGINE-API.md#82-evidence-and-file-access) ("Byte release").
 - **Plan:** [byte consent](../superpowers/plans/2026-11-23-v2-byte-consent.md).
+- **Superseded in part by** [ADR-0044](ADR-0044-a-token-per-agent-destination.md) (2026-12-01): a
+  destination may hold its own access token, and an agent presenting it gets that destination's
+  consent alone. "Which destination is asking cannot be established" below now holds only for an
+  agent with no such token, which is still answered most restrictively.
 
 ## Context
 
@@ -90,7 +94,8 @@ destination changed; v2 clears only what a change makes impossible (audio, when 
 ## Consequences
 
 - An install with two hosts gets the intersection of their consents for both, until per-
-  destination credentials exist.
+  destination credentials exist. *(They do since 2026-12-01, ADR-0044: a host given its
+  destination's own token gets that destination's consent alone.)*
 - `server_info.bytes_released` and the bridge status's `bytes_released` now mean "some modality is
   released"; Settings adds `agent_destinations` and the read-only `agent_bytes_released`
   (`/v1` grows only).

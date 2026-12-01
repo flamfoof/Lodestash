@@ -20,11 +20,15 @@ integration target;** Unreal editor integration is planned for a later phase (§
 > ([ADR-0032](decisions/ADR-0032-agent-destination-consent.md); ENGINE-API §8.2 "Byte release") —
 > enforced by the app on every byte path, so this server needs no policy of its own: an image it
 > fetches for an answer, a preview and a resource read are each refused `bytes_not_released`
-> without the asset's modality consented to. No tool reads or changes the consent. The app cannot
-> tell which host is asking (one token for every agent; a host's `clientInfo` is its own say-so),
-> so the most restrictive consent among the person's destinations applies; and a host the person
+> without the asset's modality consented to. No tool reads or changes the consent. A host's
+> `clientInfo` is its own say-so and the server's access token is shared, so a host with nothing
+> else gets the most restrictive consent among the person's destinations; and a host the person
 > labels **remote** — a label, not something Lodestash can check, since a host on this machine may
 > still forward bytes to a cloud model — never receives audio.
+> *Built 2026-12-01 (R14):* a destination can hold **its own access token**
+> ([ADR-0044](decisions/ADR-0044-a-token-per-agent-destination.md)); a host configured with it is
+> told apart and gets that destination's consent alone, and loses its access when the token is
+> revoked or the destination removed. Below, "Streamable HTTP" and "Registration".
 
 Verify MCP protocol specifics against the current spec (revision **2025-11-25**) and Claude specifics
 against the `claude-api` skill before implementing.
@@ -122,7 +126,13 @@ against the `claude-api` skill before implementing.
   client is told to fall back to `initialize`), a 4 MiB body cap (413) and 32 requests in flight
   (503). The token is `LODESTASH_MCP_TOKEN` (≥ 32 visible ASCII characters, or the process exits
   before binding; never minted, written or printed by the server, and not passed to an app it
-  launches). It prints its endpoint and leaves when stdin closes. **The app runs it** (2026-11-22,
+  launches). Beside it the server admits each **agent destination's own token** (2026-12-01,
+  [ADR-0044](decisions/ADR-0044-a-token-per-agent-destination.md)), from
+  `LODESTASH_MCP_DESTINATION_TOKENS` (comma-separated, each held to the same rule): every token is
+  compared in full on every request, and a request admitted with a destination's token carries it
+  to the app as `X-Lodestash-Destination-Token`, so the app — not the server, and not the host's
+  word — tells that destination apart and answers its consent alone. The app hands the tokens to
+  the child it runs and restarts it when one is made, replaced or taken away. It prints its endpoint and leaves when stdin closes. **The app runs it** (2026-11-22,
   [plan](superpowers/plans/2026-11-22-v2-p8-mcp-settings.md)): Settings → MCP's switch makes the
   engine start `lodestash-mcp --http <port>` from beside the app as its child, on the configured
   port (`mcp_http_port`, 1024–65535), with the app's own token in the child's environment only —
@@ -147,12 +157,19 @@ against the `claude-api` skill before implementing.
   stateless HTTP transport has no session to send `notifications/tools/list_changed` on — so a
   host that cached the list would be left with a stale one. Instead the call answers `isError`
   with `tool_disabled` and the detail "Enable it in Settings ▸ Model Context Protocol", and
-  `get_server_info`'s `enabled_tools` names the tools that are on.
+  `get_server_info`'s `enabled_tools` names the tools that are on. **◇ Read-only** beside the
+  rows (R14, 2026-12-01; ADR-0039 §7) switches off in one Settings write every tool whose catalog
+  effect is not `read` — `write`, `job` and `gated` alike, read from the operation catalog through
+  `list_agent_tools`' `effect`, never a hand list — and leaves the reads as they are; the toast's
+  **Undo** writes back the list as it was.
 - **Registration**: build `lodestash-mcp`, install it beside `lodestash-desktop`, and register it
   with the host — `codex mcp add …` / `claude mcp add …` and a generic stdio config are in
   [`crates/lodestash-mcp/README.md`](../crates/lodestash-mcp/README.md); see also
   [USER-GUIDE](USER-GUIDE.md#using-an-llm-through-mcp). Do not configure Vite's port as an MCP
-  endpoint. The app the server launches runs `--background`; on the person's own profile,
+  endpoint. A host given its destination's own token (ADR-0044) sends it as its bearer token over
+  HTTP, or — over stdio — is started with `LODESTASH_DESTINATION_TOKEN` set to it; `get_server_info`
+  then names the destination (`agent_destination`). A token that is not a usable one stops a stdio
+  server before it starts; one the app no longer holds is `unauthorized` on every call. The app the server launches runs `--background`; on the person's own profile,
   opening Lodestash normally while it runs opens its window (ADR-0034), so a request waiting for
   approval can be approved.
 

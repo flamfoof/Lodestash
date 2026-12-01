@@ -206,6 +206,10 @@ function page() {
   if (location.hash === "#settings-mcp-nobytes") return mount(SettingsSpecimen, { target: target!, props: { mcp: true, bytes: "nobytes" } });
   // contract state `settings+mcp+two` (designs 3 §6): a second destination added — Remove on each, + Add destination
   if (location.hash === "#settings-mcp-two") return mount(SettingsSpecimen, { target: target!, props: { mcp: true, bytes: "two" } });
+  // contract states `settings+mcp+readonly` and `settings+mcp+token` (R14): ALLOWED ACTIONS' Read-only
+  // pressed; the destination given its own access token (ADR-0044)
+  if (location.hash === "#settings-mcp-readonly") return mount(SettingsSpecimen, { target: target!, props: { mcp: true, preset: "readonly" } });
+  if (location.hash === "#settings-mcp-token") return mount(SettingsSpecimen, { target: target!, props: { mcp: true, bytes: "token" } });
   // contract states `settings+models`, `+ask`, `+none`: IDENTIFY PROFILE's local models — both installed;
   // Remove models… pressed (the destructive confirm, Cancel focused); neither downloaded
   if (location.hash === "#settings-models") return mount(SettingsSpecimen, { target: target!, props: { local: "installed" } });

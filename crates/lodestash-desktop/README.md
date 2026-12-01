@@ -164,15 +164,18 @@ person's data stays, and a reinstall picks it up:
 |---|---|
 | `%APPDATA%\Lodestash` | `catalog.db` and its backups (the person's tags, confirmations, collections), `config.json`, `models\` (~560 MB), `runtime\` (the ONNX Runtime) |
 | `%LOCALAPPDATA%\Lodestash` | `thumbs\`, `workspace\` (files extracted from packs), `engine.json`, `logs\` (below) |
-| Credential Manager | `api_key.Lodestash` (the cloud API key), `mcp_http_token.Lodestash` (the MCP HTTP token) |
+| Credential Manager | `api_key.Lodestash` (the cloud API key), `mcp_http_token.Lodestash` (the MCP HTTP token), `mcp_destination_token.<id>.Lodestash` (each agent destination's own token, ADR-0044) |
 | `%APPDATA%\dev.flamfoof.lodestash`, `%LOCALAPPDATA%\dev.flamfoof.lodestash` | the window's remembered size and its WebView2 profile |
 
 Ticked, all of it goes: Tauri's own step removes the two `dev.flamfoof.lodestash` folders, and
 Lodestash's hook ([`nsis/hooks.nsh`](nsis/hooks.nsh)) removes the two `Lodestash` folders and
-deletes the two credentials. An update's uninstall and a silent uninstall (`/S`) never remove
+deletes the two named credentials, then lists the generic credentials whose target starts with
+`mcp_destination_token.` (`CredEnumerateW`'s filter) and deletes each that also ends with
+`.Lodestash` — the destinations' ids are the person's, so they cannot be named. An update's uninstall and a silent uninstall (`/S`) never remove
 data. Files Lodestash copied into Unity projects belong to those projects and are never touched.
 The hook's rules are checked against the engine's paths and credential names, and against the
-pinned CLI's installer template, by `scripts/nsis-hooks.test.mjs`; the real install and uninstall
+pinned CLI's installer template, by `scripts/nsis-hooks.test.mjs`, which also builds the
+enumeration with the release's NSIS and runs it against credentials of its own; the real install and uninstall
 run on a clean VM is the owner's (KANBAN R7).
 
 ## Icons

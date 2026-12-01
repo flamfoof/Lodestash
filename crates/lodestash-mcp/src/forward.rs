@@ -45,9 +45,40 @@ pub struct Reply {
     pub body: Vec<u8>,
 }
 
+/// The variable a stdio host sets to its agent destination's own token (ADR-0044): sent with
+/// every request, so the app answers that destination's byte consent alone.
+pub const DESTINATION_TOKEN_ENV: &str = "LODESTASH_DESTINATION_TOKEN";
+/// The header the app reads it from (`lodestash-api`'s `auth.rs`).
+const DESTINATION_TOKEN_HEADER: &str = "X-Lodestash-Destination-Token";
+
+/// [`DESTINATION_TOKEN_ENV`]: none when unset or empty; otherwise it must be a token that can go
+/// in a header — 32 or more visible ASCII characters.
+pub fn destination_from_env() -> Result<Option<String>, String> {
+    destination_from(std::env::var_os(DESTINATION_TOKEN_ENV))
+}
+
+fn destination_from(raw: Option<OsString>) -> Result<Option<String>, String> {
+    let Some(raw) = raw.filter(|r| !r.is_empty()) else {
+        return Ok(None);
+    };
+    let raw = raw
+        .into_string()
+        .map_err(|_| format!("{DESTINATION_TOKEN_ENV} is not valid text"))?;
+    if raw.len() < crate::http::MIN_TOKEN_LEN || !raw.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err(format!(
+            "{DESTINATION_TOKEN_ENV} is not an agent destination's token: copy it from Settings \
+             ▸ Model Context Protocol"
+        ));
+    }
+    Ok(Some(raw))
+}
+
 /// The app this server speaks to, found through its handshake file.
 pub struct App {
     handshake: Option<PathBuf>,
+    /// The agent destination's own token a stdio host was configured with (ADR-0044): sent with
+    /// every request that names none of its own.
+    destination: Option<String>,
     /// How long one call waits for a launched app.
     wait: Duration,
     /// `LODESTASH_APP`, as this server was started with it.
@@ -78,6 +109,7 @@ impl App {
     ) -> App {
         App {
             handshake,
+            destination: None,
             wait,
             app_env,
             own_exe,
@@ -97,14 +129,35 @@ impl App {
         )
     }
 
+    /// Send `destination` — an agent destination's own token — with every request that names
+    /// none of its own.
+    pub fn with_destination(self, destination: Option<String>) -> App {
+        App {
+            destination,
+            ..self
+        }
+    }
+
     pub fn handshake_path(&self) -> Option<&Path> {
         self.handshake.as_deref()
     }
 
+    /// Perform `req` on the app as [`Self::call_as`] does, with this server's own destination.
+    #[cfg(test)]
+    pub fn call(&self, req: &WireRequest) -> Result<(Reply, u16), ApiError> {
+        self.call_as(req, None)
+    }
+
     /// Perform `req` on the app; the reply, and the port it came from. Any status is a reply —
     /// only "nobody answered" is an `Err`: `app_unavailable`, or `app_starting` while an app this
-    /// server started is still coming up.
-    pub fn call(&self, req: &WireRequest) -> Result<(Reply, u16), ApiError> {
+    /// server started is still coming up. `destination` is the agent destination's own token the
+    /// host presented (over HTTP); none, and this server's own is sent, if it has one (stdio).
+    pub fn call_as(
+        &self,
+        req: &WireRequest,
+        destination: Option<&str>,
+    ) -> Result<(Reply, u16), ApiError> {
+        let destination = destination.or(self.destination.as_deref());
         let path = self.handshake.as_deref().ok_or_else(|| {
             self.unavailable(
                 format!(
@@ -117,7 +170,7 @@ impl App {
         // Liveness, then version, then the request: a file left by a dead app is neither an
         // address nor a version to refuse.
         let recorded_exe = match launch::find(path) {
-            Found::Live(h) => match send(&h, req) {
+            Found::Live(h) => match send(&h, req, destination) {
                 Ok(reply) => return Ok((reply, h.port)),
                 Err(Failure::NotSent(why)) => {
                     tracing::info!(port = h.port, %why, "the app in the handshake does not answer");
@@ -133,7 +186,7 @@ impl App {
             Found::Stale(None) => None,
         };
         let h = self.start_app(path, recorded_exe)?;
-        send(&h, req)
+        send(&h, req, destination)
             .map(|reply| (reply, h.port))
             .map_err(|failure| self.failed(failure))
     }
@@ -222,8 +275,9 @@ enum Failure {
     TooLarge,
 }
 
-/// One HTTP request to the app, with its bearer token. Any status is a reply.
-fn send(h: &Handshake, req: &WireRequest) -> Result<Reply, Failure> {
+/// One HTTP request to the app, with its bearer token — and the agent destination's own token,
+/// when there is one. Any status is a reply.
+fn send(h: &Handshake, req: &WireRequest, destination: Option<&str>) -> Result<Reply, Failure> {
     // A fresh agent per call: there is no pooled connection for ureq to quietly retry on.
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(CONNECT_TIMEOUT)
@@ -237,6 +291,10 @@ fn send(h: &Handshake, req: &WireRequest) -> Result<Reply, Failure> {
             &format!("http://127.0.0.1:{}{}", h.port, req.target),
         )
         .set("Authorization", &format!("Bearer {}", h.token));
+    let request = match destination {
+        Some(token) => request.set(DESTINATION_TOKEN_HEADER, token),
+        None => request,
+    };
     let sent = match &req.body {
         Some(body) => request
             .set("Content-Type", "application/json")
@@ -284,6 +342,22 @@ mod tests {
             .unwrap()
             .request(&json!({"query": "rock"}))
             .unwrap()
+    }
+
+    /// A stdio host's destination token: none, or a usable one — never a value that could not go
+    /// in a header (ADR-0044).
+    #[test]
+    fn a_stdio_destination_token_is_usable_or_refused() {
+        let ok = "lode-dst-".to_string() + &"a".repeat(64);
+        assert_eq!(destination_from(None), Ok(None));
+        assert_eq!(destination_from(Some("".into())), Ok(None));
+        assert_eq!(destination_from(Some(ok.clone().into())), Ok(Some(ok)));
+        for bad in [
+            "short",
+            "lode-dst- with spaces in it, which no header holds",
+        ] {
+            assert!(destination_from(Some(bad.into())).is_err(), "{bad}");
+        }
     }
 
     /// An app that takes longer to start than one call waits is remembered, not forgotten: the

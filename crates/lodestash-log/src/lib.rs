@@ -131,6 +131,12 @@ const QUERY_KEYS: [&str; 1] = ["code"];
 /// The shortest run after `sk-` read as an API key (OpenAI-style keys are far longer).
 const SK_MIN: usize = 16;
 
+/// The prefixes of the app's own tokens: the MCP server's access token and an agent
+/// destination's own token (64 hex digits after each).
+const APP_TOKEN_PREFIXES: [&str; 2] = ["lode-mcp-", "lode-dst-"];
+/// The shortest run after one read as a token.
+const APP_TOKEN_MIN: usize = 16;
+
 fn starts_with_ci(hay: &[u8], needle: &str) -> bool {
     hay.len() >= needle.len() && hay[..needle.len()].eq_ignore_ascii_case(needle.as_bytes())
 }
@@ -176,7 +182,8 @@ fn value_start(b: &[u8], mut at: usize) -> Option<usize> {
 /// `text` with every secret's value replaced by [`REDACTED`] — borrowed when there was none.
 ///
 /// Recognised: a value after a [`SECRET_KEYS`] name and `=` or `:` (quoted or not, Rust's Debug
-/// and JSON forms alike); `Bearer <value>`; `?code=` / `&code=` in a URL; an `sk-…` key. A value
+/// and JSON forms alike); `Bearer <value>`; `?code=` / `&code=` in a URL; an `sk-…` key; the
+/// app's own `lode-mcp-…` and `lode-dst-…` tokens, named or not (ADR-0044). A value
 /// ends at whitespace or `"` `'` `&` `;` `,` `}` `)` `]` `>`. It reads names, not values, so a
 /// secret that appears with no name in front of it is not recognised — which is why nothing
 /// logs one in the first place.
@@ -216,6 +223,21 @@ pub fn redact(text: &str) -> Cow<'_, str> {
                 replace(&mut out, &mut copied, i, i + 3 + run);
                 i += 3 + run;
                 continue;
+            }
+        }
+        // The app's own tokens, named or not: the MCP server's (`lode-mcp-…`) and an agent
+        // destination's (`lode-dst-…`, ADR-0044).
+        if after_word {
+            if let Some(prefix) = APP_TOKEN_PREFIXES.iter().find(|p| starts_with_ci(rest, p)) {
+                let run = rest[prefix.len()..]
+                    .iter()
+                    .take_while(|c| c.is_ascii_alphanumeric())
+                    .count();
+                if run >= APP_TOKEN_MIN {
+                    replace(&mut out, &mut copied, i, i + prefix.len() + run);
+                    i += prefix.len() + run;
+                    continue;
+                }
             }
         }
         let query = i > 0 && (b[i - 1] == b'?' || b[i - 1] == b'&');
@@ -546,6 +568,22 @@ mod tests {
                 "Incorrect API key provided: [redacted]",
             ),
             ("x-lodestash-token=abc", "x-lodestash-token=[redacted]"),
+            (
+                "x-lodestash-destination-token: lode-dst-0123456789abcdef0123",
+                "x-lodestash-destination-token: [redacted]",
+            ),
+            (
+                "admitted lode-dst-0123456789abcdef0123456789abcdef for d1",
+                "admitted [redacted] for d1",
+            ),
+            (
+                "env LODESTASH_MCP_DESTINATION_TOKENS=lode-dst-0123456789abcdef0123,lode-dst-fedcba98765432100123",
+                "env LODESTASH_MCP_DESTINATION_TOKENS=[redacted],[redacted]",
+            ),
+            (
+                "started with lode-mcp-0123456789abcdef0123456789abcdef",
+                "started with [redacted]",
+            ),
         ];
         for (raw, want) in cases {
             assert_eq!(redact(raw), want, "{raw}");
@@ -559,6 +597,7 @@ mod tests {
             "code=not_found message=\"no such asset\"",
             "the secret store is the OS credential manager",
             "sk-short",
+            "lode-dst-short lodestash-mcp.2026-11-30.log lode-mcp-",
             "Lodestash 1.0.0 started; logging to C:\\Users\\a\\logs",
             "token=[redacted]",
         ] {

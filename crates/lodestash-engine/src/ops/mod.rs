@@ -473,8 +473,9 @@ impl Engine {
         if is_person(caller) {
             return Ok(());
         }
+        let destination = caller.destination().map(|d| d.as_str());
         self.config_store()
-            .read(|c| crate::egress::agent_may_receive(c, media_type))
+            .read(|c| crate::egress::agent_may_receive_as(c, destination, media_type))
             .map_err(|denied| bytes_refusal(&denied, Some(media_type)))
     }
 
@@ -486,8 +487,9 @@ impl Engine {
         if is_person(caller) {
             return Ok(());
         }
+        let destination = caller.destination().map(|d| d.as_str());
         self.config_store()
-            .read(crate::egress::agent_may_receive_any)
+            .read(|c| crate::egress::agent_may_receive_any_as(c, destination))
             .map_err(|denied| bytes_refusal(&denied, None))?;
         match self.asset_row(id)? {
             Some(row) => self.agent_bytes(caller, &row.media_type),
@@ -500,10 +502,12 @@ impl Engine {
     }
 
     /// Does an agent receive any bytes at all now — some modality released (`bytes_released` in
-    /// `server_info` and the bridge status)?
-    pub(crate) fn any_bytes_released(&self) -> bool {
+    /// `server_info` and the bridge status)? Asked for `caller`: an agent its destination's own
+    /// token identified is answered for that destination (ADR-0044).
+    pub(crate) fn any_bytes_released(&self, caller: &Caller) -> bool {
+        let destination = caller.destination().map(|d| d.as_str());
         self.config_store()
-            .read(|c| !crate::egress::agent_release(c).is_empty())
+            .read(|c| !crate::egress::agent_release_as(c, destination).is_empty())
     }
 
     /// Is the agent tool `name` switched on (UI-SPEC §11.5)? Read from the config on every call,
@@ -550,7 +554,7 @@ impl Engine {
     }
 
     /// `{app, schema, api, …}` (ENGINE-API §4 "Versioning", "Capabilities").
-    fn server_info(&self) -> Result<Value, ApiError> {
+    fn server_info(&self, caller: &Caller) -> Result<Value, ApiError> {
         let (schema, catalog_id) =
             self.with_reader(|cat| Ok((cat.schema_version(), cat.catalog_id())))?;
         let enabled: Vec<&str> = crate::config::agent_tool_names()
@@ -561,16 +565,22 @@ impl Engine {
         } else {
             "none"
         };
-        Ok(json!({
+        let mut info = json!({
             "app": env!("CARGO_PKG_VERSION"),
             "schema": schema.map_err(core_err)?,
             "api": "v1",
             "catalog_id": catalog_id.map_err(core_err)?,
             "writer": writer,
             "writer_detail": Value::Null,
-            "bytes_released": self.any_bytes_released(),
+            "bytes_released": self.any_bytes_released(caller),
             "enabled_tools": enabled,
-        }))
+        });
+        // Which agent destination the caller's own token identified (ADR-0044): absent for an
+        // agent nothing identifies, so the answer is unchanged for every caller before it.
+        if let Some(destination) = caller.destination() {
+            info["agent_destination"] = json!(destination.as_str());
+        }
+        Ok(info)
     }
 
     /// `get_job_status` — any job of the session, by its id. A job this session does not know is
@@ -672,8 +682,8 @@ impl Engine {
 }
 
 impl Operations for Engine {
-    fn get_server_info(&self, _: &Caller, _: NoInput) -> Result<Value, ApiError> {
-        self.server_info()
+    fn get_server_info(&self, caller: &Caller, _: NoInput) -> Result<Value, ApiError> {
+        self.server_info(caller)
     }
 
     fn search_assets(&self, caller: &Caller, input: SearchArgs) -> Result<Value, ApiError> {
@@ -1567,6 +1577,37 @@ impl Operations for Engine {
     ) -> Result<McpServerStatus, ApiError> {
         person_only(caller)?;
         Ok(self.mcp_server().regenerate())
+    }
+
+    // `Ui` audience, and checked again, as for the server's own token (ADR-0044).
+    fn reveal_destination_token(
+        &self,
+        caller: &Caller,
+        input: DestinationArgs,
+    ) -> Result<McpToken, ApiError> {
+        person_only(caller)?;
+        Ok(McpToken {
+            token: self.mcp_server().destination_token(&input.destination_id)?,
+        })
+    }
+
+    fn regenerate_destination_token(
+        &self,
+        caller: &Caller,
+        input: DestinationArgs,
+    ) -> Result<McpServerStatus, ApiError> {
+        person_only(caller)?;
+        self.mcp_server()
+            .regenerate_destination(&input.destination_id)
+    }
+
+    fn revoke_destination_token(
+        &self,
+        caller: &Caller,
+        input: DestinationArgs,
+    ) -> Result<McpServerStatus, ApiError> {
+        person_only(caller)?;
+        self.mcp_server().revoke_destination(&input.destination_id)
     }
 
     fn list_agent_tools(&self, _: &Caller, _: NoInput) -> Result<AgentTools, ApiError> {

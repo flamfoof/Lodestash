@@ -123,6 +123,15 @@ claude mcp add lodestash -e LODESTASH_APP="C:\path\to\lodestash-desktop.exe" -- 
 }
 ```
 
+**A destination's own token** ([ADR-0044](../../docs/decisions/ADR-0044-a-token-per-agent-destination.md)).
+When Settings → MCP → FILE BYTES TO AGENTS gives this host's destination its own token
+(**+ Own token**, then **⧉ Copy**), set it in the host's entry as `LODESTASH_DESTINATION_TOKEN`
+(`--env` / `-e` / `"env"` as above). Every request then carries it and the app answers that
+destination's byte consent alone; `get_server_info` names it (`agent_destination`). A value that
+is not a usable token (under 32 characters, spaces, non-ASCII) stops the server before it starts;
+one the app no longer holds — regenerated, revoked, its destination removed — is `unauthorized` on
+every call. It is never passed to an app this server launches.
+
 The app's own Settings → MCP allow-list and approval gates apply to every call (ENGINE-API §8.4):
 a tool switched off there (ALLOWED ACTIONS) answers `tool_disabled` — it stays in `tools/list`,
 since this server lists the catalog and cannot tell a host's cached list that it changed — and
@@ -150,9 +159,15 @@ lodestash-mcp --http          # port 4319; `--http <port>` for another, `--http 
   the app's child and owns the token — UI-SPEC §11.5,
   [plan](../../docs/superpowers/plans/2026-11-22-v2-p8-mcp-settings.md); the card shows the token
   and the registration commands below. Run it by hand only when the app is not the one running it.)
+- **The agent destinations' own tokens** (ADR-0044): `LODESTASH_MCP_DESTINATION_TOKENS`,
+  comma-separated, each held to the same rule (one that is not → exit code 2). A host presenting
+  one is admitted as one with the server's token is, and the token goes with each of its requests
+  to the app (`X-Lodestash-Destination-Token`), which tells its destination apart by it. The app
+  sets the list for the child it runs.
 - **Every request**, before anything reads its body: `Host` must be `127.0.0.1:<port>` or
   `localhost:<port>` (else 421 — DNS rebinding), an `Origin`, if sent, must be `http://<that Host>`
-  (else 403), and `Authorization: Bearer <token>` must match (else 401). Then: only `POST /mcp`
+  (else 403), and `Authorization: Bearer <token>` must be the server's token or one of the
+  destinations' (else 401; every token is compared in full, in constant time, whichever matched). Then: only `POST /mcp`
   (other paths 404; GET/DELETE 405 — no sessions, no server stream), `MCP-Protocol-Version`
   2025-03-26/06-18/11-25 or absent (else 400), a body of at most 4 MiB (413), at most 32 requests
   in flight (503).
@@ -170,8 +185,11 @@ claude mcp add --transport http lodestash http://127.0.0.1:4319/mcp --header "Au
 codex mcp add lodestash --url http://127.0.0.1:4319/mcp --bearer-token-env-var LODESTASH_MCP_TOKEN
 ```
 
+A host given its destination's own token puts that token where `$LODESTASH_MCP_TOKEN` is above.
+
 Anyone who can read the token (this user's environment, the host's config file) can call every
-tool the app's allow-list leaves on — the same standing as `engine.json`'s token.
+tool the app's allow-list leaves on — the same standing as `engine.json`'s token. A destination's
+own token gives the same tools, and only that destination's bytes.
 
 ## Tests
 

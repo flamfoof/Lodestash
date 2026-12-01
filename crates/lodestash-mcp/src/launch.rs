@@ -555,7 +555,7 @@ const INHERITED: &[&str] = &[
 
 /// Does a launched app inherit the variable `name`? The [`INHERITED`] names (case-insensitively
 /// on Windows, where variable names are) and `LODESTASH_*` — except this server's HTTP access
-/// token, which the app is not the holder of.
+/// token and the agent destinations' own tokens, which the app is not the holder of.
 fn inherited(name: &OsStr) -> bool {
     let Some(name) = name.to_str() else {
         return false;
@@ -567,7 +567,14 @@ fn inherited(name: &OsStr) -> bool {
             a == b
         }
     };
-    if same(name, crate::http::TOKEN_ENV) {
+    if [
+        crate::http::TOKEN_ENV,
+        crate::http::DESTINATION_TOKENS_ENV,
+        crate::forward::DESTINATION_TOKEN_ENV,
+    ]
+    .iter()
+    .any(|secret| same(name, secret))
+    {
         return false;
     }
     let prefixed = name.get(..10).is_some_and(|head| same(head, "LODESTASH_"));

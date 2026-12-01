@@ -250,6 +250,42 @@ export const NEW_DESTINATION: AgentDestination = { id: "", name: "", remote: fal
 /** The list with a new destination at its end. */
 export const destinationAdded = (list: readonly AgentDestination[]): AgentDestination[] => [...list, { ...NEW_DESTINATION }];
 
+/**
+ * ALLOWED ACTIONS' **Read-only** preset (R14; ADR-0039 §7): the switched-off list once every tool
+ * that writes is off — a tool writes when its catalog effect is anything but `read` (it changes
+ * the library, starts a job or waits for approval). Reads stay as they were: the preset never
+ * switches a tool on. `before` is the list as the person sees it now (the rows' switches, and any
+ * stored name the catalog no longer has), for Undo; `switched` how many it turns off. Null when
+ * every tool that writes is already off.
+ */
+export function readOnlyPreset(tools: readonly Pick<AgentTool, "name" | "effect" | "enabled">[], stored: readonly string[]): { disabled: string[]; before: string[]; switched: number } | null {
+  const names = new Set(tools.map((t) => t.name));
+  const before = [...tools.filter((t) => !t.enabled).map((t) => t.name), ...stored.filter((n) => !names.has(n))];
+  const turning = tools.filter((t) => t.enabled && t.effect !== "read").map((t) => t.name);
+  if (turning.length === 0) return null;
+  return { disabled: [...before, ...turning], before, switched: turning.length };
+}
+
+/** Why Read-only cannot act now, or undefined when it can. */
+export const readOnlyUnavailable = (tools: readonly Pick<AgentTool, "name" | "effect" | "enabled">[]): string | undefined =>
+  readOnlyPreset(tools, []) ? undefined : "Every tool that changes the library is already off";
+
+/** The preset's toast: what it did, and that reads were left alone. */
+export const readOnlyToast = (switched: number): string => `Read-only — switched off ${plural(switched, "tool")} that change the library; reads stay as they were`;
+
+/** What the person asks of an agent destination's own token (ADR-0044). */
+export type DestinationTokenAction = "create" | "reveal" | "hide" | "copy" | "regenerate" | "revoke";
+
+/**
+ * An agent destination's own access token (ADR-0044), in the card's words: none — its host uses
+ * the server's token and gets what every destination allows — or one only its host holds.
+ */
+export function destinationTokenLine(own: boolean): string {
+  return own
+    ? "Only this host holds it, so it gets this destination's consent alone. Revoke it, or remove the destination, and the host is refused."
+    : "Without one, this host uses the server's access token and gets only what every destination allows. With one, Lodestash knows it is this host.";
+}
+
 /** "· 25 of 27 on" — beside ALLOWED ACTIONS. */
 export const agentToolsCount = (tools: Pick<AgentTool, "enabled">[]): string => `· ${tools.filter((t) => t.enabled).length} of ${tools.length} on`;
 

@@ -785,6 +785,8 @@ const MCP_STATUS = '[data-screen-label="MCP status"]';
 const MCP_TOKEN = '[data-screen-label="MCP token"]';
 const MCP_HOST = '[data-screen-label="MCP host"]';
 const MCP_DEST = '[data-screen-label="Agent destination"]';
+const DEST_TOKEN = '[data-screen-label="Destination token"]';
+const inToken = (text, up = 0) => ({ text, within: DEST_TOKEN, ...(up ? { up } : {}) });
 const settingsMcp = {
   "settings.mcp": { proto: inMcp("MODEL CONTEXT PROTOCOL", 2), compare: ["fill", "edge", "space"] },
   "settings.mcp.heading": { proto: inMcp("MODEL CONTEXT PROTOCOL"), compare: ["type", "color"] },
@@ -821,6 +823,14 @@ const settingsMcp = {
   "settings.mcp.host.box": { proto: { css: MCP_HOST, child: 1 }, compare: ["fill", "edge", "space"] },
   "settings.mcp.host.copy": { proto: { text: "⧉ Copy", within: MCP_HOST }, compare: ["type", "color", "edge", "space"] },
   "settings.mcp.tools.count": { proto: inMcp("· 4 of 5 on", 1), compare: ["type", "color"] },
+  // The Read-only preset beside the label (R14, ADR-0039 §7): live while a tool that writes is on.
+  "settings.mcp.tools.readonly": { proto: inMcp("◇ Read-only"), compare: ["type", "color", "edge", "space"] },
+};
+// …after Read-only: the tools that write are off, the count says so, the preset is inert.
+const settingsMcpReadonly = {
+  "settings.mcp.tools.label": { proto: inMcp("ALLOWED ACTIONS"), compare: ["type", "color"] },
+  "settings.mcp.tools.count": { proto: inMcp("· 2 of 5 on", 1), compare: ["type", "color"] },
+  "settings.mcp.tools.readonly": { proto: inMcp("◇ Read-only"), compare: ["type", "color", "edge", "space"] },
 };
 // …with a second destination added (ADR-0032: a list): each has Remove; + Add destination under them.
 const settingsMcpTwo = {
@@ -867,10 +877,23 @@ const settingsMcpReview = {
 };
 const settingsMcpRemote = {
   ...mcpVocab,
+  // A destination with no token of its own (R14, ADR-0044): its host uses the server's.
+  "settings.mcp.dest.token": { proto: { css: DEST_TOKEN }, compare: ["fill", "edge", "space"] },
+  "settings.mcp.dest.token.title": { proto: inToken("Own access token"), compare: ["type", "color"] },
+  "settings.mcp.dest.token.none": { proto: inToken("none — uses the server's token"), compare: ["type", "color"] },
+  "settings.mcp.dest.token.create": { proto: inToken("+ Own token", 1), compare: ["type", "color", "edge", "space"] },
   "settings.mcp.dest.where.on": { proto: inMcp("☁ Remote", 1), compare: ["type", "color", "fill", "space"] },
   "settings.mcp.consent.switch": { proto: { ...inMcp("Images & 3D previews", 3), child: 1 }, compare: ["box", "fill"] },
   "settings.mcp.consent.locked": { proto: inMcp("⊘ Never sent to a destination you marked remote."), compare: ["type", "color"] },
   "settings.mcp.bytes.summary": { proto: inMcp("An unnamed remote host may receive images."), compare: ["type", "color"] },
+};
+// …with one (R14, ADR-0044): dots until Show, ⧉ Copy, ↻ Regenerate, Revoke, and what it means.
+const settingsMcpToken = {
+  "settings.mcp.dest.token": { proto: { css: DEST_TOKEN }, compare: ["fill", "edge", "space"] },
+  "settings.mcp.dest.token.title": { proto: inToken("Own access token"), compare: ["type", "color"] },
+  "settings.mcp.dest.token.value": { proto: inToken("•".repeat(24)), compare: ["type", "color"] },
+  "settings.mcp.dest.token.regenerate": { proto: inToken("↻ Regenerate", 1), compare: ["type", "color", "edge", "space"] },
+  "settings.mcp.dest.token.line": { proto: inToken("Only this host holds it, so it gets this destination's consent alone. Revoke it, or remove the destination, and the host is refused."), compare: ["type", "color"] },
 };
 const settingsMcpNoBytes = {
   ...mcpVocab,
@@ -1964,4 +1987,6 @@ export const ANCHORS = {
   approval,
   "jobs+waiting": jobsWaiting,
   "settings+mcp+two": settingsMcpTwo,
+  "settings+mcp+readonly": settingsMcpReadonly,
+  "settings+mcp+token": settingsMcpToken,
 };

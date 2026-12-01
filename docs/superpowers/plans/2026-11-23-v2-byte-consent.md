@@ -141,9 +141,11 @@ contract anchor, DEVIATIONS); `check-docs` 0 dead, `check-board` 0 stale.
 
 ## Not done
 
-- **A credential per destination.** With one bearer token for every agent, destinations cannot be
+- ~~**A credential per destination.** With one bearer token for every agent, destinations cannot be
   told apart, so two hosts get the intersection of their consents. Lifting that means a token per
-  destination (and the `--http` server presenting the host's) — a design of its own.
+  destination (and the `--http` server presenting the host's) — a design of its own.~~ Built
+  2026-12-01 ([R14](2026-12-01-r14-agent-safety.md),
+  [ADR-0044](../../decisions/ADR-0044-a-token-per-agent-destination.md)).
 - ~~**The designer's drawing** of the section~~ — drawn (`v2/designs-1`) and built to it, the
   master switch moved into it (`v2/conform-2`, plan
   [conform 2](2026-11-23-v2-conform-2.md) §1); the DEVIATIONS row is retired.

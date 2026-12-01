@@ -11,6 +11,11 @@
 //!   address.
 //! - **Token.** `LODESTASH_MCP_TOKEN`, at least [`MIN_TOKEN_LEN`] visible ASCII characters, or the
 //!   server does not start. It is never minted, written or printed here: the app owns it.
+//! - **The agent destinations' own tokens** (ADR-0044), in `LODESTASH_MCP_DESTINATION_TOKENS`,
+//!   comma-separated, each held to the same rule (one that is not, and the server does not
+//!   start). A host presenting one is admitted as one with the server's token is, and its token
+//!   goes with every request it makes to the app (`X-Lodestash-Destination-Token`), which tells
+//!   that destination apart by it. Every token is compared, in full, on every request.
 //! - **Stateless, JSON answers.** No `MCP-Session-Id` is issued; GET and DELETE answer 405 (both
 //!   allowed by 2025-11-25). Nothing is server-initiated, so nothing needs a stream.
 
@@ -36,6 +41,9 @@ use crate::tools::Lodestash;
 
 /// The access token's environment variable. The app passes it to the child it starts.
 pub const TOKEN_ENV: &str = "LODESTASH_MCP_TOKEN";
+/// The agent destinations' own tokens, comma-separated (ADR-0044). The app passes them to the
+/// child it starts.
+pub const DESTINATION_TOKENS_ENV: &str = "LODESTASH_MCP_DESTINATION_TOKENS";
 /// The stable port MCP clients are configured with (MCP-AND-ENGINES §2, UI-SPEC §11.5).
 pub const DEFAULT_PORT: u16 = 4319;
 /// The shortest token accepted: 32 characters, about 190 bits from a random alphanumeric source.
@@ -74,18 +82,45 @@ impl Token {
         let raw = raw
             .into_string()
             .map_err(|_| format!("{TOKEN_ENV} is not valid text"))?;
+        Token::checked(raw, TOKEN_ENV)
+    }
+
+    /// The agent destinations' own tokens from `raw` ([`DESTINATION_TOKENS_ENV`]'s value): none
+    /// when it is unset or empty, otherwise every comma-separated one held to [`Token::parse`]'s
+    /// rule — one that is not, and none are taken.
+    pub fn parse_list(raw: Option<OsString>) -> Result<Vec<Token>, String> {
+        let Some(raw) = raw else {
+            return Ok(Vec::new());
+        };
+        let raw = raw
+            .into_string()
+            .map_err(|_| format!("{DESTINATION_TOKENS_ENV} is not valid text"))?;
+        if raw.is_empty() {
+            return Ok(Vec::new());
+        }
+        raw.split(',')
+            .map(|one| Token::checked(one.to_string(), DESTINATION_TOKENS_ENV))
+            .collect()
+    }
+
+    fn checked(raw: String, var: &str) -> Result<Token, String> {
         if raw.len() < MIN_TOKEN_LEN {
             return Err(format!(
-                "{TOKEN_ENV} is {} characters; at least {MIN_TOKEN_LEN} are required",
+                "{var} holds a token of {} characters; at least {MIN_TOKEN_LEN} are required",
                 raw.len()
             ));
         }
         if !raw.bytes().all(|b| b.is_ascii_graphic()) {
             return Err(format!(
-                "{TOKEN_ENV} must be visible ASCII only (no spaces or control characters)"
+                "{var} must be visible ASCII only (no spaces or control characters)"
             ));
         }
         Ok(Token(raw.into_bytes().into()))
+    }
+
+    /// The token as it is forwarded to the app (it is visible ASCII: `parse`).
+    fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.0).unwrap_or("")
     }
 
     /// Is `presented` this token? Every byte of the secret is compared whatever the input.
@@ -105,10 +140,31 @@ pub struct Server {
     door: Arc<Door>,
 }
 
+/// The agent destination's own token a request was admitted with (ADR-0044), in the request's
+/// extensions for the tools to forward. Absent: admitted with the server's own token.
+#[derive(Clone)]
+pub struct DestinationToken(pub Arc<str>);
+
+impl std::fmt::Debug for DestinationToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("DestinationToken(..)")
+    }
+}
+
+/// What a request was admitted with.
+enum Admitted {
+    /// The server's own access token.
+    Server,
+    /// An agent destination's own token.
+    Destination(Token),
+}
+
 /// What every request passes before rmcp sees it.
 struct Door {
     port: u16,
     token: Token,
+    /// The agent destinations' own tokens (ADR-0044).
+    destinations: Vec<Token>,
     in_flight: Arc<Semaphore>,
     /// The largest body read ([`MAX_BODY`] but in tests).
     max_body: usize,
@@ -116,14 +172,21 @@ struct Door {
 }
 
 impl Server {
-    /// Bind `127.0.0.1:port` (0: any free port) for `app`, admitting `token`.
-    pub async fn bind(port: u16, token: Token, app: App) -> std::io::Result<Server> {
-        Server::bind_with(port, token, app, MAX_IN_FLIGHT, MAX_BODY).await
+    /// Bind `127.0.0.1:port` (0: any free port) for `app`, admitting `token` and each of the
+    /// agent destinations' own `destinations`.
+    pub async fn bind(
+        port: u16,
+        token: Token,
+        destinations: Vec<Token>,
+        app: App,
+    ) -> std::io::Result<Server> {
+        Server::bind_with(port, token, destinations, app, MAX_IN_FLIGHT, MAX_BODY).await
     }
 
     async fn bind_with(
         port: u16,
         token: Token,
+        destinations: Vec<Token>,
         app: App,
         in_flight: usize,
         max_body: usize,
@@ -146,6 +209,7 @@ impl Server {
             door: Arc::new(Door {
                 port,
                 token,
+                destinations,
                 in_flight: Arc::new(Semaphore::new(in_flight)),
                 max_body,
                 mcp,
@@ -200,9 +264,15 @@ impl Server {
 }
 
 impl Door {
-    async fn answer(&self, request: Request<Incoming>) -> Response<Body> {
-        if let Err(refused) = self.admit(request.headers()) {
-            return refused;
+    async fn answer(&self, mut request: Request<Incoming>) -> Response<Body> {
+        match self.admit(request.headers()) {
+            Err(refused) => return refused,
+            Ok(Admitted::Server) => {}
+            Ok(Admitted::Destination(token)) => {
+                request
+                    .extensions_mut()
+                    .insert(DestinationToken(token.as_str().into()));
+            }
         }
         if request.uri().path() != PATH {
             return plain(StatusCode::NOT_FOUND, "Not Found: the MCP endpoint is /mcp");
@@ -253,7 +323,7 @@ impl Door {
     /// `Host`, then `Origin`, then the token — the app's own order (ENGINE-API §1 item 4), so a
     /// rebinding page learns nothing about the token from the answer.
     #[allow(clippy::result_large_err)]
-    fn admit(&self, headers: &HeaderMap) -> Result<(), Response<Body>> {
+    fn admit(&self, headers: &HeaderMap) -> Result<Admitted, Response<Body>> {
         let host = headers
             .get(header::HOST)
             .and_then(|h| h.to_str().ok())
@@ -272,9 +342,9 @@ impl Door {
         let presented = headers
             .get(header::AUTHORIZATION)
             .and_then(|v| v.as_bytes().strip_prefix(b"Bearer "));
-        match presented {
-            Some(token) if self.token.matches(token) => Ok(()),
-            _ => {
+        match presented.and_then(|token| self.which(token)) {
+            Some(admitted) => Ok(admitted),
+            None => {
                 let mut refused = plain(
                     StatusCode::UNAUTHORIZED,
                     "Unauthorized: send Authorization: Bearer <the access token>",
@@ -285,6 +355,23 @@ impl Door {
                 );
                 Err(refused)
             }
+        }
+    }
+
+    /// Which token `presented` is: the server's or an agent destination's. Every token is
+    /// compared in full whatever matched before, so the time taken says nothing about which.
+    fn which(&self, presented: &[u8]) -> Option<Admitted> {
+        let server = self.token.matches(presented);
+        let mut destination = None;
+        for token in &self.destinations {
+            if token.matches(presented) && destination.is_none() {
+                destination = Some(token.clone());
+            }
+        }
+        match (server, destination) {
+            (true, _) => Some(Admitted::Server),
+            (false, Some(token)) => Some(Admitted::Destination(token)),
+            (false, None) => None,
         }
     }
 
@@ -338,6 +425,8 @@ mod tests {
     use super::*;
 
     const TOKEN: &str = "test-token-0123456789abcdefghijklmnopqrstuv";
+    /// An agent destination's own token, admitted as the server's is (ADR-0044).
+    const DESTINATION: &str = "lode-dst-test-0123456789abcdefghijklmnopqrstuv";
 
     /// A server on an ephemeral loopback port, in its own runtime, with no app behind it: its
     /// handshake file is a path in a temp dir that does not exist, and the app binary named is
@@ -365,8 +454,16 @@ mod tests {
             .build()
             .unwrap();
         let token = Token::parse(Some(TOKEN.into())).unwrap();
+        let destinations = Token::parse_list(Some(DESTINATION.into())).unwrap();
         let server = runtime
-            .block_on(Server::bind_with(0, token, app, in_flight, max_body))
+            .block_on(Server::bind_with(
+                0,
+                token,
+                destinations,
+                app,
+                in_flight,
+                max_body,
+            ))
             .expect("bind");
         let addr = server.local_addr().unwrap();
         assert!(addr.ip().is_loopback(), "bound {addr}");
@@ -641,5 +738,79 @@ mod tests {
         assert!(!token.matches("x".repeat(MIN_TOKEN_LEN - 1).as_bytes()));
         assert!(!token.matches(b""));
         assert_eq!(format!("{token:?}"), "Token(..)", "never shown");
+    }
+
+    /// ADR-0044: none, or every one long and plain — a single bad one and none are taken.
+    #[test]
+    fn destination_tokens_are_each_held_to_the_rule() {
+        let ok = "x".repeat(MIN_TOKEN_LEN);
+        assert!(Token::parse_list(None).unwrap().is_empty());
+        assert!(Token::parse_list(Some("".into())).unwrap().is_empty());
+        assert_eq!(
+            Token::parse_list(Some(format!("{ok},{ok}y").into()))
+                .unwrap()
+                .len(),
+            2
+        );
+        for bad in [
+            format!("{ok},"),
+            format!("{ok},short"),
+            format!("{ok}, {ok}"),
+            format!(",{ok}"),
+        ] {
+            assert!(
+                Token::parse_list(Some(bad.clone().into())).is_err(),
+                "{bad}"
+            );
+        }
+    }
+
+    /// A host holding a destination's own token is admitted as one with the server's is; the
+    /// door tells the two apart, and neither a near miss nor the two run together gets in.
+    #[test]
+    fn a_destinations_own_token_is_admitted_and_told_apart() {
+        let s = start();
+        let host = format!("127.0.0.1:{}", s.port);
+        let own = format!("Authorization: Bearer {DESTINATION}");
+        let (status, answer) = post(s.port, PATH, &host, &[&own], INIT);
+        assert_eq!(status, 200, "{answer}");
+        assert!(!answer.contains(DESTINATION), "never echoed");
+        let near = format!(
+            "Authorization: Bearer {}x",
+            &DESTINATION[..DESTINATION.len() - 1]
+        );
+        let both = format!("Authorization: Bearer {TOKEN}{DESTINATION}");
+        for extra in [near, both] {
+            let (status, answer) = post(s.port, PATH, &host, &[&extra], INIT);
+            assert_eq!(status, 401, "{extra}: {answer}");
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let door = Door {
+            port: 1,
+            token: Token::parse(Some(TOKEN.into())).unwrap(),
+            destinations: Token::parse_list(Some(DESTINATION.into())).unwrap(),
+            in_flight: Arc::new(Semaphore::new(1)),
+            max_body: MAX_BODY,
+            mcp: StreamableHttpService::new(
+                move || {
+                    Ok(Lodestash::new(App::for_tests(
+                        dir.path().join("engine.json"),
+                        dir.path().join("no-such-app.exe"),
+                    )))
+                },
+                Arc::new(NeverSessionManager::default()),
+                StreamableHttpServerConfig::default(),
+            ),
+        };
+        assert!(matches!(
+            door.which(TOKEN.as_bytes()),
+            Some(Admitted::Server)
+        ));
+        match door.which(DESTINATION.as_bytes()) {
+            Some(Admitted::Destination(token)) => assert_eq!(token.as_str(), DESTINATION),
+            _ => panic!("the destination's token is told apart"),
+        }
+        assert!(door.which(b"lode-dst-nope").is_none());
     }
 }

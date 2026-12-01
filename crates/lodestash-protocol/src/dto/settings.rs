@@ -203,6 +203,13 @@ pub struct AgentDestination {
     /// clears it; `true` keeps it only on a destination that already had it.
     #[serde(default)]
     pub carried_over: bool,
+    /// The destination has its own access token (ADR-0044): a host configured with it is told
+    /// apart from every other, and gets this destination's consent alone. Kept by the engine — a
+    /// Settings write neither raises nor clears it; `regenerate_destination_token` and
+    /// `revoke_destination_token` do. The token itself is never here: see
+    /// `reveal_destination_token`.
+    #[serde(default)]
+    pub own_token: bool,
 }
 
 /// The default port of the MCP server's Streamable HTTP transport (MCP-AND-ENGINES §2).
@@ -269,6 +276,15 @@ pub struct McpRestart {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct McpToken {
     pub token: String,
+}
+
+/// `reveal_destination_token`, `regenerate_destination_token`, `revoke_destination_token`: one
+/// agent destination, by the id the engine gave it (ADR-0044).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DestinationArgs {
+    /// The destination's `id`, exactly as `get_settings` lists it.
+    pub destination_id: String,
 }
 
 /// What an agent tool does when called — its operation's effect (ENGINE-API §2), so the person
