@@ -54,18 +54,34 @@ fn main() -> ExitCode {
         }
     };
     let served = match mode {
-        Mode::Stdio => runtime.block_on(serve()),
-        Mode::Http(port) => {
-            // Token first: without one there is no server, and nothing is bound.
-            let token = match http::Token::parse(std::env::var_os(http::TOKEN_ENV)) {
-                Ok(token) => token,
+        Mode::Stdio => {
+            // A host configured with its agent destination's own token (ADR-0043) sends it with
+            // every request; one that is not a usable token is refused here, before anything runs.
+            let destination = match forward::destination_from_env() {
+                Ok(destination) => destination,
                 Err(e) => {
                     tracing::error!("{e}");
                     runtime.shutdown_background();
                     return ExitCode::from(2);
                 }
             };
-            runtime.block_on(serve_http(port, token))
+            runtime.block_on(serve(destination))
+        }
+        Mode::Http(port) => {
+            // Tokens first: without one there is no server, and nothing is bound.
+            let tokens = http::Token::parse(std::env::var_os(http::TOKEN_ENV)).and_then(|token| {
+                http::Token::parse_list(std::env::var_os(http::DESTINATION_TOKENS_ENV))
+                    .map(|destinations| (token, destinations))
+            });
+            let (token, destinations) = match tokens {
+                Ok(tokens) => tokens,
+                Err(e) => {
+                    tracing::error!("{e}");
+                    runtime.shutdown_background();
+                    return ExitCode::from(2);
+                }
+            };
+            runtime.block_on(serve_http(port, token, destinations))
         }
     };
     // The host is gone. Dropping the runtime would wait for every call still in flight on the
@@ -117,10 +133,10 @@ impl tokio::io::AsyncRead for HostInput {
 
 /// Serve MCP on stdin/stdout until the host closes stdin, and leave promptly when it does — even
 /// with a call still waiting on the app.
-async fn serve() -> std::io::Result<()> {
+async fn serve(destination: Option<String>) -> std::io::Result<()> {
     use rmcp::ServiceExt;
 
-    let app = forward::App::from_env();
+    let app = forward::App::from_env().with_destination(destination);
     tracing::info!(
         version = env!("CARGO_PKG_VERSION"),
         handshake = ?app.handshake_path(),
@@ -180,12 +196,16 @@ impl Mode {
 /// Serve MCP over Streamable HTTP on `127.0.0.1:port` until Ctrl-C or until stdin closes — the
 /// child of an app that is gone goes with it rather than holding the port (the app's `--serve`
 /// leaves on the same rule). The endpoint, never the token, is the one line on stdout.
-async fn serve_http(port: u16, token: http::Token) -> std::io::Result<()> {
+async fn serve_http(
+    port: u16,
+    token: http::Token,
+    destinations: Vec<http::Token>,
+) -> std::io::Result<()> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     let app = forward::App::from_env();
     let handshake = app.handshake_path().map(std::path::Path::to_path_buf);
-    let server = http::Server::bind(port, token, app).await?;
+    let server = http::Server::bind(port, token, destinations, app).await?;
     let endpoint = server.endpoint();
     tracing::info!(
         version = env!("CARGO_PKG_VERSION"),

@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { AgentDestination, AgentTool, McpServerStatus } from "../../api/generated";
   import { Banner, Button, CopyField, Input, SectionCard, SectionHeading, SegmentedControl, SettingRow, SettingWell, StatePill, Switch, Text } from "../../ui";
-  import { agentToolLine, agentToolsCount, bytesSummary, destinationAdded, destinationEdit, mcpHostCommands, mcpLine, mcpPill, mcpPort, mcpTokenHome, NEW_DESTINATION, producerLine, producerProblem, VOCABULARY_POLICIES, vocabularyLine, type VocabularyPolicy } from "./settings";
+  import { agentToolLine, agentToolsCount, bytesSummary, destinationAdded, destinationEdit, destinationTokenLine, mcpHostCommands, mcpLine, mcpPill, mcpPort, mcpTokenHome, NEW_DESTINATION, producerLine, producerProblem, readOnlyUnavailable, VOCABULARY_POLICIES, vocabularyLine, type DestinationTokenAction, type VocabularyPolicy } from "./settings";
 
   /**
    * MODEL CONTEXT PROTOCOL (UI-SPEC §11.5): the app's MCP server over HTTP. The pill and the line
@@ -15,6 +15,9 @@
    * **ALLOWED ACTIONS** is one switch per agent tool, as the engine lists them (`list_agent_tools`,
    * the operation catalog's order). It is shown whether or not the HTTP server is on: the switches
    * decide what every agent caller may call — this server, a host's own stdio server, the REST API.
+   * Beside its heading, **◇ Read-only** (R14, ADR-0039 §7) switches off at once every tool whose
+   * catalog effect is not a read, and leaves the reads as they are; it is inert (struck, its
+   * reason its tooltip) once every such tool is off. The screen writes it and offers Undo.
    *
    * After them, as the prototype draws the card (UI-SPEC §11.5):
    *
@@ -36,7 +39,11 @@
    * **Review →** puts the focus on its name, and the notice is answered by changing it — or by
    * leaving the name as it is (kept as it is) — or removing it. Several destinations are the
    * app's own (the drawing has one): each is drawn the same way, with **Remove**, and
-   * **+ Add destination** after them (`docs/design/DEVIATIONS.md`).
+   * **+ Add destination** after them (`docs/design/DEVIATIONS.md`). Under each stored destination,
+   * **Own access token** (ADR-0043): none — its host uses the server's token — with **+ Own token**,
+   * or dots until **Show** (the token is the screen's, asked for then), **⧉ Copy**, **↻ Regenerate**
+   * and **Revoke** (the last two asked first, by the screen). These stay live while the master
+   * switch is off: a host's access can be taken away whatever its bytes.
    *
    * It holds what is typed in the port field; the token it is handed is shown only while `token` is
    * set (the screen forgets it on Hide, a regenerate and leaving the screen).
@@ -65,6 +72,11 @@
     bytesOn = false,
     onbytes,
     ondestinations,
+    onreadonly,
+    readonlyBusy = false,
+    destinationTokens = {},
+    tokenBusy = [],
+    ondestinationtoken,
   }: {
     /** The toggle as stored. */
     enabled: boolean;
@@ -102,6 +114,15 @@
     onbytes?: (on: boolean) => void;
     /** Store this destination list — the whole list, as the person left it. */
     ondestinations?: (list: AgentDestination[]) => void;
+    /** ALLOWED ACTIONS' Read-only preset. */
+    onreadonly?: () => void;
+    /** The preset's write is being saved. */
+    readonlyBusy?: boolean;
+    /** Destinations' own tokens the person asked to see, by destination id. */
+    destinationTokens?: Record<string, string>;
+    /** Destinations whose token is being changed. */
+    tokenBusy?: string[];
+    ondestinationtoken?: (destination: AgentDestination, action: DestinationTokenAction) => void;
   } = $props();
 
   const uid = $props.id();
@@ -212,7 +233,10 @@
       <Text variant="note">Each command reads the token from LODESTASH_MCP_TOKEN — set it to the copied token first. Lodestash registers nothing itself.</Text>
     {/if}
     <div class="tools" data-mcp-tools>
-      <SectionHeading text="ALLOWED ACTIONS" size="sm" note={count} flush textAttrs={{ "data-anchor": "settings.mcp.tools.label" }} noteAttrs={{ "data-anchor": "settings.mcp.tools.count" }} />
+      <div class="head">
+        <SectionHeading text="ALLOWED ACTIONS" size="sm" note={count} flush textAttrs={{ "data-anchor": "settings.mcp.tools.label" }} noteAttrs={{ "data-anchor": "settings.mcp.tools.count" }} />
+        {#if tools}<span class="end"><Button size="sm" unavailable={readOnlyUnavailable(tools)} disabled={readonlyBusy} title="Switch off every tool that changes the library, starts a job or waits for your approval" onclick={() => onreadonly?.()} data-mcp-readonly data-anchor="settings.mcp.tools.readonly">◇ Read-only</Button></span>{/if}
+      </div>
       <Text variant="note">What any agent may call — through this server, a host's own stdio server or the app's API alike. A tool switched off answers that it is disabled.</Text>
       {#if tools === null}
         <Text variant="note">Reading the tools…</Text>
@@ -271,6 +295,27 @@
               <SettingRow single title="Audio" term="audio_bytes" titleId="{uid}-audio-{i}" line={d.remote ? "⊘ Never sent to a destination you marked remote." : "Sound files and their waveforms."} lineTone={d.remote ? "muted" : "dim"} attrs={first && d.remote ? { line: "settings.mcp.consent.locked" } : {}}>
                 {#snippet control()}<Switch checked={!d.remote && (d.audio_bytes ?? false)} labelledby="{uid}-audio-{i}" disabled={inert || d.remote} title={d.remote ? "Audio never goes to a remote destination" : undefined} onchange={(on) => edit(i, { audio_bytes: on })} data-mcp-audio />{/snippet}
               </SettingRow>
+              {#if stored(i)}
+                {@const own = d.own_token ?? false}
+                {@const shownToken = destinationTokens[d.id ?? ""]}
+                {@const tokenBusyHere = busy || tokenBusy.includes(d.id ?? "")}
+                {@const who = d.name || "this destination"}
+                <div data-mcp-destination-token={d.id}>
+                  <SettingWell title="Own access token" titleId="{uid}-token-{i}" line={destinationTokenLine(own)} attrs={first ? { well: "settings.mcp.dest.token", title: "settings.mcp.dest.token.title", line: "settings.mcp.dest.token.line" } : {}}>
+                    {#snippet control()}
+                      <span class="fill"><Text variant={own ? "secret" : "secret-none"} data-anchor={first ? (own ? "settings.mcp.dest.token.value" : "settings.mcp.dest.token.none") : undefined}>{own ? (shownToken ?? "•".repeat(24)) : "none — uses the server's token"}</Text></span>
+                      {#if own}
+                        {#if shownToken}<Button size="sm" onclick={() => ondestinationtoken?.(d, "hide")}>Hide</Button>{:else}<Button size="sm" disabled={tokenBusyHere} onclick={() => ondestinationtoken?.(d, "reveal")}>Show</Button>{/if}
+                        <Button size="sm" aria-label="Copy the access token of {who}" disabled={tokenBusyHere} onclick={() => ondestinationtoken?.(d, "copy")}>⧉ Copy</Button>
+                        <Button size="sm" disabled={tokenBusyHere} onclick={() => ondestinationtoken?.(d, "regenerate")} data-anchor={first ? "settings.mcp.dest.token.regenerate" : undefined}>↻ Regenerate</Button>
+                        <Button size="sm" disabled={tokenBusyHere} aria-label="Revoke the access token of {who}" onclick={() => ondestinationtoken?.(d, "revoke")}>Revoke</Button>
+                      {:else}
+                        <Button size="sm" disabled={tokenBusyHere} aria-label="Give {who} its own access token" onclick={() => ondestinationtoken?.(d, "create")} data-mcp-token-create data-anchor={first ? "settings.mcp.dest.token.create" : undefined}>+ Own token</Button>
+                      {/if}
+                    {/snippet}
+                  </SettingWell>
+                </div>
+              {/if}
             </div>
           {/each}
           {#if destinations.length > 0}<span class="line"><Button size="sm" disabled={inert} onclick={() => save(destinationAdded(destinations))} data-mcp-add-destination data-anchor="settings.mcp.dest.add">+ Add destination</Button></span>{/if}
@@ -304,6 +349,17 @@
 
   .end {
     margin-left: auto;
+  }
+
+  .head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+  }
+
+  .fill {
+    flex: 1;
+    min-width: 0;
   }
 
   .inert {

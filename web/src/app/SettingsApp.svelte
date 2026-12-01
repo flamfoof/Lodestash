@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ApiError } from "../api/client";
-  import type { AppPlace, ExportBatch, ImportBatch, JobRow, MatchCount, ModelRow, Settings, SourceExcludeRow, SourceRow, TaggerTest } from "../api/generated";
+  import type { AgentDestination, AppPlace, ExportBatch, ImportBatch, JobRow, MatchCount, ModelRow, Settings, SourceExcludeRow, SourceRow, TaggerTest } from "../api/generated";
   import { frameResources } from "../data/frame";
   import { opMutation } from "../data/mutations";
   import { useResource } from "../data/query.svelte";
@@ -10,7 +10,7 @@
   import { Locator } from "../features/relink/locate.svelte";
   import { plural } from "../features/packages/packages";
   import { keptPart } from "../features/projects/projects";
-  import { settingsWrite } from "../features/settings/settings";
+  import { readOnlyPreset, readOnlyToast, settingsWrite, type DestinationTokenAction } from "../features/settings/settings";
   import SettingsScreen from "../screens/SettingsScreen.svelte";
   import { ConfirmDialog } from "../ui";
   import { approvals } from "./approvals.svelte";
@@ -30,7 +30,12 @@
    * config generation, which the server's own state changes move too), `reveal_mcp_token` — asked
    * only when the person presses Show or Copy, never cached, forgotten on Hide and on a regenerate —
    * and `regenerate_mcp_token`; ALLOWED ACTIONS: `list_agent_tools`, `set_agent_tool` (one switch
-   * per write, so two flipped at once both land). Storage: `storage_usage`, `reclaim_workspace`,
+   * per write, so two flipped at once both land) and the **Read-only** preset — one `update_settings`
+   * write of the switched-off list, every tool whose catalog effect is not a read added to it, with
+   * the list as it was kept for the toast's **Undo** (R14). A destination's own token (ADR-0043):
+   * `regenerate_destination_token` (made, or replaced), `revoke_destination_token`, and
+   * `reveal_destination_token` asked only on Show or Copy, held while shown and forgotten on Hide,
+   * a regenerate, a revoke and leaving the screen. Storage: `storage_usage`, `reclaim_workspace`,
    * `clear_preview_cache`, and a cached pack's **Retarget…** — Packages' own flow (`RetargetFlow`). The bridge: `bridge_status`. Requests: `list_jobs`' waiting rows,
    * `approve_job` / `deny_job`. History: `recent_imports` / `recent_exports` and their undo.
    * ABOUT: `app_info`, `open_app_place` (a folder, or the notices file), and the guide's and the
@@ -56,6 +61,8 @@
     settings: opMutation(client, "update_settings", config),
     regenerate: opMutation(client, "regenerate_mcp_token", config),
     tool: opMutation(client, "set_agent_tool", config),
+    regenerateDestination: opMutation(client, "regenerate_destination_token", config),
+    revokeDestination: opMutation(client, "revoke_destination_token", config),
     reclaim: opMutation(client, "reclaim_workspace", catalog),
     clearPreviews: opMutation(client, "clear_preview_cache", catalog),
     approve: opMutation(client, "approve_job", ["jobs"]),
@@ -88,6 +95,8 @@
   let tagger = $state<TaggerTest | null>(null);
   /** The MCP access token while the person has asked to see it; never in the resource cache. */
   let mcpToken = $state<string | null>(null);
+  /** Destinations' own tokens while the person has asked to see them, by id; never cached. */
+  let destinationTokens = $state<Record<string, string>>({});
   /** A relink awaiting the person's yes: the folder chosen and what it accounts for. */
   let relinking = $state<{ source: SourceRow; path: string; match: MatchCount } | null>(null);
 
@@ -233,6 +242,55 @@
     if (await run(`tool:${name}`, () => mutations.run(writes.tool, { name, enabled: on }))) toasts.show(on ? `${name} is allowed again` : `${name} is switched off — an agent calling it is refused`, { tone: on ? "gold" : "muted" });
   }
 
+  /** **Read-only** (R14): every tool that writes off in one write; Undo puts the list back. */
+  async function readOnly() {
+    const current = settings.data;
+    const list = tools.data?.tools;
+    if (!current || !list) return;
+    const preset = readOnlyPreset(list, current.mcp_disabled_tools);
+    if (!preset) return;
+    const done = await run("tools", () => mutations.run(writes.settings, settingsWrite(current, { mcp_disabled_tools: preset.disabled })));
+    if (done) toasts.show(readOnlyToast(preset.switched), { tone: "muted", action: { label: "Undo", run: () => void undoReadOnly(preset.before) } });
+  }
+
+  async function undoReadOnly(before: string[]) {
+    const current = settings.data;
+    if (current && (await run("tools", () => mutations.run(writes.settings, settingsWrite(current, { mcp_disabled_tools: before }))))) toasts.show("The tool switches are back as they were", { tone: "muted" });
+  }
+
+  const forgetToken = (id: string) => {
+    const { [id]: _gone, ...rest } = destinationTokens;
+    destinationTokens = rest;
+  };
+
+  /** Destination `id`'s own token, asked of the app now (the person's session only). */
+  async function destinationTokenNow(id: string): Promise<string | null> {
+    const answer = await run(`token:${id}`, () => client.call("reveal_destination_token", { destination_id: id }, { signal: signal() }));
+    return answer?.data.token ?? null;
+  }
+
+  async function destinationToken(d: AgentDestination, action: DestinationTokenAction) {
+    const id = d.id;
+    if (!id) return; // not stored yet: it has no token to make
+    const who = d.name || "This destination";
+    if (action === "reveal") {
+      const token = await destinationTokenNow(id);
+      if (token) destinationTokens = { ...destinationTokens, [id]: token };
+    } else if (action === "hide") {
+      forgetToken(id);
+    } else if (action === "copy") {
+      const token = await destinationTokenNow(id);
+      if (token) await copy(token, `${who}'s access token — give it to that host only`);
+    } else if (action === "revoke") {
+      forgetToken(id);
+      if (await run(`token:${id}`, () => mutations.run(writes.revokeDestination, { destination_id: id }))) toasts.show(`${who} has no token of its own — the host that held it is refused`, { tone: "muted" });
+    } else {
+      forgetToken(id);
+      if (await run(`token:${id}`, () => mutations.run(writes.regenerateDestination, { destination_id: id })))
+        toasts.show(action === "create" ? `✓ ${who} has its own token — Show or Copy it into that host` : `↻ New token for ${who} — the old one is refused`, { tone: action === "create" ? "success" : "gold" });
+    }
+  }
+
   async function test() {
     const answer = await run("test", () => client.call("test_tagger", {}, { signal: signal() }));
     if (answer) tagger = answer.data;
@@ -286,6 +344,7 @@
   mcp={mcp.data ?? null}
   {mcpToken}
   mcpTools={tools.data?.tools ?? null}
+  {destinationTokens}
   requests={(jobs.data?.active ?? []).filter((j) => j.state === "awaiting_approval")}
   imports={imports.data?.batches ?? []}
   exports={exports.data?.batches ?? []}
@@ -338,6 +397,8 @@
   onmcpcopytoken={() => void mcpTokenNow().then((t) => (t ? copy(t, "the MCP access token") : undefined))}
   onmcpregenerate={() => void regenerate()}
   onmcptool={(name, on) => void tool(name, on)}
+  onmcpreadonly={() => void readOnly()}
+  ondestinationtoken={(d, action) => void destinationToken(d, action)}
   about={about.data ?? null}
   aboutFailure={about.data === undefined ? (about.error?.message ?? null) : null}
   onopenplace={(place) => void openPlace(place)}

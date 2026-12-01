@@ -166,6 +166,28 @@ describe("Settings", () => {
     expect(onmcpregenerate).toHaveBeenCalledTimes(1);
   });
 
+  it("a destination's own token (ADR-0043): made at once; replaced or taken away only after the person says yes", () => {
+    const ondestinationtoken = vi.fn();
+    const codex = { id: "d1", name: "Codex", remote: false, visual_bytes: true, audio_bytes: false, carried_over: false, own_token: false };
+    const claude = { ...codex, id: "d2", name: "Claude Code", own_token: true };
+    render({ settings: { ...SETTINGS, mcp_bytes_enabled: true, agent_destinations: [codex, claude] }, ondestinationtoken });
+    const mcp = screen().querySelector<HTMLElement>('[data-settings="mcp"]')!;
+    press(mcp, "Give Codex its own access token");
+    expect(ondestinationtoken).toHaveBeenLastCalledWith(codex, "create");
+    expect(dialog()).toBeNull();
+    press(mcp, "Revoke the access token of Claude Code");
+    flushSync();
+    expect(dialog()?.textContent).toContain("Revoke Claude Code's token?");
+    press(dialog()!, "Cancel");
+    expect(ondestinationtoken).toHaveBeenCalledTimes(1);
+    flushSync();
+    press(mcp.querySelector("[data-mcp-destination-token='d2']")!, "↻ Regenerate");
+    flushSync();
+    expect(dialog()?.textContent).toContain("Other hosts are not affected");
+    press(dialog()!, "Regenerate");
+    expect(ondestinationtoken).toHaveBeenLastCalledWith(claude, "regenerate");
+  });
+
   it("an agent's request waits for Approve or Deny; an unreachable source offers Relink", () => {
     const h = render();
     const requests = screen().querySelector<HTMLElement>('[data-settings="requests"]')!;

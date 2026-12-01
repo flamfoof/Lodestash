@@ -156,11 +156,67 @@ pub enum Effect {
 #[non_exhaustive]
 pub enum Caller {
     /// A bearer-token client — the MCP server, the Unity plugin, a script. Agent approval gates
-    /// and the per-tool allow-list apply.
+    /// and the per-tool allow-list apply. Which agent destination it is cannot be told, so the
+    /// most restrictive byte consent applies (ADR-0032).
     Agent,
+    /// A bearer-token client that also presented one agent destination's own token
+    /// (ADR-0043): an agent in every respect, whose byte consent is that destination's alone.
+    Destination(DestinationId),
     /// The app's own UI session: the person at the machine. Agent gates do not apply; the UI's
     /// own confirmations do.
     Ui,
+}
+
+impl Caller {
+    /// The agent destination this caller was identified as, by its own token.
+    pub fn destination(&self) -> Option<&DestinationId> {
+        match self {
+            Caller::Destination(id) => Some(id),
+            Caller::Agent | Caller::Ui => None,
+        }
+    }
+}
+
+/// An agent destination's id as a caller carries it (ADR-0043): 1–32 ASCII letters, digits, `-`
+/// or `_` — what the engine assigns (`d1`, `d2`, …) and what a credential's name can hold.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct DestinationId {
+    len: u8,
+    bytes: [u8; DestinationId::MAX],
+}
+
+impl DestinationId {
+    /// The longest id.
+    pub const MAX: usize = 32;
+
+    /// `id`, when it is one: 1–[`Self::MAX`] of `A–Z a–z 0–9 - _`.
+    pub fn new(id: &str) -> Option<Self> {
+        let valid = !id.is_empty()
+            && id.len() <= Self::MAX
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+        if !valid {
+            return None;
+        }
+        let mut bytes = [0u8; Self::MAX];
+        bytes[..id.len()].copy_from_slice(id.as_bytes());
+        Some(Self {
+            len: id.len() as u8,
+            bytes,
+        })
+    }
+
+    pub fn as_str(&self) -> &str {
+        // Only ASCII ever goes in (`new`).
+        std::str::from_utf8(&self.bytes[..usize::from(self.len)]).unwrap_or("")
+    }
+}
+
+impl std::fmt::Debug for DestinationId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "DestinationId({:?})", self.as_str())
+    }
 }
 
 /// One operation, as declared in [`OPERATIONS`].
@@ -696,6 +752,16 @@ operations! {
     regenerate_mcp_token: POST "/v1/settings/mcp/token/regenerate" (NoInput) -> McpServerStatus, Ui, Write,
         "Replace the MCP server's access token; a running server restarts on the new one, and \
          every host configured with the old one is refused from then on.";
+    reveal_destination_token: POST "/v1/settings/mcp/destinations/{destination_id}/token" (DestinationArgs) -> McpToken, Ui, Read,
+        "One agent destination's own access token, for the person to copy into that host. The \
+         person's own session only; an agent is refused.";
+    regenerate_destination_token: POST "/v1/settings/mcp/destinations/{destination_id}/token/regenerate" (DestinationArgs) -> McpServerStatus, Ui, Write,
+        "Give one agent destination an access token of its own, or a new one in place of the old: \
+         a host configured with it is told apart from every other and gets that destination's \
+         byte consent alone. A running server restarts to admit it; the old one is refused.";
+    revoke_destination_token: DELETE "/v1/settings/mcp/destinations/{destination_id}/token" (DestinationArgs) -> McpServerStatus, Ui, Write,
+        "Take one agent destination's own access token away: the host holding it is refused from \
+         then on. The destination stays; removing it takes its token too.";
     list_agent_tools: GET "/v1/settings/mcp/tools" (NoInput) -> AgentTools, Ui, Read,
         "Every agent tool with its switch (ALLOWED ACTIONS): what an agent caller may call, over \
          MCP (stdio or HTTP) or REST alike.";

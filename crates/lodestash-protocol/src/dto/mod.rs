@@ -83,8 +83,9 @@ pub use projects::{
 };
 pub use settings::{
     AgentDestination, AgentSettings, AgentTool, AgentToolEffect, AgentTools, AppearanceSettings,
-    CloudSettings, IdentifySettings, LibrarySettings, McpRestart, McpServerState, McpServerStatus,
-    McpToken, PreviewQuality, SetAgentToolArgs, Settings, StorageSettings, MCP_HTTP_PORT_DEFAULT,
+    CloudSettings, DestinationArgs, IdentifySettings, LibrarySettings, McpRestart, McpServerState,
+    McpServerStatus, McpToken, PreviewQuality, SetAgentToolArgs, Settings, StorageSettings,
+    MCP_HTTP_PORT_DEFAULT,
 };
 pub use sources::{
     AddSourceArgs, CacheCandidate, CacheCandidates, DiscoverArgs, DiscoveredPackage,

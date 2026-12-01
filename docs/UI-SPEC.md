@@ -1467,6 +1467,15 @@ switch. Flipping one is `set_agent_tool` (one tool per write; the person's sessi
 stdio, HTTP or REST alike. The section is shown **whether or not the HTTP server is on**, since
 the switches govern every agent transport, stdio included. Defaults: every tool on. Where this
 differs from the prototype: DEVIATIONS.md, `settings+mcp`.
+**◇ Read-only** (2026-12-01, [R14](superpowers/plans/2026-12-01-r14-agent-safety.md);
+ADR-0039 §7; contract state `settings+mcp+readonly`) sits at the end of the heading's line: one
+press switches off every tool whose **catalog effect** is not a read — *changes the library*,
+*starts a job*, *waits for your approval* (`list_agent_tools`' `effect`, never a hand list) — and
+leaves every read as it is, on or off. It is one `update_settings` write of
+`mcp_disabled_tools`; its toast (*Read-only — switched off N tools that change the library; reads
+stay as they were*) has **Undo**, which writes the list back as it was. Once every such tool is
+off it is inert — struck through at 35 %, its reason (*Every tool that changes the library is
+already off*) its tooltip.
 
 **Shipped 2026-11-22 — the server's switch, port and token**
 ([plan](superpowers/plans/2026-11-22-v2-p8-mcp-settings.md)). **Enable MCP server**
@@ -1524,7 +1533,20 @@ govern every agent plane.
   (`agent_bytes_released`), never worked out by the card: *"● <name> (local) may receive images
   and audio."* in arcane (*An unnamed local host…* for an unnamed one; *Every agent…* with
   several), or *"○ Agents get metadata only — never a preview or a file."* dim.
-  The engine cannot tell which host asks, so every agent gets only what every destination allows.
+  Without more, the engine cannot tell which host asks, so every agent gets only what every
+  destination allows. **Own access token** (2026-12-01, [ADR-0043](decisions/ADR-0043-a-token-per-agent-destination.md);
+  contract state `settings+mcp+token`, the none variant measured in `settings+mcp+remote`): a well
+  under each stored destination's consents. With none, *none — uses the server's token* dim, the
+  line *"Without one, this host uses the server's access token and gets only what every
+  destination allows. With one, Lodestash knows it is this host."* and **+ Own token**
+  (`regenerate_destination_token`). With one, the token as dots in gold until **Show**
+  (`reveal_destination_token`, asked on Show and ⧉ Copy only, never cached, forgotten on Hide, a
+  regenerate, a revoke and leaving the screen), **Hide**, **⧉ Copy**, **↻ Regenerate** and
+  **Revoke** (`revoke_destination_token`) — the last two ask first, naming the destination — and
+  the line *"Only this host holds it, so it gets this destination's consent alone. Revoke it, or
+  remove the destination, and the host is refused."* A host holding it is told apart and gets its
+  destination's consent alone, its own Remote label included. These stay live while the master
+  switch is off (dimmed with the rest): a host's access can be taken away whatever its bytes.
   With no destination set up, one blank destination is drawn, and changing it creates the first;
   with several (the app's own — the drawing has one), each is drawn the same with **Remove** in
   its head and **+ Add destination** under them. Each change writes the whole list (the person's

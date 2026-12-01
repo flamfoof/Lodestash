@@ -810,9 +810,10 @@ pub fn apply_agents(s: AgentSettings, c: &mut AppConfig) {
 }
 
 /// A destination list as the person wrote it, made consistent (ADR-0032): every destination gets
-/// a unique id (a new one for an empty or repeated id), a remote one has no audio consent, and
-/// `carried_over` survives only on a destination that already had it — a write can clear the
-/// notice, never raise it. The engine refuses a list too long or a name too long before it gets
+/// a unique id (a new one for an empty or repeated id, or one that is not 1–32 of `A–Z a–z 0–9 -
+/// _`, ADR-0043), a remote one has no audio consent, and `carried_over` survives only on a
+/// destination that already had it — a write can clear the notice, never raise it. `own_token`
+/// is the stored destination's, whatever the write says: only the token operations change it. The engine refuses a list too long or a name too long before it gets
 /// here (`Engine::save_settings`).
 pub fn settled_destinations(
     list: Vec<lodestash_protocol::dto::AgentDestination>,
@@ -829,7 +830,10 @@ pub fn settled_destinations(
     let mut next = 1u32;
     for mut d in list {
         let id = d.id.trim().to_string();
-        d.id = if id.is_empty() || used.contains(&id) {
+        // An id is what a caller carries and what a credential is named by (ADR-0043): one that
+        // could not be is a new destination.
+        let unusable = lodestash_protocol::DestinationId::new(&id).is_none();
+        d.id = if unusable || used.contains(&id) {
             loop {
                 let fresh = format!("d{next}");
                 next += 1;
@@ -844,6 +848,8 @@ pub fn settled_destinations(
         d.name = d.name.trim().to_string();
         d.audio_bytes = d.audio_bytes && !d.remote;
         d.carried_over = d.carried_over && prior.iter().any(|p| p.id == d.id && p.carried_over);
+        // The engine's, not the writer's: only the token operations raise or clear it.
+        d.own_token = prior.iter().any(|p| p.id == d.id && p.own_token);
         out.push(d);
     }
     out
@@ -1475,6 +1481,7 @@ mod tests {
             visual_bytes: true,
             audio_bytes: audio,
             carried_over: carried,
+            own_token: false,
         };
         let prior = vec![d("d1", false, true, false)];
         let out = settled_destinations(
@@ -1493,6 +1500,29 @@ mod tests {
             "a remote destination has no audio consent"
         );
         assert_eq!(out[0].name, "d1", "names are trimmed");
+
+        // ADR-0043: `own_token` is the engine's — kept by id, never raised or cleared by a write —
+        // and an id no credential could be named by is a new destination.
+        let prior = vec![AgentDestination {
+            own_token: true,
+            ..d("d1", false, true, false)
+        }];
+        let out = settled_destinations(
+            vec![
+                d("d1", false, true, false),
+                AgentDestination {
+                    own_token: true,
+                    ..d("d2", false, true, false)
+                },
+                d("a b", false, true, false),
+                d(&"x".repeat(33), false, true, false),
+            ],
+            &prior,
+        );
+        let ids: Vec<&str> = out.iter().map(|d| d.id.as_str()).collect();
+        assert_eq!(ids, ["d1", "d2", "d3", "d4"]);
+        assert!(out[0].own_token, "a write cannot clear it");
+        assert!(!out[1].own_token, "a write cannot raise it");
     }
 
     /// A write that cannot reach the disk changes nothing — not even in memory.

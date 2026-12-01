@@ -133,6 +133,7 @@ fn destination(name: &str, remote: bool, visual: bool, audio: bool) -> AgentDest
         visual_bytes: visual,
         audio_bytes: audio,
         carried_over: false,
+        own_token: false,
     }
 }
 

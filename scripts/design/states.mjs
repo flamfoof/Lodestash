@@ -336,6 +336,29 @@ export const STATES = {
       await scrollToText(page, "FILE BYTES TO AGENTS");
     },
   },
+  // ALLOWED ACTIONS' Read-only preset (R14; ADR-0039 §7, drawn 2026-12-01): every tool whose
+  // catalog effect is not "reads only" switched off at once — the count falls, the preset is inert
+  // now (struck, 35 %), and the toast offers Undo.
+  "settings+mcp+readonly": {
+    screen: "Settings",
+    steps: async (page) => {
+      await mcpOn(page);
+      await clickText(page, "◇ Read-only");
+      await scrollToText(page, "ALLOWED ACTIONS");
+      await settle(page, 300);
+    },
+  },
+  // A destination given its own access token (R14; ADR-0043, drawn 2026-12-01): dots until Show,
+  // ⧉ Copy, ↻ Regenerate and Revoke (each of the last two asks first), and what it means.
+  "settings+mcp+token": {
+    screen: "Settings",
+    steps: async (page) => {
+      await mcpOn(page);
+      await clickText(page, "+ Own token");
+      await scrollToText(page, "FILE BYTES TO AGENTS");
+      await settle(page, 300);
+    },
+  },
   connect: { screen: "Connect Unity project", steps: openConnect },
   "connect+confirm": {
     screen: "Connect Unity project",

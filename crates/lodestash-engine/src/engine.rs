@@ -500,6 +500,22 @@ impl Engine {
         self.inner.mcp.set_token_store(store, true);
     }
 
+    /// Keep the agent destinations' own tokens in `vault` — a test's credential store, which
+    /// stands for the OS one (ADR-0043).
+    pub fn set_destination_token_vault(&self, vault: Box<dyn crate::secrets::SecretVault>) {
+        self.inner.mcp.set_destination_vault(vault, true);
+    }
+
+    /// The agent destination whose own token `presented` is (ADR-0043), for the API adapter to
+    /// tell a caller apart by: compared in constant time against every destination's token.
+    /// `None` for anything else — a revoked token, a removed destination's, the server's own.
+    pub fn agent_destination(&self, presented: &str) -> Option<lodestash_protocol::DestinationId> {
+        self.inner
+            .mcp
+            .identify(presented.as_bytes())
+            .and_then(|id| lodestash_protocol::DestinationId::new(&id))
+    }
+
     pub(crate) fn agents_slot(&self) -> &crate::ops::Agents {
         &self.inner.agents
     }
@@ -639,16 +655,27 @@ fn mcp_server_for(
     config: Arc<ConfigStore>,
     changes: crate::changes::Changes,
 ) -> crate::mcp_server::McpServer {
-    use crate::secrets::{MemorySecret, OsCredential, SecretStore};
-    let (store, durable): (Box<dyn SecretStore>, bool) = if crate::mcp_server::token_in_os_store(
+    use crate::secrets::{
+        MemorySecret, MemoryVault, OsCredential, OsVault, SecretStore, SecretVault,
+    };
+    type Stores = (Box<dyn SecretStore>, Box<dyn SecretVault>, bool);
+    let (store, vault, durable): Stores = if crate::mcp_server::token_in_os_store(
         cfg.os_keychain,
         crate::models::profile_overridden(),
     ) {
-        (Box::new(OsCredential::MCP_TOKEN), cfg!(windows))
+        (
+            Box::new(OsCredential::MCP_TOKEN),
+            Box::new(OsVault::destinations()),
+            cfg!(windows),
+        )
     } else {
-        (Box::<MemorySecret>::default(), false)
+        (
+            Box::<MemorySecret>::default(),
+            Box::<MemoryVault>::default(),
+            false,
+        )
     };
-    crate::mcp_server::McpServer::new(config, changes, store, durable)
+    crate::mcp_server::McpServer::new(config, changes, store, durable, vault)
 }
 
 /// Create the catalog's directory and take its exclusive lock. The lock is held by the writer

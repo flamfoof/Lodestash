@@ -302,8 +302,9 @@ fn an_agent_destination_omitting_a_field_consents_to_nothing() {
             d.remote,
             d.visual_bytes,
             d.audio_bytes,
-            d.carried_over
+            d.carried_over,
+            d.own_token
         ),
-        ("", false, false, false, false)
+        ("", false, false, false, false, false)
     );
 }

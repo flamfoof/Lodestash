@@ -6189,6 +6189,11 @@
                 "description": "The host as the person calls it (`Codex on this PC`); empty = unnamed.",
                 "type": "string"
               },
+              "own_token": {
+                "default": false,
+                "description": "The destination has its own access token (ADR-0043): a host configured with it is told\napart from every other, and gets this destination's consent alone. Kept by the engine — a\nSettings write neither raises nor clears it; `regenerate_destination_token` and\n`revoke_destination_token` do. The token itself is never here: see\n`reveal_destination_token`.",
+                "type": "boolean"
+              },
               "remote": {
                 "default": false,
                 "description": "The person says this host sends what it receives off this machine. Audio is never released\nwhile any destination is marked remote.",
@@ -7326,6 +7331,11 @@
                 "description": "The host as the person calls it (`Codex on this PC`); empty = unnamed.",
                 "type": "string"
               },
+              "own_token": {
+                "default": false,
+                "description": "The destination has its own access token (ADR-0043): a host configured with it is told\napart from every other, and gets this destination's consent alone. Kept by the engine — a\nSettings write neither raises nor clears it; `regenerate_destination_token` and\n`revoke_destination_token` do. The token itself is never here: see\n`reveal_destination_token`.",
+                "type": "boolean"
+              },
               "remote": {
                 "default": false,
                 "description": "The person says this host sends what it receives off this machine. Audio is never released\nwhile any destination is marked remote.",
@@ -7578,6 +7588,11 @@
                 "default": "",
                 "description": "The host as the person calls it (`Codex on this PC`); empty = unnamed.",
                 "type": "string"
+              },
+              "own_token": {
+                "default": false,
+                "description": "The destination has its own access token (ADR-0043): a host configured with it is told\napart from every other, and gets this destination's consent alone. Kept by the engine — a\nSettings write neither raises nor clears it; `regenerate_destination_token` and\n`revoke_destination_token` do. The token itself is never here: see\n`reveal_destination_token`.",
+                "type": "boolean"
               },
               "remote": {
                 "default": false,
@@ -16800,6 +16815,345 @@
       },
       "path": "/v1/settings/mcp/token/regenerate",
       "summary": "Replace the MCP server's access token; a running server restarts on the new one, and every host configured with the old one is refused from then on."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "`reveal_destination_token`, `regenerate_destination_token`, `revoke_destination_token`: one\nagent destination, by the id the engine gave it (ADR-0043).",
+        "properties": {
+          "destination_id": {
+            "description": "The destination's `id`, exactly as `get_settings` lists it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "destination_id"
+        ],
+        "title": "DestinationArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "reveal_destination_token",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`reveal_mcp_token`: the MCP server's access token, for the person to copy into a host.",
+        "properties": {
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "McpToken",
+        "type": "object"
+      },
+      "path": "/v1/settings/mcp/destinations/{destination_id}/token",
+      "summary": "One agent destination's own access token, for the person to copy into that host. The person's own session only; an agent is refused."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "`reveal_destination_token`, `regenerate_destination_token`, `revoke_destination_token`: one\nagent destination, by the id the engine gave it (ADR-0043).",
+        "properties": {
+          "destination_id": {
+            "description": "The destination's `id`, exactly as `get_settings` lists it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "destination_id"
+        ],
+        "title": "DestinationArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "regenerate_destination_token",
+      "output": {
+        "$defs": {
+          "McpRestart": {
+            "description": "An automatic restart of the MCP server (`McpServerStatus::restart`).",
+            "properties": {
+              "attempt": {
+                "description": "Which try this is, from 1.",
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "in_ms": {
+                "default": null,
+                "description": "While `restarting`: how long until this try, in milliseconds. Absent once it is started.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "max_attempts": {
+                "description": "How many tries it gets; after the last, it stays `failed` until the person changes a\nsetting.",
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "attempt",
+              "max_attempts"
+            ],
+            "type": "object"
+          },
+          "McpServerState": {
+            "description": "What the app's MCP server child is doing — `mcp_server_status` (UI-SPEC §11.5).",
+            "oneOf": [
+              {
+                "const": "off",
+                "description": "Switched off, or stopped.",
+                "type": "string"
+              },
+              {
+                "const": "starting",
+                "description": "Started; it has not said it is listening yet.",
+                "type": "string"
+              },
+              {
+                "const": "listening",
+                "description": "Listening on `endpoint`.",
+                "type": "string"
+              },
+              {
+                "const": "restarting",
+                "description": "It stopped by itself and is started again after a wait (`restart` says which try and\nwhen; `error` why it stopped). Added 2026-11-23.",
+                "type": "string"
+              },
+              {
+                "const": "failed",
+                "description": "It could not start, or it stopped by itself and its automatic restarts are used up;\n`error` says why. Switching it off and on, a new port or a new token tries again.",
+                "type": "string"
+              },
+              {
+                "const": "unavailable",
+                "description": "This app cannot run it: no `lodestash-mcp` binary beside it, or a profile that is not the\nperson's own (`error` says which).",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`mcp_server_status`: the MCP card's status line. The access token is never in it.",
+        "properties": {
+          "enabled": {
+            "description": "The toggle, as stored.",
+            "type": "boolean"
+          },
+          "endpoint": {
+            "description": "`http://127.0.0.1:<port>/mcp` — what a host is configured with.",
+            "type": "string"
+          },
+          "error": {
+            "description": "Why it is `failed` or `unavailable`, or why it stopped while `restarting`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "port": {
+            "description": "The port it serves (or would serve) on.",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "restart": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/McpRestart"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The automatic restart under way, after the server stopped by itself: waited for\n(`restarting`), or the child it started (`starting` / `listening`, until it has stayed up\nlong enough to count as recovered). Absent otherwise."
+          },
+          "state": {
+            "$ref": "#/$defs/McpServerState"
+          },
+          "token_kept": {
+            "description": "The access token is kept in the OS credential store and stays until ↻ Regenerate. `false`:\nit is held in memory for this run only (a profile that is not the person's own, or no\ncredential store on this OS) and the next start makes a new one.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "port",
+          "state",
+          "endpoint",
+          "token_kept"
+        ],
+        "title": "McpServerStatus",
+        "type": "object"
+      },
+      "path": "/v1/settings/mcp/destinations/{destination_id}/token/regenerate",
+      "summary": "Give one agent destination an access token of its own, or a new one in place of the old: a host configured with it is told apart from every other and gets that destination's byte consent alone. A running server restarts to admit it; the old one is refused."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "`reveal_destination_token`, `regenerate_destination_token`, `revoke_destination_token`: one\nagent destination, by the id the engine gave it (ADR-0043).",
+        "properties": {
+          "destination_id": {
+            "description": "The destination's `id`, exactly as `get_settings` lists it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "destination_id"
+        ],
+        "title": "DestinationArgs",
+        "type": "object"
+      },
+      "method": "DELETE",
+      "name": "revoke_destination_token",
+      "output": {
+        "$defs": {
+          "McpRestart": {
+            "description": "An automatic restart of the MCP server (`McpServerStatus::restart`).",
+            "properties": {
+              "attempt": {
+                "description": "Which try this is, from 1.",
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "in_ms": {
+                "default": null,
+                "description": "While `restarting`: how long until this try, in milliseconds. Absent once it is started.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "max_attempts": {
+                "description": "How many tries it gets; after the last, it stays `failed` until the person changes a\nsetting.",
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "attempt",
+              "max_attempts"
+            ],
+            "type": "object"
+          },
+          "McpServerState": {
+            "description": "What the app's MCP server child is doing — `mcp_server_status` (UI-SPEC §11.5).",
+            "oneOf": [
+              {
+                "const": "off",
+                "description": "Switched off, or stopped.",
+                "type": "string"
+              },
+              {
+                "const": "starting",
+                "description": "Started; it has not said it is listening yet.",
+                "type": "string"
+              },
+              {
+                "const": "listening",
+                "description": "Listening on `endpoint`.",
+                "type": "string"
+              },
+              {
+                "const": "restarting",
+                "description": "It stopped by itself and is started again after a wait (`restart` says which try and\nwhen; `error` why it stopped). Added 2026-11-23.",
+                "type": "string"
+              },
+              {
+                "const": "failed",
+                "description": "It could not start, or it stopped by itself and its automatic restarts are used up;\n`error` says why. Switching it off and on, a new port or a new token tries again.",
+                "type": "string"
+              },
+              {
+                "const": "unavailable",
+                "description": "This app cannot run it: no `lodestash-mcp` binary beside it, or a profile that is not the\nperson's own (`error` says which).",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`mcp_server_status`: the MCP card's status line. The access token is never in it.",
+        "properties": {
+          "enabled": {
+            "description": "The toggle, as stored.",
+            "type": "boolean"
+          },
+          "endpoint": {
+            "description": "`http://127.0.0.1:<port>/mcp` — what a host is configured with.",
+            "type": "string"
+          },
+          "error": {
+            "description": "Why it is `failed` or `unavailable`, or why it stopped while `restarting`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "port": {
+            "description": "The port it serves (or would serve) on.",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "restart": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/McpRestart"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The automatic restart under way, after the server stopped by itself: waited for\n(`restarting`), or the child it started (`starting` / `listening`, until it has stayed up\nlong enough to count as recovered). Absent otherwise."
+          },
+          "state": {
+            "$ref": "#/$defs/McpServerState"
+          },
+          "token_kept": {
+            "description": "The access token is kept in the OS credential store and stays until ↻ Regenerate. `false`:\nit is held in memory for this run only (a profile that is not the person's own, or no\ncredential store on this OS) and the next start makes a new one.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "port",
+          "state",
+          "endpoint",
+          "token_kept"
+        ],
+        "title": "McpServerStatus",
+        "type": "object"
+      },
+      "path": "/v1/settings/mcp/destinations/{destination_id}/token",
+      "summary": "Take one agent destination's own access token away: the host holding it is refused from then on. The destination stays; removing it takes its token too."
     },
     {
       "audience": "ui",

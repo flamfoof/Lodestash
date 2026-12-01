@@ -1748,7 +1748,11 @@ input[type=range]{accent-color:#49C9E0}
                 </sc-if>
                   <!-- ALLOWED ACTIONS: one switch per real agent tool, whether or not the server is on (they govern stdio and the API too) -->
                   <div data-screen-label="Allowed actions" style="display:flex;flex-direction:column;gap:9px">
-                    <div style="font-size:9px;letter-spacing:1px;color:#6E7689;font-weight:600">ALLOWED ACTIONS <span style="font-weight:400">{{ mcpToolCount }}</span></div>
+                    <!-- The Read-only preset (ADR-0039 §7, R14): every tool whose catalog effect is not "reads only" off at once; reads stay as they were; the toast's Undo puts the switches back -->
+                    <div style="display:flex;align-items:center;gap:8px">
+                      <div style="font-size:9px;letter-spacing:1px;color:#6E7689;font-weight:600">ALLOWED ACTIONS <span style="font-weight:400">{{ mcpToolCount }}</span></div>
+                      <div onClick="{{ mcpReadOnly }}" title="{{ mcpReadOnlyTip }}" style="margin-left:auto;cursor:{{ mcpReadOnlyCursor }};font-size:10px;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 9px;white-space:nowrap;opacity:{{ mcpReadOnlyOp }};text-decoration:{{ mcpReadOnlyDeco }}" style-hover="color:#E6E9F0;border-color:#6E7689">◇ Read-only</div>
+                    </div>
                     <div style="font-size:10px;color:#6E7689">What any agent may call — through this server, a host's own stdio server or the app's API alike. A tool switched off answers that it is disabled.</div>
                     <sc-for list="{{ mcpCaps }}" as="c" hint-placeholder-count="5">
                       <div style="display:flex;align-items:center;gap:11px;background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px">
@@ -1829,6 +1833,17 @@ input[type=range]{accent-color:#49C9E0}
                           </div>
                         </div>
                       </sc-for>
+                      <!-- Its own access token (ADR-0043, R14): a host holding it is told apart from every other and gets this destination's consent alone; without one it uses the server's token and gets what every destination allows. Shown or copied only when asked; Regenerate and Revoke ask first -->
+                      <div data-screen-label="Destination token" style="background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px">
+                        <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+                          <span style="font-size:12px;font-weight:600;color:#E6E9F0;white-space:nowrap">Own access token</span>
+                          <span style="flex:1;min-width:0;font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:{{ bytesTok.fg }};overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ bytesTok.value }}</span>
+                          <sc-for list="{{ bytesTok.actions }}" as="b" hint-placeholder-count="1">
+                            <div onClick="{{ b.onClick }}" style="cursor:pointer;flex-shrink:0;font-size:10px;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 9px;white-space:nowrap" style-hover="{{ b.hover }}">{{ b.label }}</div>
+                          </sc-for>
+                        </div>
+                        <div style="font-size:10px;color:#6E7689">{{ bytesTok.line }}</div>
+                      </div>
                       <!-- Further destinations (ADR-0032: a list, applied most restrictively), each drawn as the first -->
                       <sc-for list="{{ bytesMore }}" as="x" hint-placeholder-count="0">
                         <div data-screen-label="Agent destination" style="display:flex;flex-direction:column;gap:9px">
@@ -1856,6 +1871,16 @@ input[type=range]{accent-color:#49C9E0}
                               </div>
                             </div>
                           </sc-for>
+                          <div style="background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px">
+                            <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+                              <span style="font-size:12px;font-weight:600;color:#E6E9F0;white-space:nowrap">Own access token</span>
+                              <span style="flex:1;min-width:0;font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:{{ x.tok.fg }};overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ x.tok.value }}</span>
+                              <sc-for list="{{ x.tok.actions }}" as="b" hint-placeholder-count="1">
+                                <div onClick="{{ b.onClick }}" style="cursor:pointer;flex-shrink:0;font-size:10px;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 9px;white-space:nowrap" style-hover="{{ b.hover }}">{{ b.label }}</div>
+                              </sc-for>
+                            </div>
+                            <div style="font-size:10px;color:#6E7689">{{ x.tok.line }}</div>
+                          </div>
                         </div>
                       </sc-for>
                       <div style="display:flex">
@@ -3000,7 +3025,7 @@ input[type=range]{accent-color:#49C9E0}
   <!-- Toasts -->
   <div style="position:fixed;right:332px;bottom:16px;display:flex;flex-direction:column;gap:8px;z-index:70;pointer-events:none">
     <sc-for list="{{ toasts }}" as="t" hint-placeholder-count="0">
-      <div style="background:#232C3D;border:1px solid #2C3547;border-left:3px solid {{ t.accent }};border-radius:6px;padding:8px 14px;font-size:12px;color:#E6E9F0;box-shadow:0 8px 24px rgba(0,0,0,.45);animation:lsRise .16s ease;max-width:340px">{{ t.msg }}</div>
+      <div style="background:#232C3D;border:1px solid #2C3547;border-left:3px solid {{ t.accent }};border-radius:6px;padding:8px 14px;font-size:12px;color:#E6E9F0;box-shadow:0 8px 24px rgba(0,0,0,.45);animation:lsRise .16s ease;max-width:340px">{{ t.msg }}<sc-if value="{{ t.act }}" hint-placeholder-val="{{ false }}"><span onClick="{{ t.onAct }}" style="margin-left:10px;cursor:pointer;pointer-events:auto;color:#E7B765;font-weight:600" style-hover="color:#FFD98A">{{ t.actLabel }}</span></sc-if></div>
     </sc-for>
   </div>
 </div>
@@ -3582,10 +3607,13 @@ class Component extends DCLogic {
     loop();
   }
 
-  toast(msg, accent) {
+  toast(msg, accent, action) {
     const id = Date.now() + Math.random();
-    this.setState(s => ({ toasts: [...s.toasts, { id, msg, accent }] }));
-    setTimeout(() => this.setState(s => ({ toasts: s.toasts.filter(t => t.id !== id) })), 3200);
+    const gone = () => this.setState(s => ({ toasts: s.toasts.filter(t => t.id !== id) }));
+    // One action at most ("Undo"); it closes the toast. A toast with one stays a little longer.
+    const act = action ? { act: true, actLabel: action.label, onAct: () => { gone(); action.run(); } } : { act: false };
+    this.setState(s => ({ toasts: [...s.toasts, { id, msg, accent, ...act }] }));
+    setTimeout(gone, action ? 6000 : 3200);
   }
 
   // ── audio (simulated playback clock + scrub) ──
@@ -4382,6 +4410,16 @@ class Component extends DCLogic {
       msg: 'Every host set up with the current token stops reaching Lodestash until it is given the new one.',
       confirm: 'Regenerate',
       yes: () => this.regenMcpToken()
+    } : kind === 'destRegen' ? {
+      title: 'Regenerate ' + a.name + '\'s token?',
+      msg: 'The host set up with its current token is refused until it is given the new one. Other hosts are not affected.',
+      confirm: 'Regenerate',
+      yes: () => a.run()
+    } : kind === 'destRevoke' ? {
+      title: 'Revoke ' + a.name + '\'s token?',
+      msg: 'The host holding it is refused from now on, and the token leaves this computer\'s credential store. The destination and its consents stay.',
+      confirm: 'Revoke',
+      yes: () => a.run()
     } : kind === 'reclaim' ? {
       title: 'Reclaim the workspace?',
       msg: s.storage.reclaimMB + ' MB in ' + s.storage.leftFolders + ' folders that no asset uses will be removed, and each is written to reclaimed.log. Nothing an asset opens from is touched.',
@@ -5692,7 +5730,21 @@ class Component extends DCLogic {
       ...((tools) => {
         // The sample has export_asset switched off — a new profile's choice is every tool on
         const isOn = k => (mc.tools || {})[k] ?? k !== 'export_asset';
+        // What writes is the catalog's word, not a list kept here: every tool whose effect is not "reads only"
+        const writes = tools.filter(([, desc]) => !desc.endsWith('· reads only')).map(([k]) => k);
+        const already = writes.every(k => !isOn(k));
         return {
+          mcpReadOnly: () => {
+            if (already) return;
+            const before = mc.tools || {};
+            const off = writes.filter(k => isOn(k)).length;
+            this.setMcp({ tools: { ...before, ...Object.fromEntries(writes.map(k => [k, false])) } });
+            this.toast('Read-only — switched off ' + off + ' tools that change the library; reads stay as they were', '#A7B0C0', { label: 'Undo', run: () => this.setMcp({ tools: before }) });
+          },
+          mcpReadOnlyTip: already ? 'Every tool that changes the library is already off' : 'Switch off every tool that changes the library, starts a job or waits for your approval',
+          mcpReadOnlyCursor: already ? 'default' : 'pointer',
+          mcpReadOnlyOp: already ? '.35' : '1',
+          mcpReadOnlyDeco: already ? 'line-through' : 'none',
           mcpToolCount: '· ' + tools.filter(([k]) => isOn(k)).length + ' of ' + tools.length + ' on',
           mcpCaps: tools.map(([k, desc]) => ({ name: k, desc, ...tog(isOn(k), () => this.setMcp({ tools: { ...(mc.tools || {}), [k]: !isOn(k) } })) }))
         };
@@ -5761,12 +5813,30 @@ class Component extends DCLogic {
         // first's Remove moves the next up; a carried-over flag stays on the first until it is answered
         const more = b.more || [];
         const setMore = (i, patch) => setB({ more: more.map((x, j) => (j === i ? { ...x, ...patch, ...(patch.where === 'remote' ? { audio: false } : {}) } : x)) });
+        // A destination's own access token (ADR-0043): none, or dots until Show; Regenerate and Revoke ask first
+        const tokVals = (t, set, name) => t && t.value ? {
+          value: t.shown ? t.value : '•'.repeat(24), fg: '#FFD98A',
+          line: 'Only this host holds it, so it gets this destination\'s consent alone. Revoke it, or remove the destination, and the host is refused.',
+          actions: [
+            { label: t.shown ? 'Hide' : 'Show', hover: 'color:#E6E9F0;border-color:#6E7689', onClick: () => set({ ...t, shown: !t.shown }) },
+            { label: '⧉ Copy', hover: 'color:#E6E9F0;border-color:#6E7689', onClick: () => this.toast('Copied ' + name + '\'s token — give it to that host only', '#A7B0C0') },
+            { label: '↻ Regenerate', hover: 'color:#E7B765;border-color:rgba(231,183,101,.5)', onClick: () => this.setState({ ask: { kind: 'destRegen', name, run: () => { set({ value: 'lode-dst-' + Math.random().toString(16).slice(2, 10) + '…', shown: false }); this.toast('↻ New token for ' + name + ' — the old one is refused', '#E7B765'); } } }) },
+            { label: 'Revoke', hover: 'color:#F2666E;border-color:rgba(242,102,110,.5)', onClick: () => this.setState({ ask: { kind: 'destRevoke', name, run: () => { set(null); this.toast(name + ' has no token of its own — its host is refused until it uses the server\'s', '#A7B0C0'); } } }) }
+          ]
+        } : {
+          value: 'none — uses the server\'s token', fg: '#6E7689',
+          line: 'Without one, this host uses the server\'s access token and gets only what every destination allows. With one, Lodestash knows it is this host.',
+          actions: [{ label: '+ Own token', hover: 'color:#E6E9F0;border-color:#6E7689', onClick: () => { set({ value: 'lode-dst-7f3a9c2e1b8d4f60a5e2c9b7d1f3a8e6c4b2d9f1e7a3c5b8d2f6e9a1c4b7d3e8f2', shown: false }); this.toast('✓ ' + name + ' has its own token — Show or Copy it into that host', '#5BD897'); } }]
+        };
+        const nameOf = host => host || 'This destination';
         return {
           bytesRemove: () => more.length
             ? setB({ host: more[0].host, where: more[0].where, visual: more[0].visual, audio: more[0].audio, more: more.slice(1), carried: false, focus: false })
             : setB({ host: '', where: 'local', visual: false, audio: false, carried: false, focus: false }),
           bytesAdd: () => b.master && setB({ more: [...more, { host: '', where: 'local', visual: false, audio: false }] }),
+          bytesTok: tokVals(b.tok, tok => setB({ tok }), nameOf(b.host)),
           bytesMore: more.map((x, i) => ({
+            tok: tokVals(x.tok, tok => setMore(i, { tok }), nameOf(x.host)),
             host: x.host,
             setHost: e => setMore(i, { host: e.target.value }),
             remove: () => setB({ more: more.filter((_, j) => j !== i) }),

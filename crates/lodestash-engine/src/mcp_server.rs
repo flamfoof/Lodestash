@@ -21,6 +21,12 @@
 //! the child's stdin, which the server leaves on, and kills it after [`STOP_WAIT`]. The stdin pipe
 //! is also what ends the child when this process dies without stopping it: the OS closes the pipe.
 //!
+//! **The agent destinations' own tokens** ([`destinations`], ADR-0043) reach the child the same
+//! way, all of them in `LODESTASH_MCP_DESTINATION_TOKENS` (comma-separated): it admits a host
+//! presenting one as it admits one with its own, and forwards it to the app, which tells that
+//! destination apart by it. A token made, regenerated or taken away restarts the child, as a new
+//! access token does.
+//!
 //! **A child that stops by itself** (it exits, or never says it listens) is started again after a
 //! growing wait — [`RESTART_WAITS`]: 1, 2, 4, 8 and 16 s, five tries — and is `restarting` while
 //! it waits, with its last stderr line. One that then stays up for [`STEADY`] has recovered: its
@@ -39,13 +45,21 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use lodestash_protocol::dto::{McpRestart, McpServerState, McpServerStatus};
+use lodestash_protocol::{codes, ApiError};
 
 use crate::changes::Changes;
 use crate::config_store::ConfigStore;
-use crate::secrets::SecretStore;
+use crate::secrets::{SecretStore, SecretVault};
+
+pub(crate) mod destinations;
+
+use destinations::DestinationTokens;
 
 /// The variable the server reads its token from (`lodestash-mcp`'s `http::TOKEN_ENV`).
 pub const TOKEN_ENV: &str = "LODESTASH_MCP_TOKEN";
+/// The variable the server reads the agent destinations' own tokens from, comma-separated
+/// (`lodestash-mcp`'s `http::DESTINATION_TOKENS_ENV`, ADR-0043).
+pub const DESTINATION_TOKENS_ENV: &str = "LODESTASH_MCP_DESTINATION_TOKENS";
 /// The ports a person may choose: above the privileged range, and never `0` (an ephemeral port is
 /// not a URL a host can be configured with).
 pub const PORTS: std::ops::RangeInclusive<u16> = 1024..=65535;
@@ -192,11 +206,13 @@ impl TokenSlot {
     }
 }
 
-/// What the child must be started with; a change of either restarts it.
+/// What the child must be started with; a change of any of it restarts it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Key {
     port: u16,
     token: String,
+    /// The agent destinations' own tokens, in a fixed order.
+    destinations: Vec<String>,
 }
 
 /// What the supervisor and the operations share.
@@ -204,6 +220,8 @@ struct State {
     /// `Err(why)` until the desktop attaches a launch, or when it says this process may not run one.
     launch: Result<McpLaunch, String>,
     token: TokenSlot,
+    /// The agent destinations' own tokens (ADR-0043).
+    destinations: DestinationTokens,
     /// What the child is doing, and why when it failed.
     state: McpServerState,
     error: Option<String>,
@@ -277,13 +295,17 @@ impl McpServer {
         changes: Changes,
         token_store: Box<dyn SecretStore>,
         durable: bool,
+        vault: Box<dyn SecretVault>,
     ) -> Self {
+        let mut destinations = DestinationTokens::new(vault, durable);
+        destinations.sync(&config.read(|c| c.destinations()));
         let shared = Arc::new(Shared {
             config: config.clone(),
             changes,
             state: Mutex::new(State {
                 launch: Err("no desktop shell has attached the MCP server to this engine".into()),
                 token: TokenSlot::new(token_store, durable),
+                destinations,
                 state: McpServerState::Off,
                 error: None,
                 restart: None,
@@ -306,7 +328,10 @@ impl McpServer {
                 let mut s = shared.lock();
                 let changed = s.seen.is_some_and(|seen| seen != now);
                 s.seen = Some(now);
-                changed
+                // A destination removed takes its token with it, at once (ADR-0043).
+                let before = s.destinations.all();
+                s.destinations.sync(&c.destinations());
+                changed || s.destinations.all() != before
             };
             shared.nudge(changed);
         });
@@ -317,6 +342,16 @@ impl McpServer {
     /// forgotten.
     pub(crate) fn set_token_store(&self, store: Box<dyn SecretStore>, durable: bool) {
         self.shared.lock().token = TokenSlot::new(store, durable);
+        self.shared.nudge(true);
+    }
+
+    /// Keep the agent destinations' tokens in `vault` instead (a test's credential store). The
+    /// tokens held so far are forgotten; the config's are loaded from it.
+    pub(crate) fn set_destination_vault(&self, vault: Box<dyn SecretVault>, durable: bool) {
+        let list = self.shared.config.read(|c| c.destinations());
+        let mut tokens = DestinationTokens::new(vault, durable);
+        tokens.sync(&list);
+        self.shared.lock().destinations = tokens;
         self.shared.nudge(true);
     }
 
@@ -448,6 +483,104 @@ impl McpServer {
         self.shared.nudge(true);
         self.status()
     }
+
+    /// Which agent destination `presented` is the own token of (ADR-0043) — one the config still
+    /// lists as having its own token, so a token made for a destination removed a moment later is
+    /// nobody's.
+    pub(crate) fn identify(&self, presented: &[u8]) -> Option<String> {
+        let id = self.shared.lock().destinations.identify(presented)?;
+        self.shared
+            .config
+            .read(|c| c.destinations().iter().any(|d| d.id == id && d.own_token))
+            .then_some(id)
+    }
+
+    /// `reveal_destination_token`: destination `id`'s own token.
+    pub(crate) fn destination_token(&self, id: &str) -> Result<String, ApiError> {
+        let named = self.listed(id)?;
+        self.shared
+            .lock()
+            .destinations
+            .token(id)
+            .ok_or_else(|| {
+                ApiError::new(
+                    codes::NOT_FOUND,
+                    format!(
+                        "{named} has no token of its own — its host uses the server's access                          token. Make one first (↻ Regenerate)."
+                    ),
+                )
+            })
+    }
+
+    /// `regenerate_destination_token`: a token of its own for destination `id`, in place of any
+    /// it had. The destination's flag is raised first, so the token is never held for a
+    /// destination the config does not say has one; a running child restarts to admit it.
+    pub(crate) fn regenerate_destination(&self, id: &str) -> Result<McpServerStatus, ApiError> {
+        self.set_own_token(id, true)?;
+        self.shared.lock().destinations.replace(id);
+        self.shared.nudge(true);
+        Ok(self.status())
+    }
+
+    /// `revoke_destination_token`: destination `id` keeps no token of its own. Clearing its flag
+    /// forgets the token and clears its entry (the config observer, [`DestinationTokens::sync`]);
+    /// a running child restarts without it.
+    pub(crate) fn revoke_destination(&self, id: &str) -> Result<McpServerStatus, ApiError> {
+        self.set_own_token(id, false)?;
+        self.shared.nudge(true);
+        Ok(self.status())
+    }
+
+    /// Destination `id`'s name as a sentence says it, or `not_found` when the list has no such
+    /// destination.
+    fn listed(&self, id: &str) -> Result<String, ApiError> {
+        self.shared
+            .config
+            .read(|c| c.destinations().into_iter().find(|d| d.id == id))
+            .map(|d| {
+                if d.name.is_empty() {
+                    format!("The agent destination {id}")
+                } else {
+                    format!("{:?}", d.name)
+                }
+            })
+            .ok_or_else(|| no_destination(id))
+    }
+
+    fn set_own_token(&self, id: &str, on: bool) -> Result<(), ApiError> {
+        let found = self
+            .shared
+            .config
+            .update(|c| {
+                let mut list = c.destinations();
+                let found = list
+                    .iter_mut()
+                    .find(|d| d.id == id)
+                    .map(|d| d.own_token = on);
+                if found.is_some() {
+                    c.agent_destinations = Some(list);
+                }
+                found.is_some()
+            })
+            .map_err(|e| {
+                ApiError::new(
+                    codes::UNAVAILABLE,
+                    format!("the agent destination's token was not changed: {e}"),
+                )
+            })?;
+        if found {
+            Ok(())
+        } else {
+            Err(no_destination(id))
+        }
+    }
+}
+
+fn no_destination(id: &str) -> ApiError {
+    ApiError::new(
+        codes::NOT_FOUND,
+        format!("no agent destination has the id {id:?}"),
+    )
 }
 
 /// Why this engine's config cannot drive a server: another Lodestash owns it.
@@ -581,6 +714,7 @@ fn supervise(shared: Arc<Shared>) {
             let desired = wanted.then(|| Key {
                 port,
                 token: s.token.get(),
+                destinations: s.destinations.all(),
             });
             (desired, launch, shutdown, s.policy.clone())
         };
@@ -694,9 +828,13 @@ fn spawn(launch: &McpLaunch, key: &Key) -> Result<Running, String> {
         .arg(key.port.to_string())
         .envs(launch.env.iter().map(|(k, v)| (k, v)))
         .env(TOKEN_ENV, &key.token)
+        .env_remove(DESTINATION_TOKENS_ENV)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    if !key.destinations.is_empty() {
+        cmd.env(DESTINATION_TOKENS_ENV, key.destinations.join(","));
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

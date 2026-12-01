@@ -161,6 +161,7 @@ fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
             "reclaim_workspace",
             "redo",
             "refresh_source_health",
+            "regenerate_destination_token",
             "regenerate_mcp_token",
             "relink_asset",
             "relink_asset_preview",
@@ -182,7 +183,9 @@ fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
             "retarget_preview",
             "retry_failed_stages",
             "reveal_asset",
+            "reveal_destination_token",
             "reveal_mcp_token",
+            "revoke_destination_token",
             "set_active_project",
             "set_active_taxonomy",
             "set_agent_tool",
@@ -222,6 +225,10 @@ fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
         "mcp_server_status",
         "reveal_mcp_token",
         "regenerate_mcp_token",
+        // A destination's own token (ADR-0043): the same second door, one per host.
+        "reveal_destination_token",
+        "regenerate_destination_token",
+        "revoke_destination_token",
         // ALLOWED ACTIONS: an agent that could switch tools would set its own permissions.
         "list_agent_tools",
         "set_agent_tool",

@@ -73,6 +73,7 @@ pub use schemars;
 pub use error::{codes, ApiError, ErrorEnvelope};
 pub use handshake::Handshake;
 pub use ops::{
-    dispatch, find_op, Answer, Audience, Caller, Effect, HttpMethod, OpSpec, Operations, OPERATIONS,
+    dispatch, find_op, Answer, Audience, Caller, DestinationId, Effect, HttpMethod, OpSpec,
+    Operations, OPERATIONS,
 };
 pub use wire::{bind_path, encode_query, WireRequest};

@@ -86,6 +86,14 @@ export interface AgentDestination {
   /** The host as the person calls it (`Codex on this PC`); empty = unnamed. */
   name?: string;
   /**
+   * The destination has its own access token (ADR-0043): a host configured with it is told
+   * apart from every other, and gets this destination's consent alone. Kept by the engine — a
+   * Settings write neither raises nor clears it; `regenerate_destination_token` and
+   * `revoke_destination_token` do. The token itself is never here: see
+   * `reveal_destination_token`.
+   */
+  own_token?: boolean;
+  /**
    * The person says this host sends what it receives off this machine. Audio is never released
    * while any destination is marked remote.
    */
@@ -820,6 +828,15 @@ export interface DependencyEdge {
   /** uses_texture | uses_material | uses_mesh | … */
   kind: string;
   to: number;
+}
+
+/**
+ * `reveal_destination_token`, `regenerate_destination_token`, `revoke_destination_token`: one
+ * agent destination, by the id the engine gave it (ADR-0043).
+ */
+export interface DestinationArgs {
+  /** The destination's `id`, exactly as `get_settings` lists it. */
+  destination_id: string;
 }
 
 /** A folder to look for packs in — `discover_packages`, `discovered_packages`. */
@@ -3825,6 +3842,12 @@ export interface Operations {
   reveal_mcp_token: { input: NoInput; output: McpToken };
   /** Replace the MCP server's access token; a running server restarts on the new one, and every host configured with the old one is refused from then on. */
   regenerate_mcp_token: { input: NoInput; output: McpServerStatus };
+  /** One agent destination's own access token, for the person to copy into that host. The person's own session only; an agent is refused. */
+  reveal_destination_token: { input: DestinationArgs; output: McpToken };
+  /** Give one agent destination an access token of its own, or a new one in place of the old: a host configured with it is told apart from every other and gets that destination's byte consent alone. A running server restarts to admit it; the old one is refused. */
+  regenerate_destination_token: { input: DestinationArgs; output: McpServerStatus };
+  /** Take one agent destination's own access token away: the host holding it is refused from then on. The destination stays; removing it takes its token too. */
+  revoke_destination_token: { input: DestinationArgs; output: McpServerStatus };
   /** Every agent tool with its switch (ALLOWED ACTIONS): what an agent caller may call, over MCP (stdio or HTTP) or REST alike. */
   list_agent_tools: { input: NoInput; output: AgentTools };
   /** Switch one agent tool on or off. The person's own session only; an agent is refused. A tool switched off answers `tool_disabled` to every agent caller from the next request. */
@@ -4032,6 +4055,9 @@ export const OPERATIONS = {
   mcp_server_status: { method: "GET", path: "/v1/settings/mcp", audience: "ui", effect: "read", bytes: false },
   reveal_mcp_token: { method: "POST", path: "/v1/settings/mcp/token", audience: "ui", effect: "read", bytes: false },
   regenerate_mcp_token: { method: "POST", path: "/v1/settings/mcp/token/regenerate", audience: "ui", effect: "write", bytes: false },
+  reveal_destination_token: { method: "POST", path: "/v1/settings/mcp/destinations/{destination_id}/token", audience: "ui", effect: "read", bytes: false },
+  regenerate_destination_token: { method: "POST", path: "/v1/settings/mcp/destinations/{destination_id}/token/regenerate", audience: "ui", effect: "write", bytes: false },
+  revoke_destination_token: { method: "DELETE", path: "/v1/settings/mcp/destinations/{destination_id}/token", audience: "ui", effect: "write", bytes: false },
   list_agent_tools: { method: "GET", path: "/v1/settings/mcp/tools", audience: "ui", effect: "read", bytes: false },
   set_agent_tool: { method: "PUT", path: "/v1/settings/mcp/tools/{name}", audience: "ui", effect: "write", bytes: false },
   relink_preview: { method: "GET", path: "/v1/sources/{source_id}/relink-preview", audience: "ui", effect: "read", bytes: false },

@@ -73,7 +73,7 @@ confirmation page has a box, **Delete the application data**, which starts **unt
 |---|---|
 | `%APPDATA%\Lodestash` | `catalog.db` and its backups (your tags, favourites, collections and import history), `config.json` (your settings), `models\` (the AI models, about 560 MB), `runtime\` (the ONNX Runtime) |
 | `%LOCALAPPDATA%\Lodestash` | `thumbs\` (the preview cache), `workspace\` (files extracted from packs), `logs\`, `engine.json` |
-| Windows Credential Manager | `api_key.Lodestash` (a cloud tagging key, if you saved one) and `mcp_http_token.Lodestash` (the MCP access token) |
+| Windows Credential Manager | `api_key.Lodestash` (a cloud tagging key, if you saved one), `mcp_http_token.Lodestash` (the MCP access token) and one `mcp_destination_token.<id>.Lodestash` for each agent destination you gave its own token |
 | `%APPDATA%\dev.flamfoof.lodestash` and `%LOCALAPPDATA%\dev.flamfoof.lodestash` | the window's remembered size and its WebView2 data |
 
 Either way, **your asset files are never touched**, and neither is anything Lodestash copied into
@@ -434,7 +434,9 @@ Everything is in **Settings → MODEL CONTEXT PROTOCOL**, whether or not the HTT
 
 - **ALLOWED ACTIONS** has one switch per agent tool, each saying what it does: *reads only*,
   *changes the library*, *starts a job* or *waits for your approval*. All are on in a new install.
-  A tool you switch off still shows up for the agent, but refuses when called.
+  A tool you switch off still shows up for the agent, but refuses when called. **◇ Read-only**,
+  beside the heading, switches off at once every tool that does anything but read; the tools that
+  read stay as you set them. The message that follows has **Undo**, which puts every switch back.
 - **AGENT VOCABULARY**: first **Agent producer**, the name the tags an agent writes are recorded
   under, as `ai:<name>` (for example `codex@this-pc`). Type it and press **Save**. Until it is set,
   an agent cannot write or review tags; a blank name clears it. Names Lodestash's own taggers use
@@ -444,8 +446,17 @@ Everything is in **Settings → MODEL CONTEXT PROTOCOL**, whether or not the HTT
   never a preview or a file. To let it look at assets, turn on **Send file bytes to agents**, name
   a **Destination** (where the agent runs, for example "Codex on this PC"), mark it **◉ Local** or
   **☁ Remote**, and switch on **Images & 3D previews** and/or **Audio**. A destination marked
-  remote is never sent audio. Lodestash cannot see which host is asking, so every agent gets only
-  what every destination allows. The last line of the card says what is released right now.
+  remote is never sent audio. On its own, Lodestash cannot see which host is asking, so an agent
+  gets only what every destination allows. The last line of the card says what that is right now.
+- **Own access token**, under each destination you added: press **+ Own token** to give that
+  destination a token of its own, then **Show** or **⧉ Copy** it and give it to that one host —
+  as its bearer token over HTTP, or as `LODESTASH_DESTINATION_TOKEN` in its stdio setup (the
+  [`lodestash-mcp` README](../crates/lodestash-mcp/README.md#register-with-a-host) shows both). A
+  host using it is known to be that destination and gets exactly what you allowed it, even while
+  another destination is marked remote. **↻ Regenerate** gives it a new one and **Revoke** takes
+  it away; both ask first, and from then on the host holding the old token is refused. Removing
+  the destination takes its token too. A host without a token of its own keeps using the server's
+  access token, as before.
 
 ### Approvals
 
@@ -480,8 +491,8 @@ request is waiting, that request fails when you approve it and writes nothing.
 - **Logs · the last 7 days**: `%LOCALAPPDATA%\Lodestash\logs`.
 
 The preview cache and the extraction workspace are in `%LOCALAPPDATA%\Lodestash` and can all be
-rebuilt. The cloud API key and the MCP access token are kept in Windows Credential Manager, not in
-these folders. The full list is under [Uninstall](#uninstall).
+rebuilt. The cloud API key, the MCP access token and each destination's own token are kept in
+Windows Credential Manager, not in these folders. The full list is under [Uninstall](#uninstall).
 
 ### Backups
 

@@ -162,7 +162,12 @@ Startup sequence:
    - an `Origin` that is not this server's own origin as the request addressed it
      (`http://<Host>`) → **`403 forbidden_origin`**;
    - then, on `/v1`: `Authorization: Bearer <token>` is an **agent**; a bearer that is not the
-     token is **`401 unauthorized`** whatever else is sent. Without one, the UI's session cookie
+     token is **`401 unauthorized`** whatever else is sent. Beside a valid bearer,
+     `X-Lodestash-Destination-Token: <a destination's own token>` makes the agent **that agent
+     destination** (`Caller::Destination`, [ADR-0043](decisions/ADR-0043-a-token-per-agent-destination.md)):
+     its byte consent is that destination's alone (§8.2). A value that is not a token the engine
+     holds now — replaced, revoked, its destination removed — is **`401 unauthorized`**, never
+     read as an agent with no token of its own. Without a bearer, the UI's session cookie
      is **the person**; with neither, `401`. A cookie-authenticated request other than GET/HEAD
      must carry a (same-origin) `Origin`, else `403 forbidden_origin` (CSRF). Token, code and
      session comparisons are constant-time in the secret's length.
@@ -201,7 +206,10 @@ Startup sequence:
 > is on, with its own access token in the child's environment and this process's handshake as
 > `LODESTASH_ENGINE_JSON` (`mcp_server_status`, `reveal_mcp_token`, `regenerate_mcp_token` in §2;
 > the person's own profile, or one whose config and handshake are both overridden — never a partial
-> override).
+> override). The agent destinations' own tokens (ADR-0043) go to the child the same way, in
+> `LODESTASH_MCP_DESTINATION_TOKENS`; it admits a host holding one and forwards it with every
+> request as `X-Lodestash-Destination-Token` (item 4). A stdio `lodestash-mcp` started with
+> `LODESTASH_DESTINATION_TOKEN` sends that one with every request.
 
 All endpoints are versioned under **`/v1/`**. Content type is `application/json` unless noted
 (the byte routes stream bytes, §2).
@@ -291,7 +299,7 @@ caller is `403 denied`; shapes in §3 "The Library's shapes"):
 | `staging_tray` | `GET /v1/stage/tray` | the active project's tray in staged order, `{project, assets, closure: {files, missing}}` |
 | `asset_waveform` | `GET /v1/assets/{id}/waveform?bars=` | a sound's normalised peaks and duration |
 | `recent_ops` | `GET /v1/history?limit=` | `{undo, redo}` — op ids, kinds, times |
-| `get_settings` / `update_settings` | `GET` / `PUT /v1/settings` | the `Settings` DTO; the PUT answers what is stored. Its agent byte consent (§8.2 "Byte release", 2026-11-23): `agent_destinations` `[{id, name, remote, visual_bytes, audio_bytes, carried_over}]` — always on a read; on a write absent keeps the list, a list replaces it (an empty or repeated `id` is a new destination the engine names; a `remote` one's `audio_bytes` is stored `false`; `carried_over` can be cleared, never raised; more than 16, or a name over 80 characters, is `400 invalid_argument`) — and the read-only `agent_bytes_released` (`visual`, `audio`; absent is neither). `Ui` only: an agent can neither read nor change consent |
+| `get_settings` / `update_settings` | `GET` / `PUT /v1/settings` | the `Settings` DTO; the PUT answers what is stored. Its agent byte consent (§8.2 "Byte release", 2026-11-23): `agent_destinations` `[{id, name, remote, visual_bytes, audio_bytes, carried_over}]` — always on a read; on a write absent keeps the list, a list replaces it (an empty or repeated `id` is a new destination the engine names; a `remote` one's `audio_bytes` is stored `false`; `carried_over` can be cleared, never raised; `own_token` is the engine's — a write neither raises nor clears it, only `regenerate_destination_token` / `revoke_destination_token` do (ADR-0043); an `id` that is not 1–32 of `A–Z a–z 0–9 - _` is a new destination; more than 16, or a name over 80 characters, is `400 invalid_argument`) — and the read-only `agent_bytes_released` (`visual`, `audio`; absent is neither). `Ui` only: an agent can neither read nor change consent |
 | `list_traits` | `GET /v1/traits` | `{traits, tags}` — the trait vocabulary (name, namespace, scope, usage, colour, icon, `count`, `manual_count`, `ai_count`, `teach`), and under `tags` the tags in use that are not traits (what **promote** offers), most used first |
 | `set_favorite` | `POST /v1/assets/favorite` | `{asset_ids, on}` |
 | `trash_assets` / `restore_assets` | `POST /v1/assets/trash` / `…/restore` | the UI's **Remove** / **Restore** (ADR-0027); undoable |
@@ -382,6 +390,9 @@ caller is `403 denied`; shapes in §3 "The Library's shapes"):
 | `mcp_server_status` | `GET /v1/settings/mcp` | the app's MCP server over HTTP (UI-SPEC §11.5): `{enabled, port, state, endpoint, error, token_kept, restart?}` — `state` `off`\|`starting`\|`listening`\|`restarting`\|`failed`\|`unavailable`, `error` why it failed or cannot run here (or, `restarting`, why it stopped), `token_kept` whether the access token survives a restart (the OS credential store) or is held for this run; `restart` (optional, 2026-11-23) the automatic restart under way after it stopped by itself — `{attempt, max_attempts, in_ms?}`, `in_ms` while it waits — absent once it has stayed up long enough or when none is under way. Its changes are announced as a `config_gen` on the feed. Never the token. Switched with `get_settings`/`update_settings`' `mcp_http_enabled` and `mcp_http_port` (absent keeps the port; outside 1024–65535 is `400 invalid_argument`). The same Settings carry `mcp_vocabulary_policy` (`open`\|`controlled`\|`extend_with_approval`, §8.5; absent keeps it, another word is `400`; a new config is `extend_with_approval`, one that predates the setting `open` — [ADR-0033](decisions/ADR-0033-the-vocabulary-policy-is-decided-once.md)), drawn as Settings → MODEL CONTEXT PROTOCOL's **Agent vocabulary** (UI-SPEC §11.5). And, since 2026-12-01 (R9), `agent_producer_id` — the producer §8.3's writes are credited to; `null` when none; absent keeps it, `""` clears it, any other value is trimmed and held to `agent_producer_problem` (1–64 of `A–Z a–z 0–9 . _ @ : + -`; never `legacy`, `legacy-agent`, `siglip-zeroshot`, `clap-zeroshot`, `filename` or an `ollama@…` / `openai-compatible@…` name — the app's own taggers', ADR-0017), else `400 invalid_argument`; drawn as **Agent producer** (UI-SPEC §11.5) |
 | `reveal_mcp_token` | `POST /v1/settings/mcp/token` | `{token}` — the MCP server's access token, for the person to paste into a host; minted on first need, kept until regenerated. The only answer that carries it; refused to an agent twice over (`Ui` audience at the adapter, and the engine) — a bearer holder must not be able to open itself a second door |
 | `regenerate_mcp_token` | `POST /v1/settings/mcp/token/regenerate` | a new token; a running server restarts on it and the old one is refused → `mcp_server_status`'s answer |
+| `reveal_destination_token` | `POST /v1/settings/mcp/destinations/{destination_id}/token` | `{token}` — one agent destination's own access token ([ADR-0043](decisions/ADR-0043-a-token-per-agent-destination.md)), for the person to give that host; `404 not_found` for no such destination, or one with no token of its own. The only answer that carries it; refused to an agent twice over, as `reveal_mcp_token` |
+| `regenerate_destination_token` | `POST /v1/settings/mcp/destinations/{destination_id}/token/regenerate` | gives the destination a token of its own (`lode-dst-` + 64 hex digits), or a new one in place of the old: its `own_token` is raised first, the token kept as the server's is (Credential Manager on the person's profile, memory elsewhere), a running server restarts to admit it, the old one is refused → `mcp_server_status`'s answer. `404 not_found` for no such destination. `Ui` only, refused to an agent in the engine too |
+| `revoke_destination_token` | `DELETE /v1/settings/mcp/destinations/{destination_id}/token` | takes the destination's own token away: `own_token` cleared, the token forgotten and its credential deleted, a running server restarts without it; the host holding it is refused from then on, the destination and its consents stay → `mcp_server_status`'s answer. Removing a destination from `agent_destinations` does the same for its token. `Ui` only, refused to an agent in the engine too |
 | `list_agent_tools` | `GET /v1/settings/mcp/tools` | ALLOWED ACTIONS (UI-SPEC §11.5): `{tools: [{name, summary, effect, enabled}]}` — every `Agent` operation in catalog order, its MCP description, its effect (`read`\|`write`\|`job`\|`gated`) and whether the per-tool allow-list (§8.4) lets an agent call it. A fresh profile has every tool on |
 | `set_agent_tool` | `PUT /v1/settings/mcp/tools/{name}` | `{enabled}` (required) switches one tool → `list_agent_tools`' answer. Saved to `config.mcp_disabled_tools` inside the config store's own update (two switches flipped at once both land), announced as a `config_gen` on the feed, read by the gate from the next request on every agent transport. `name` is the path's, decoded, and must be an agent tool exactly as the catalog spells it (else `404 not_found`, nothing saved); a body's `name` is ignored. Refused to an agent twice over (`Ui` audience at the adapter, and the engine): an agent that could switch tools would set its own permissions |
 | `list_jobs` | `GET /v1/jobs` | the jobs tray: `{active, recent}` — every unfinished job in start order and the last 20 finished, newest first. Each row: `job_id` (what `get_job_status` / `cancel_job` take), `kind`, `label`, `origin` (`user`\|`agent`\|`background`), `state` (as §3 `Job`: `error`, not `failed`), `done`/`total` (`total: 0` = not known; an `identify` job's `total` is the assets in its scope with identification work when the pass began, and `done` how many of those have none left — brought up to date after every asset a model stage stores, so it moves as the pass does; an `identify` or `appraise` job is `cancellable`, and its cancel ends the pass at the next asset), `cancellable`, and for a finished job `error`, `changed`, `finished_at` (Unix seconds). `finished_at_ms` is the same instant to the millisecond (`null` while it runs), and `started_at_ms` when the job was registered, Unix milliseconds — so two jobs that end within one second are told apart; `recent` is ordered by it. `Ui`, not an agent read: a label can name a folder on the person's disk |
@@ -708,7 +719,8 @@ are unchanged — the §3 shape plus §8.1's additions — and keep their own fi
 - **Capabilities** (v1 plan S11, §8.4): `server-info` also reports `catalog_id`; `writer` —
   `in_process` inside the app, `none` when nothing can write (the `app`/`app_unavailable` values
   belonged to the v1 headless server); `bytes_released` (some modality is released to agents —
-  ADR-0032, §8.2 "Byte release"); and `enabled_tools`, the agent
+  ADR-0032, §8.2 "Byte release" — or, to a caller its destination's own token identified, to that
+  destination, which `agent_destination` then names: ADR-0043); and `enabled_tools`, the agent
   operations the allow-list leaves on. A client checks these instead of assuming support. Through
   `lodestash-mcp`, `get_server_info` adds `mcp: {version, transport, handshake, port}` — the MCP
   server's version and the handshake file (home directory shown as `~`) and port it reached (v2
@@ -1207,13 +1219,18 @@ same OS user. Hosts remain responsible for what they do with bytes after authori
   modality — **visual** (`image`, `texture`, `sprite`, `font`, and pixels drawn from `model_3d` and
   `material`) or **audio** (`audio`, and pixels drawn from it); another type is never released —
   consented to by **every** destination; and, for audio, no destination marked `remote`.
-- **Destination identity is not established.** Every agent caller presents the one `engine.json`
-  token, the `--http` server's access token is shared by every host given it, and an MCP
-  `clientInfo` name is the host's own say-so — so the engine applies the **most restrictive**
-  consent among the destinations to every agent request, and with none releases nothing.
+- **Destination identity, by a destination's own token** (2026-12-01,
+  [ADR-0043](decisions/ADR-0043-a-token-per-agent-destination.md)). The `engine.json` token, the
+  `--http` server's access token and an MCP `clientInfo` name identify no destination. A
+  destination given its own token (`regenerate_destination_token`) is told apart: a request
+  carrying it (§1 item 4) is that destination, and **its** consent alone decides — its own
+  `remote` label included, so a local destination may receive audio while another is marked
+  remote. Every other agent request is answered as before: the **most restrictive** consent among
+  all the destinations, and with none nothing.
 - **`remote` is the person's label, not a boundary.** Lodestash cannot see where a host sends what
   it receives; a host on this machine may forward bytes to a cloud model. Marking a destination
-  remote withholds audio from every agent (a remote destination's `audio_bytes` is stored `false`).
+  remote withholds audio from it, and from every agent its own token does not identify (a remote
+  destination's `audio_bytes` is stored `false`).
 - **Defaults, decided once.** A new config: switch off, no destinations. A config saved before
   destinations existed is settled on load: `mcp_bytes_enabled: true` carries over as one unnamed
   local destination with visual and audio consent and `carried_over: true` — the UI's
@@ -1227,7 +1244,9 @@ same OS user. Hosts remain responsible for what they do with bytes after authori
   `403 bytes_not_released`, its message naming the missing consent and
   `detail: {missing_consent, media_type}` — `missing_consent` one of `mcp_bytes_enabled`,
   `agent_destination`, `visual_bytes`, `audio_bytes`, `remote_audio`, `modality`. The person is
-  never asked. `get_server_info`'s `bytes_released` is "some modality is released".
+  never asked. `get_server_info`'s `bytes_released` is "some modality is released" — to the
+  caller: for an identified destination, to it — and it names that destination as
+  `agent_destination` (its id; absent for every other caller).
 
 *As shipped on v2 (2026-11-23) — the evidence manifest*
 ([ADR-0031](decisions/ADR-0031-bounded-agent-evidence-and-global-vocabulary-revisions.md);

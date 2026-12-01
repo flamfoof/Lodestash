@@ -1,9 +1,9 @@
 <script lang="ts">
   import { tick, type ComponentProps } from "svelte";
-  import type { AgentTool, ApiPreset, AppInfo, AppPlace, BridgeStatus, ExportBatch, ImportBatch, JobRow, McpServerStatus, ModelRow, ModelsStatus, PreviewQuality, Settings, SourceExcludeRow, SourceRow, StorageUsage, TaggerTest, WorkspacePack } from "../api/generated";
+  import type { AgentDestination, AgentTool, ApiPreset, AppInfo, AppPlace, BridgeStatus, ExportBatch, ImportBatch, JobRow, McpServerStatus, ModelRow, ModelsStatus, PreviewQuality, Settings, SourceExcludeRow, SourceRow, StorageUsage, TaggerTest, WorkspacePack } from "../api/generated";
   import { deviceLabel, formatBytes } from "../features/asset/present";
   import { plural } from "../features/packages/packages";
-  import { ago, endpointLocality, previewCap, SIZE_DEFAULTS, taggerAnswer, vocabularyPolicy } from "../features/settings/settings";
+  import { ago, endpointLocality, previewCap, SIZE_DEFAULTS, taggerAnswer, vocabularyPolicy, type DestinationTokenAction } from "../features/settings/settings";
   import SizeTrack from "../features/settings/SizeTrack.svelte";
   import { focusGuard } from "../features/settings/focusGuard";
   import AboutCard from "../features/settings/AboutCard.svelte";
@@ -49,6 +49,7 @@
     mcp = null,
     mcpToken = null,
     mcpTools = null,
+    destinationTokens = {},
     requests = [],
     imports = [],
     exports = [],
@@ -84,6 +85,8 @@
     onmcpcopytoken,
     onmcpregenerate,
     onmcptool,
+    onmcpreadonly,
+    ondestinationtoken,
     about = null,
     aboutFailure = null,
     onopenplace,
@@ -151,6 +154,12 @@
     onmcpregenerate?: () => void;
     /** Switch an agent tool on or off (`set_agent_tool`). */
     onmcptool?: (name: string, on: boolean) => void;
+    /** ALLOWED ACTIONS' Read-only preset (R14). Busy as `tools`. */
+    onmcpreadonly?: () => void;
+    /** Agent destinations' own tokens the person asked to see, by destination id (ADR-0043). */
+    destinationTokens?: Record<string, string>;
+    /** Make, show, hide, copy, replace or take away a destination's own token — replacing and taking away are asked here first. Busy as `token:<id>`. */
+    ondestinationtoken?: (destination: AgentDestination, action: DestinationTokenAction) => void;
     /** ABOUT's answer (`app_info`), and why it could not be read. */
     about?: AppInfo | null;
     aboutFailure?: string | null;
@@ -162,7 +171,7 @@
     jump?: { section: string; n: number } | null;
   } = $props();
 
-  type Ask = { kind: "models" } | { kind: "reclaim" } | { kind: "import"; batch: ImportBatch } | { kind: "export"; batch: ExportBatch } | { kind: "mcp-token" };
+  type Ask = { kind: "models" } | { kind: "reclaim" } | { kind: "import"; batch: ImportBatch } | { kind: "export"; batch: ExportBatch } | { kind: "mcp-token" } | { kind: "destination-token"; destination: AgentDestination; action: "regenerate" | "revoke" };
   let asking = $state<Ask | null>(null);
 
   // A jump (the command palette's "Settings › …"): the card into view, focus on it. Some cards
@@ -223,6 +232,12 @@
     if (!asking) return { title: "", message: "", confirm: "" };
     if (asking.kind === "models") return { title: "Remove the local models?", message: "Their files leave this machine's models folder. Identify cannot tag or search by meaning until they are downloaded again.", confirm: "Remove models" };
     if (asking.kind === "reclaim") return { title: "Reclaim the workspace?", message: `${formatBytes(storage?.reclaimable_bytes ?? 0)} in ${plural(storage?.reclaimable_folders ?? 0, "folder")} that no asset uses will be removed, and each is written to reclaimed.log. Nothing an asset opens from is touched.`, confirm: "Reclaim" };
+    if (asking.kind === "destination-token") {
+      const who = asking.destination.name || "this destination";
+      return asking.action === "regenerate"
+        ? { title: `Regenerate ${who}'s token?`, message: "The host set up with its current token is refused until it is given the new one. Other hosts are not affected.", confirm: "Regenerate" }
+        : { title: `Revoke ${who}'s token?`, message: "The host holding it is refused from now on, and the token leaves this computer's credential store. The destination and its consents stay.", confirm: "Revoke" };
+    }
     if (asking.kind === "mcp-token") return { title: "Regenerate the MCP access token?", message: "Every MCP host set up with the current token is refused from now on, until it is given the new one. A running server restarts on the new token.", confirm: "Regenerate" };
     if (asking.kind === "import") return { title: "Undo this import?", message: `The ${plural(asking.batch.file_count, "file")} it copied into ${asking.batch.project_name}${asking.batch.dest ? ` (${asking.batch.dest})` : ""} are removed from the project, and its records go. The library is untouched.`, confirm: "Undo import" };
     return { title: "Undo this export?", message: `The ${plural(asking.batch.files, "file")} it wrote into ${asking.batch.dest_path} are removed. The library is untouched.`, confirm: "Undo export" };
@@ -337,6 +352,11 @@
           bytesOn={settings.mcp_bytes_enabled ?? false}
           onbytes={(on) => onsettings?.({ mcp_bytes_enabled: on })}
           ondestinations={(list) => onsettings?.({ agent_destinations: list })}
+          onreadonly={onmcpreadonly}
+          readonlyBusy={isBusy("tools")}
+          {destinationTokens}
+          tokenBusy={busy.filter((k) => k.startsWith("token:")).map((k) => k.slice(6))}
+          ondestinationtoken={(d, action) => (action === "regenerate" || action === "revoke" ? (asking = { kind: "destination-token", destination: d, action }) : ondestinationtoken?.(d, action))}
         />
 
         <SectionCard heading="CLOUD TAGGING" description="An OpenAI-compatible vision endpoint that tags what the local models cannot. Off unless you turn it on; each kind of content needs its own permission to leave this machine." data-settings="cloud" data-anchor="cloud" headingAttrs={{ "data-anchor": "cloud.heading" }}>
@@ -508,6 +528,7 @@
     else if (a?.kind === "import") onundoimport?.(a.batch);
     else if (a?.kind === "export") onundoexport?.(a.batch);
     else if (a?.kind === "mcp-token") onmcpregenerate?.();
+    else if (a?.kind === "destination-token") ondestinationtoken?.(a.destination, a.action);
   }}
   oncancel={() => (asking = null)}
 />

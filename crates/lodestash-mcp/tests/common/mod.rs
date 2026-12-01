@@ -46,9 +46,17 @@ impl Mcp {
     /// Spawn the binary against `handshake`, launching `app` if it has to. Logging is turned all
     /// the way up: a single log line on stdout is a malformed message, and `request` fails on it.
     pub fn spawn(handshake: &Path, app: &Path) -> Mcp {
+        Mcp::spawn_with(handshake, app, &[])
+    }
+
+    /// [`Self::spawn`] with `env` set besides — a host's own configuration, such as its agent
+    /// destination's token (ADR-0043).
+    pub fn spawn_with(handshake: &Path, app: &Path, env: &[(&str, &str)]) -> Mcp {
         let mut child = Command::new(env!("CARGO_BIN_EXE_lodestash-mcp"))
             .env("LODESTASH_ENGINE_JSON", handshake)
             .env("LODESTASH_APP", app)
+            .env_remove("LODESTASH_DESTINATION_TOKEN")
+            .envs(env.iter().copied())
             .env("RUST_LOG", "trace")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -371,6 +379,7 @@ impl App {
                     visual_bytes: true,
                     audio_bytes: true,
                     carried_over: false,
+                    own_token: false,
                 }]);
             })
             .unwrap();

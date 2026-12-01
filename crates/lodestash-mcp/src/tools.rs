@@ -88,20 +88,37 @@ fn hints(effect: Effect) -> ToolAnnotations {
     }
 }
 
+/// The agent destination's own token the host presented, when it was admitted with one (over
+/// HTTP, ADR-0043): `http.rs` put it in the request's extensions, which rmcp hands on in the
+/// HTTP request's parts.
+fn destination_of(context: &RequestContext<RoleServer>) -> Option<Arc<str>> {
+    context
+        .extensions
+        .get::<::http::request::Parts>()
+        .and_then(|parts| parts.extensions.get::<crate::http::DestinationToken>())
+        .map(|token| token.0.clone())
+}
+
 /// One tool call, start to finish. Blocking: it runs on the blocking pool.
-fn run(app: &App, transport: &str, op: &OpSpec, input: &Value) -> CallToolResult {
+fn run(
+    app: &App,
+    transport: &str,
+    op: &OpSpec,
+    input: &Value,
+    destination: Option<&str>,
+) -> CallToolResult {
     let request = match op.request(input) {
         Ok(request) => request,
         // Refused before anything is sent: the model reads why and can correct its input.
         Err(e) => return refusal(e),
     };
-    match app.call(&request) {
+    match app.call_as(&request, destination) {
         Ok((reply, port)) => {
             let mut result = relay(reply);
             if op.name == "get_server_info" {
                 describe_this_server(&mut result, app, port, transport);
             }
-            attach_images(app, &mut result);
+            attach_images(app, &mut result, destination);
             result
         }
         Err(e) => refusal(e),
@@ -120,7 +137,7 @@ const MAX_ATTACHED_IMAGE_BYTES: usize = 4 << 20;
 /// themselves. Bounded — at most [`MAX_ATTACHED_IMAGES`] and [`MAX_ATTACHED_IMAGE_BYTES`] — and
 /// confined to the app's own `/v1/` paths. An image the app will not give is said in a text
 /// block, never silently dropped.
-fn attach_images(app: &App, result: &mut CallToolResult) {
+fn attach_images(app: &App, result: &mut CallToolResult, destination: Option<&str>) {
     if result.is_error == Some(true) {
         return;
     }
@@ -152,7 +169,7 @@ fn attach_images(app: &App, result: &mut CallToolResult) {
             target: url.to_string(),
             body: None,
         };
-        match app.call(&request) {
+        match app.call_as(&request, destination) {
             Ok((reply, _))
                 if (200..300).contains(&reply.status)
                     && reply.content_type.starts_with("image/") =>
@@ -298,7 +315,11 @@ fn asset_file_id(uri: &str) -> Option<i64> {
 
 /// Read `asset://{id}/file` through the app's file route — the same resolver and byte policy as
 /// REST (ENGINE-API §8.2) — inline up to [`MAX_INLINE_RESOURCE_BYTES`].
-fn read_asset_file(app: &App, uri: &str) -> Result<ReadResourceResult, ErrorData> {
+fn read_asset_file(
+    app: &App,
+    uri: &str,
+    destination: Option<&str>,
+) -> Result<ReadResourceResult, ErrorData> {
     let id = asset_file_id(uri).ok_or_else(|| {
         ErrorData::resource_not_found(format!("{uri} is not an asset://{{id}}/file URI"), None)
     })?;
@@ -308,7 +329,7 @@ fn read_asset_file(app: &App, uri: &str) -> Result<ReadResourceResult, ErrorData
         ErrorData::invalid_request(message, Some(to_value(e)))
     };
     let request = op.request(&json!({ "id": id })).map_err(refused)?;
-    let (reply, _) = app.call(&request).map_err(refused)?;
+    let (reply, _) = app.call_as(&request, destination).map_err(refused)?;
     if !(200..300).contains(&reply.status) {
         let body = envelope(&reply);
         let message = body["error"]["message"]
@@ -364,7 +385,7 @@ impl ServerHandler for Lodestash {
     async fn call_tool(
         &self,
         request: CallToolRequestParams,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         // An unknown name cannot be routed at all: a protocol error, not a tool result.
         let op = agent_op(&request.name).ok_or_else(|| {
@@ -373,11 +394,14 @@ impl ServerHandler for Lodestash {
         let input = request.arguments.map(Value::Object).unwrap_or(Value::Null);
         let app = self.app.clone();
         let transport = self.transport;
+        let destination = destination_of(&context);
         // Blocking HTTP, a launch that may wait 20 s: off the async threads, so a slow call does
         // not hold up `get_job_status` or `cancel_job`.
-        tokio::task::spawn_blocking(move || run(&app, transport, op, &input))
-            .await
-            .map_err(|e| ErrorData::internal_error(format!("the tool worker failed: {e}"), None))
+        tokio::task::spawn_blocking(move || {
+            run(&app, transport, op, &input, destination.as_deref())
+        })
+        .await
+        .map_err(|e| ErrorData::internal_error(format!("the tool worker failed: {e}"), None))
     }
 
     async fn list_resource_templates(
@@ -396,14 +420,15 @@ impl ServerHandler for Lodestash {
     async fn read_resource(
         &self,
         request: ReadResourceRequestParams,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<ReadResourceResult, ErrorData> {
         let app = self.app.clone();
-        tokio::task::spawn_blocking(move || read_asset_file(&app, &request.uri))
-            .await
-            .map_err(|e| {
-                ErrorData::internal_error(format!("the resource worker failed: {e}"), None)
-            })?
+        let destination = destination_of(&context);
+        tokio::task::spawn_blocking(move || {
+            read_asset_file(&app, &request.uri, destination.as_deref())
+        })
+        .await
+        .map_err(|e| ErrorData::internal_error(format!("the resource worker failed: {e}"), None))?
     }
 }
 

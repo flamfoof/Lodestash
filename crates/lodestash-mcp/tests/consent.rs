@@ -69,6 +69,7 @@ fn destination(remote: bool, visual: bool, audio: bool) -> AgentDestination {
         visual_bytes: visual,
         audio_bytes: audio,
         carried_over: false,
+        own_token: false,
     }
 }
 

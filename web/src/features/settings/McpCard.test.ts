@@ -2,7 +2,7 @@ import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentDestination, AgentTool, McpServerStatus } from "../../api/generated";
 import McpCard from "./McpCard.svelte";
-import { agentToolLine, agentToolsCount, bytesSummary, destinationEdit, mcpHostCommands, mcpLine, mcpPill, mcpPort, mcpTokenHome, vocabularyLine } from "./settings";
+import { agentToolLine, agentToolsCount, bytesSummary, destinationEdit, destinationTokenLine, mcpHostCommands, mcpLine, mcpPill, mcpPort, mcpTokenHome, readOnlyPreset, readOnlyToast, readOnlyUnavailable, vocabularyLine } from "./settings";
 
 let app: ReturnType<typeof mount> | null = null;
 let root: HTMLElement;
@@ -145,6 +145,74 @@ describe("MCP card (UI-SPEC §11.5)", () => {
     expect(agentToolLine({ summary: "Tag it.", effect: "write" })).toBe("Tag it. · changes the library");
     expect(agentToolsCount([])).toBe("· 0 of 0 on");
   });
+
+  it("Read-only (R14): what writes is the catalog's effect; it switches those off, never a read on, and is inert once they are off", () => {
+    const tools: AgentTool[] = [
+      { name: "get_server_info", summary: "What this server is.", effect: "read", enabled: true },
+      { name: "get_asset_preview", summary: "A preview.", effect: "read", enabled: false },
+      { name: "tag_assets", summary: "Tag.", effect: "write", enabled: true },
+      { name: "identify_asset", summary: "Appraise.", effect: "job", enabled: true },
+      { name: "export_asset", summary: "Copy out.", effect: "gated", enabled: false },
+    ];
+    // The person had switched a read off: it stays off, and Undo gets exactly that list back.
+    expect(readOnlyPreset(tools, ["get_asset_preview", "export_asset", "retired_tool"])).toEqual({
+      disabled: ["get_asset_preview", "export_asset", "retired_tool", "tag_assets", "identify_asset"],
+      before: ["get_asset_preview", "export_asset", "retired_tool"],
+      switched: 2,
+    });
+    const after = tools.map((t) => ({ ...t, enabled: t.effect === "read" && t.enabled }));
+    expect(readOnlyPreset(after, [])).toBeNull();
+    expect(readOnlyUnavailable(after)).toBe("Every tool that changes the library is already off");
+    expect(readOnlyUnavailable(tools)).toBeUndefined();
+    expect(readOnlyToast(2)).toBe("Read-only — switched off 2 tools that change the library; reads stay as they were");
+
+    const h = { onreadonly: vi.fn() };
+    render({ tools, ...h });
+    const preset = card().querySelector<HTMLButtonElement>("[data-mcp-readonly]")!;
+    expect(preset.textContent?.trim()).toBe("◇ Read-only");
+    preset.click();
+    expect(h.onreadonly).toHaveBeenCalledTimes(1);
+    if (app) unmount(app);
+    render({ tools: after, ...h });
+    const inert = card().querySelector<HTMLButtonElement>("[data-mcp-readonly]")!;
+    expect(inert.getAttribute("aria-disabled")).toBe("true");
+    expect(inert.title).toBe("Every tool that changes the library is already off");
+    inert.click();
+    expect(h.onreadonly).toHaveBeenCalledTimes(1);
+  });
+
+  it("a destination's own token (ADR-0043): none with + Own token, or dots until Show — the token only as the screen hands it over; each button an intent", () => {
+    const h = { ondestinationtoken: vi.fn() };
+    const OWN: AgentDestination = { ...CODEX_FOR_TOKEN, own_token: true };
+    render({ destinations: [CODEX_FOR_TOKEN, { ...OWN, id: "d2", name: "Claude Code" }], released: [], bytesOn: false, ...h });
+    const none = card().querySelector<HTMLElement>("[data-mcp-destination-token='d1']")!;
+    expect(none.textContent).toContain("none — uses the server's token");
+    expect(none.textContent).toContain(destinationTokenLine(false));
+    // Live with the master switch off: a host's access can be taken away whatever its bytes.
+    const create = none.querySelector<HTMLButtonElement>("[data-mcp-token-create]")!;
+    expect(create.disabled).toBe(false);
+    create.click();
+    expect(h.ondestinationtoken).toHaveBeenLastCalledWith(CODEX_FOR_TOKEN, "create");
+    const own = card().querySelector<HTMLElement>("[data-mcp-destination-token='d2']")!;
+    expect(own.textContent).toContain("•".repeat(24));
+    expect(own.textContent).not.toContain("lode-dst-");
+    for (const [label, action] of [["Show", "reveal"], ["Copy the access token of Claude Code", "copy"], ["↻ Regenerate", "regenerate"], ["Revoke the access token of Claude Code", "revoke"]] as const) {
+      [...own.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === label || b.textContent?.trim() === label)!.click();
+      expect(h.ondestinationtoken).toHaveBeenLastCalledWith({ ...OWN, id: "d2", name: "Claude Code" }, action);
+    }
+    if (app) unmount(app);
+    const shown = "lode-dst-" + "a".repeat(64);
+    render({ destinations: [{ ...OWN, id: "d2" }], released: [], bytesOn: true, destinationTokens: { d2: shown }, ...h });
+    expect(card().textContent).toContain(shown);
+    press("Hide");
+    expect(h.ondestinationtoken).toHaveBeenLastCalledWith({ ...OWN, id: "d2" }, "hide");
+    // A blank destination not yet stored has no token row.
+    if (app) unmount(app);
+    render({ destinations: [], released: [], bytesOn: true });
+    expect(card().querySelector("[data-mcp-destination-token]")).toBeNull();
+  });
+
+  const CODEX_FOR_TOKEN: AgentDestination = { id: "d1", name: "Codex", remote: false, visual_bytes: true, audio_bytes: false, carried_over: false, own_token: false };
 
   it("AGENT VOCABULARY comes after ALLOWED ACTIONS: one of three stops in the drawn order, says what it admits, and a pick is an intent (ENGINE-API §8.5)", () => {
     const h = { onpolicy: vi.fn() };

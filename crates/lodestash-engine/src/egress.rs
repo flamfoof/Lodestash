@@ -81,6 +81,9 @@ pub enum Denied {
     NoAgentDestination,
     /// Some destination has not consented to this modality.
     AgentNeedsConsent { modality: Modality },
+    /// The destination the agent was identified as, by its own token, has not consented to this
+    /// modality (ADR-0043).
+    DestinationNeedsConsent { modality: Modality },
     /// Audio, and a destination is marked remote.
     AgentAudioToRemote,
     /// The asset's type is covered by no consent.
@@ -95,7 +98,8 @@ impl Denied {
             Denied::AudioNeverLeaves { .. } => "audio_never_leaves",
             Denied::AgentBytesOff => "mcp_bytes_enabled",
             Denied::NoAgentDestination => "agent_destination",
-            Denied::AgentNeedsConsent { modality } => modality.consent_field(),
+            Denied::AgentNeedsConsent { modality }
+            | Denied::DestinationNeedsConsent { modality } => modality.consent_field(),
             Denied::AgentAudioToRemote => "remote_audio",
             Denied::AgentNoModality { .. } => "modality",
         }
@@ -134,10 +138,18 @@ impl std::fmt::Display for Denied {
                 modality.consent_name(),
                 modality.consent_field()
             ),
+            Denied::DestinationNeedsConsent { modality } => write!(
+                f,
+                "this agent may read metadata and links; its agent destination has no `{}` \
+                 consent for {} bytes in Settings",
+                modality.consent_field(),
+                modality.consent_name()
+            ),
             Denied::AgentAudioToRemote => write!(
                 f,
-                "this agent may read metadata and links; audio is never released while an agent \
-                 destination is marked remote in Settings"
+                "this agent may read metadata and links; audio is never released to an agent \
+                 destination marked remote in Settings — nor, to an agent its own token does not \
+                 identify, while any destination is"
             ),
             Denied::AgentNoModality { media_type } => write!(
                 f,
@@ -176,10 +188,25 @@ pub fn may_send(cfg: &AppConfig, endpoint: &str, modality: Modality) -> Result<(
 /// destination's consent to it — the most restrictive, because the asking destination is unknown —
 /// and, for audio, no destination marked remote.
 pub fn agent_may_receive(cfg: &AppConfig, media_code: &str) -> Result<(), Denied> {
+    agent_may_receive_as(cfg, None, media_code)
+}
+
+/// [`agent_may_receive`] for an agent identified as the destination `destination` by its own
+/// token (ADR-0043) — then that destination's consent alone decides, and its own `remote` label;
+/// `None` is an agent nothing identifies, and every destination's consent must agree. A
+/// destination no longer in the list has no consent at all.
+pub fn agent_may_receive_as(
+    cfg: &AppConfig,
+    destination: Option<&str>,
+    media_code: &str,
+) -> Result<(), Denied> {
     if !cfg.mcp_bytes_enabled {
         return Err(Denied::AgentBytesOff);
     }
-    let destinations = cfg.destinations();
+    let mut destinations = cfg.destinations();
+    if let Some(id) = destination {
+        destinations.retain(|d| d.id == id);
+    }
     if destinations.is_empty() {
         return Err(Denied::NoAgentDestination);
     }
@@ -195,10 +222,10 @@ pub fn agent_may_receive(cfg: &AppConfig, media_code: &str) -> Result<(), Denied
         Modality::Image => d.visual_bytes,
         Modality::Audio => d.audio_bytes,
     });
-    if consented {
-        Ok(())
-    } else {
-        Err(Denied::AgentNeedsConsent { modality })
+    match (consented, destination) {
+        (true, _) => Ok(()),
+        (false, None) => Err(Denied::AgentNeedsConsent { modality }),
+        (false, Some(_)) => Err(Denied::DestinationNeedsConsent { modality }),
     }
 }
 
@@ -206,17 +233,27 @@ pub fn agent_may_receive(cfg: &AppConfig, media_code: &str) -> Result<(), Denied
 /// with nothing released an agent learns nothing from a byte route but the refusal: the master
 /// switch, then a destination, then — when no modality is released — the visual refusal.
 pub fn agent_may_receive_any(cfg: &AppConfig) -> Result<(), Denied> {
-    match agent_may_receive(cfg, "image") {
+    agent_may_receive_any_as(cfg, None)
+}
+
+/// [`agent_may_receive_any`] for the destination `destination` ([`agent_may_receive_as`]).
+pub fn agent_may_receive_any_as(cfg: &AppConfig, destination: Option<&str>) -> Result<(), Denied> {
+    match agent_may_receive_as(cfg, destination, "image") {
         Ok(()) => Ok(()),
-        Err(denied) => agent_may_receive(cfg, "audio").map_err(|_| denied),
+        Err(denied) => agent_may_receive_as(cfg, destination, "audio").map_err(|_| denied),
     }
 }
 
 /// The modalities an agent receives now — what [`agent_may_receive`] answers yes for.
 pub fn agent_release(cfg: &AppConfig) -> Vec<Modality> {
+    agent_release_as(cfg, None)
+}
+
+/// [`agent_release`] for the destination `destination` ([`agent_may_receive_as`]).
+pub fn agent_release_as(cfg: &AppConfig, destination: Option<&str>) -> Vec<Modality> {
     [("image", Modality::Image), ("audio", Modality::Audio)]
         .into_iter()
-        .filter(|(code, _)| agent_may_receive(cfg, code).is_ok())
+        .filter(|(code, _)| agent_may_receive_as(cfg, destination, code).is_ok())
         .map(|(_, m)| m)
         .collect()
 }
@@ -246,6 +283,7 @@ mod tests {
             visual_bytes: visual,
             audio_bytes: audio,
             carried_over: false,
+            own_token: false,
         }
     }
 
@@ -323,6 +361,62 @@ mod tests {
 
     /// Consent is per modality, and the most restrictive destination answers: the engine cannot
     /// tell which destination is asking.
+    /// ADR-0043: an agent its destination's own token identifies gets that destination's consent
+    /// alone — sound for a local host even while another is marked remote, never sound for the
+    /// remote one — and one nothing identifies still gets the intersection. A destination no
+    /// longer listed has none; the master switch still wins.
+    #[test]
+    fn an_identified_destination_gets_its_own_consent() {
+        let two = agents(
+            true,
+            vec![
+                destination("codex", false, false, true),
+                destination("cloud", true, true, false),
+            ],
+        );
+        assert_eq!(agent_may_receive_as(&two, Some("codex"), "audio"), Ok(()));
+        assert_eq!(
+            agent_may_receive_as(&two, Some("codex"), "image"),
+            Err(Denied::DestinationNeedsConsent {
+                modality: Modality::Image
+            })
+        );
+        assert_eq!(agent_may_receive_as(&two, Some("cloud"), "image"), Ok(()));
+        assert_eq!(
+            agent_may_receive_as(&two, Some("cloud"), "audio"),
+            Err(Denied::AgentAudioToRemote)
+        );
+        assert_eq!(
+            agent_may_receive_as(&two, Some("gone"), "image"),
+            Err(Denied::NoAgentDestination)
+        );
+        assert_eq!(
+            agent_may_receive(&two, "audio"),
+            Err(Denied::AgentAudioToRemote)
+        );
+        assert_eq!(
+            agent_may_receive(&two, "image"),
+            Err(Denied::AgentNeedsConsent {
+                modality: Modality::Image
+            })
+        );
+        assert_eq!(agent_release_as(&two, Some("codex")), [Modality::Audio]);
+        assert!(agent_release(&two).is_empty());
+        assert_eq!(
+            agent_may_receive_any_as(&two, Some("cloud")),
+            Ok(()),
+            "pictures"
+        );
+        let off = AppConfig {
+            mcp_bytes_enabled: false,
+            ..two
+        };
+        assert_eq!(
+            agent_may_receive_as(&off, Some("codex"), "audio"),
+            Err(Denied::AgentBytesOff)
+        );
+    }
+
     #[test]
     fn each_modality_needs_every_destinations_consent() {
         let visual_only = agents(true, vec![destination("codex", false, true, false)]);
