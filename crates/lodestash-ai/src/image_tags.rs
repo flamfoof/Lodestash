@@ -132,12 +132,21 @@ impl ImageZeroShot {
                 (facet, label, vec)
             })
             .collect();
-        let model_id = format!("{}-zeroshot", embedder.model_id());
+        let model_id = Self::model_id_for(embedder.model_id());
         Some(Self {
             embedder,
             labels,
             model_id,
         })
+    }
+
+    /// The producer these proposals are stored under (`ai:siglip-zeroshot`).
+    pub const PRODUCER: &'static str = "siglip-zeroshot";
+
+    /// The `asset_tag.model_id` the zero-shot over the embedder `base_model_id` records: what a
+    /// caller compares stored tags with to tell whether this model wrote them (KANBAN R15).
+    pub fn model_id_for(base_model_id: &str) -> String {
+        format!("{base_model_id}-zeroshot")
     }
 
     pub fn model_id(&self) -> &str {
@@ -147,7 +156,7 @@ impl ImageZeroShot {
     /// The association source these proposals are stored under: its own producer, never the
     /// tagger's it runs beside (v1 plan S04).
     pub fn producer_id(&self) -> &'static str {
-        "siglip-zeroshot"
+        Self::PRODUCER
     }
 
     /// The underlying embedder's id — the `asset_embedding.model_id` a stored vector must carry to be

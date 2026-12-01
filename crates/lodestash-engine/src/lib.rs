@@ -71,4 +71,6 @@ mod tests_pause;
 #[cfg(test)]
 mod tests_read_sql;
 #[cfg(test)]
+mod tests_requeue;
+#[cfg(test)]
 mod tests_watch;

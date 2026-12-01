@@ -31,6 +31,8 @@
 //! vectors — once with the snapshot rebuild bound off and once with it on (S9) — the review's
 //! hypothesis being that every embedding write makes the next AI search rebuild the index. Then a
 //! steady AI search, first thumbnails, and what S2 costs: the integrity check and the daily copy.
+//! Last, what a model change's re-queue costs (KANBAN R15): the walk over the library, window by
+//! window, and the reads Settings and the lane make while the re-index lasts.
 //! IDENTIFICATION-AND-SEARCH §9 records the numbers.
 
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -1154,5 +1156,80 @@ fn a_100k_library_scanned_appraised_and_searched() {
         ms(check),
         ms(vacuum),
         std::fs::metadata(&copy).map_or(0, |m| m.len()) as f64 / 1e6
+    );
+    drop(cat);
+    model_change(db);
+}
+
+/// Phase 9, KANBAN R15 (ADR-0044): the visual model changes. The writer walks the library a window of
+/// ids at a time and raises the pipeline's flags on every asset whose vector, or picture whose
+/// zero-shot tags, are not the new model's. Measured here window by window — the call the idle
+/// lane makes once a working turn — on this catalog: nearly every vector the old stand-in's, and
+/// every tag stage marked finished first, so the tag rule probes every picture. First the walk
+/// that raises nothing (the same model: what the first start after this build costs a library
+/// already current), then the one that raises everything, then the reads Settings and the lane
+/// make while the re-index lasts.
+fn model_change(db: &Path) {
+    use lodestash_core::catalog::{
+        Catalog, ModelSpace, Requeued, SpaceModel, ZeroShotOf, REQUEUE_WINDOW,
+    };
+    rusqlite::Connection::open(db)
+        .expect("raw")
+        .execute("UPDATE asset SET tags_dirty = 0", [])
+        .expect("every tag stage finished");
+    let mut cat = Catalog::open(db).expect("open");
+    let last = cat.last_asset_id().expect("last");
+    let walk = |cat: &mut Catalog, model: &str| -> (Duration, Vec<Duration>, Requeued) {
+        let zero_shot = format!("{model}-zeroshot");
+        let now = SpaceModel {
+            space: ModelSpace::Visual,
+            model_id: model,
+            zero_shot: Some(ZeroShotOf {
+                source: "ai:siglip-zeroshot",
+                model_id: &zero_shot,
+            }),
+        };
+        let (mut windows, mut raised) = (Vec::new(), Requeued::default());
+        let t = Instant::now();
+        let mut after = 0;
+        while after < last {
+            let through = (after + REQUEUE_WINDOW).min(last);
+            let w = Instant::now();
+            let r = cat.requeue_window(&now, after, through).expect("window");
+            windows.push(w.elapsed());
+            raised.vectors += r.vectors;
+            raised.tags += r.tags;
+            after = through;
+        }
+        let all = t.elapsed();
+        windows.sort();
+        (all, windows, raised)
+    };
+    for (label, model) in [
+        ("nothing to raise (the same model)", "standin-visual-768"),
+        ("a model change", "standin-visual-768-v2"),
+    ] {
+        let (all, windows, raised) = walk(&mut cat, model);
+        println!(
+            "| R15 re-queue, {label} | {} windows of {REQUEUE_WINDOW} ids | the walk {:.0} ms | a window: median {:.1} ms, max {:.1} ms | raised {} vectors, {} tags |",
+            windows.len(),
+            ms(all),
+            ms(pct(&windows, 0.5)),
+            ms(pct(&windows, 1.0)),
+            raised.vectors,
+            raised.tags
+        );
+    }
+    let owed = median_of_five(|| {
+        cat.space_owed(ModelSpace::Visual).expect("owed");
+    });
+    let end = median_of_five(|| {
+        cat.end_reindex_if_done(ModelSpace::Visual).expect("end");
+    });
+    println!(
+        "| R15 while the re-index lasts | Settings' count (space_owed: {}) median {:.1} ms | the lane's \"is it over?\" median {:.2} ms |",
+        cat.space_owed(ModelSpace::Visual).expect("owed"),
+        ms(owed),
+        ms(end)
     );
 }

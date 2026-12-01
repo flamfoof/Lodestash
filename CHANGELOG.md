@@ -30,7 +30,10 @@ The first release. Windows x64, MIT licence.
 - **Local AI, downloaded in Settings**: SigLIP 2 (pictures and models) and CLAP (sounds) on the ONNX
   Runtime, about 700 MB in all, pinned and checked. AI search and tagging start as soon as the
   downloads finish, with no restart. Appraisal runs in the background, on what the Library shows
-  first. You mark the assets whose tags you have checked *Confirmed* (undoable); no agent can.
+  first. A new model version, or a model downloaded after the library was appraised without it,
+  re-does the library in the background by itself (Settings says *re-indexing N assets*), and never
+  touches your own or an agent's tags. You mark the assets whose tags you have checked *Confirmed*
+  (undoable); no agent can.
   Cloud tagging through an
   OpenAI-compatible endpoint is available and off unless you turn it on.
 - **Into Unity, Level 1**: connect a project, stage assets, and *Import all*. Lodestash copies the

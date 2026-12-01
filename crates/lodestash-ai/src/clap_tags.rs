@@ -73,12 +73,21 @@ impl AudioZeroShot {
                 (*facet, *label, vec)
             })
             .collect();
-        let model_id = format!("{}-zeroshot", embedder.model_id());
+        let model_id = Self::model_id_for(embedder.model_id());
         Some(Self {
             embedder,
             labels,
             model_id,
         })
+    }
+
+    /// The producer these proposals are stored under (`ai:clap-zeroshot`).
+    pub const PRODUCER: &'static str = "clap-zeroshot";
+
+    /// The `asset_tag.model_id` the zero-shot over the embedder `base_model_id` records (KANBAN
+    /// R15).
+    pub fn model_id_for(base_model_id: &str) -> String {
+        format!("{base_model_id}-zeroshot")
     }
 
     pub fn model_id(&self) -> &str {
@@ -88,7 +97,7 @@ impl AudioZeroShot {
     /// The association source these proposals are stored under: its own producer, never the
     /// tagger's it runs beside (v1 plan S04).
     pub fn producer_id(&self) -> &'static str {
-        "clap-zeroshot"
+        Self::PRODUCER
     }
 
     /// Tag a clip from its log-mel spectrogram (`[frames][mels]`, the same shape the CLAP embed

@@ -4,6 +4,7 @@
   import { deviceLabel, formatBytes } from "../features/asset/present";
   import { plural } from "../features/packages/packages";
   import { ago, endpointLocality, previewCap, SIZE_DEFAULTS, taggerAnswer, vocabularyPolicy } from "../features/settings/settings";
+  import { modelLine } from "../features/settings/models";
   import SizeTrack from "../features/settings/SizeTrack.svelte";
   import { focusGuard } from "../features/settings/focusGuard";
   import AboutCard from "../features/settings/AboutCard.svelte";
@@ -276,7 +277,7 @@
               <SettingRow
                 single
                 title={model.label}
-                line="{model.installed ? 'installed' : 'not downloaded'} · about {model.size_mb} MB"
+                line={modelLine(model)}
                 lineTone={model.installed ? "dim" : "warning"}
                 attrs={first ? { row: "models.row", title: "models.row.name", line: "models.row.line" } : {}}
               >

@@ -1413,7 +1413,10 @@ Between the tiers and the toggle, **LOCAL MODELS** (v2, `models_status`; drawn 2
 [designs 2](superpowers/plans/2026-11-25-v2-designs-2.md) §3, states `settings+models…`): the
 device and the models folder, a well per model — *installed* or *not downloaded · about N MB* with
 **Download** — and **Remove models…**, which asks first (the destructive confirm: Cancel focused,
-the danger answer an outline). The v2 build has one CPU model set, so the tier cards are drawn and
+the danger answer an outline). While the library is re-done for an installed model (after a model
+change or its first install, [ADR-0044](decisions/ADR-0044-a-model-change-requeues-the-library.md))
+its line reads *installed · re-indexing N assets for this model · about N MB* (`ModelRow.reindexing`;
+the same line, type and colour — words beyond the drawing, design/DEVIATIONS.md). The v2 build has one CPU model set, so the tier cards are drawn and
 not built; the models block is what it has.
 
 ### 11.3 ON-SCREEN QUALITY

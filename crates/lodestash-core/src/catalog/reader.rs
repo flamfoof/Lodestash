@@ -73,6 +73,10 @@ reads! {
     fn failed_stages_for(&self, ids: &[i64]) -> Result<std::collections::HashMap<i64, Vec<String>>>;
     fn duplicate_dismissals(&self) -> Result<Vec<(String, String)>>;
     fn embedding_of(&self, asset_id: i64) -> Result<Option<(String, Vec<f32>)>>;
+    // A model change's re-index (KANBAN R15)
+    fn requeued_for(&self, space: ModelSpace) -> Result<Option<String>>;
+    fn reindexing(&self, space: ModelSpace) -> Result<Option<String>>;
+    fn space_owed(&self, space: ModelSpace) -> Result<i64>;
     fn in_pack_entry(&self, asset_id: i64) -> Result<Option<InPackEntry>>;
     fn pack_entry_locator(&self, asset_id: i64) -> Result<Option<InPackEntry>>;
     fn in_pack_locator(&self, asset_id: i64) -> Result<Option<(String, i64, i64, String)>>;

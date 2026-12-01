@@ -758,13 +758,28 @@ appraisal pass (AI-PIPELINE §2.2) and runs on the writer connection, confined t
 | `discovered`/`indexed` → `identified` | a row in `asset_embedding` (with `embedding_dirty = 0`) **and** at least one `asset_tag`. A file the embed stage could not read has neither: it keeps its flag and a failure row (§8.1) — it used to get a zero vector and be promoted |
 | `identified → indexed` | `embedding_dirty = 1` again (the file's bytes changed, so the vector is stale), **or** the asset has no tags |
 
-**`embedding_dirty` means the bytes changed — nothing else may raise it.** An **Identify** kick
+**`embedding_dirty` means the asset has no current vector for the installed model — its bytes
+changed, or its vector is another model's and that model's replacement is loaded; nothing else may
+raise it.** An **Identify** kick
 (`mark_for_identify`, `flag_identify_all` / `_untagged` / `_assets`) re-tags; it does not alter a
 single byte, so it leaves an existing vector alone and flags only an asset that has **no**
 `asset_embedding` row — which the embed queue selects on, so a missing vector still gets built.
 Raising it on a good vector makes an asset *less* promotable for having been identified, and on a
 machine with no working embedder nothing ever lowers it again: a 200-asset agent-driven pass on
 2026-08-30 tagged 195 and promoted **zero** for exactly that reason.
+
+**A model change raises it — once, and only with the new model loaded**
+([ADR-0044](decisions/ADR-0044-a-model-change-requeues-the-library.md), KANBAN R15). When the idle
+lane identifies with a space's model the library was not yet re-queued for — or a kick starts with
+one — the writer walks the library 5,000 ids a transaction (`Catalog::requeue_window`): `embedding_dirty` on every asset of that
+space with no vector of the loaded model, `tags_dirty` on every picture or clip with no zero-shot
+tag row (`ai:siglip-zeroshot` / `ai:clap-zeroshot`) under the current zero-shot model id. Two flags
+and nothing else: no tag, vector, status or `updated_at`. `catalog_meta` keeps, per space, the model
+the walk was done for (`requeued:visual`, `requeued:audio`) and, while the space still owes work, the
+re-index under way (`reindex:<space>`, which Settings' model row reports). Such an asset cycles
+back through `indexed` until its new vector lands — the "after a model upgrade" case above. A vector
+of the new model **replaces** the old model's in its space: deleted in the same transaction as the
+new one is stored (`upsert_embeddings`), the old model's generation moved.
 
 **A picture's and a clip's zero-shot tags are read off its vector**
 ([ADR-0043](decisions/ADR-0043-zero-shot-tags-read-the-search-vector.md)), so the two flags move
@@ -1420,7 +1435,7 @@ Shipped so far:
 | **M37** | "Nothing to draw" is not a failure (v2 P8; §8.1): `asset_stage_failure.kind` gains `nothing_to_draw`. SQLite cannot widen a `CHECK`, so the table is rebuilt — same columns, key and index. **Data step:** the preview and visual-embed rows a model with no mesh produced — `failed` "the model has no geometry to draw", or `unreadable` "the model could not be loaded: no triangle meshes in file" — become `nothing_to_draw`; the metrics row for that load error is dropped (the asset is measured again: no triangles). Every other row is kept as it was. Backed up before migrating |
 | **M36** | Duplicate groups the person kept (v2 P8 Task 8; §5 "Keep both"): `duplicate_dismissal(kind, member_key, dismissed_at)`, primary key `(kind, member_key)` — `member_key` is the group's asset ids, sorted. A new table; no row changes. Backed up before migrating |
 | **M34** | Per-stage failure state (v2 P8, review R8/B6/B9; [ADR-0028](decisions/ADR-0028-a-failed-stage-is-recorded-not-finished.md)): `asset_stage_failure` and its index (§2, §8.1). **Data step:** every `asset_embedding` row whose vector is all zeros is deleted and its asset's `embedding_dirty` raised. A zero vector is what an embed stage that could not read a file used to store; it scored `0.0` against every query — above a real match scoring below zero — and made its asset promotable. Those assets are read again and, where the file still cannot be read, get a failure row instead. An asset that was `identified` on a zero vector drops to `indexed` at the next pass. Backed up before migrating |
-| **M31** | Catalog identity (v1 plan S11): `catalog_meta(key, value)` holding a random `catalog_id`, minted by the migration. A path is not an identity — it changes when the file moves — and a headless MCP server must only forward to an app serving the same catalog (ENGINE-API §1). Readers refuse any schema but their own (`Catalog::open_reader`), so an agent host connecting first cannot upgrade a catalog the app has not |
+| **M31** | Catalog identity (v1 plan S11): `catalog_meta(key, value)` holding a random `catalog_id`, minted by the migration. A path is not an identity — it changes when the file moves — and a headless MCP server must only forward to an app serving the same catalog (ENGINE-API §1). Readers refuse any schema but their own (`Catalog::open_reader`), so an agent host connecting first cannot upgrade a catalog the app has not. Since KANBAN R15 the table also holds `requeued:<space>` and `reindex:<space>` (§8, ADR-0044), written by the writer — keys, not a migration |
 | **M30** | Embedding generations (v1 plan S09): `embedding_generation(model_id, generation, updated_at)`, bumped inside every `upsert_embedding` transaction. A resident vector snapshot (§3) is only safe if staleness is a fact in the catalog — a GUI process cannot notify an independent headless one. Existing models start at generation 1; no vector is touched and the cache starts empty on every restart |
 | **M29** | Texture roles (v1 plan S07): `asset_relationship.role` holds the material property a `uses_texture` edge fills (`_MainTex`, `_BumpMap`…), so a preview paints with the albedo instead of the lowest-id texture (§10). Every live material is queued for one more dependency scan to fill it; an edge without a role is judged by its texture's file name |
 | **M28** | Prefab evidence (v1 plan S06, [ADR-0018](decisions/ADR-0018-prefabs-are-scoped-evidence.md)): `prefab_file` (scope, path, size/mtime revision) and `prefab_binding` (GameObject, renderer, slot, mesh GUID, material GUID); the `unity_prefab` edges are derived from them (§10). The edges already recorded were whole-file pairings no row attributes to a prefab, so they become the evidence of the reserved scope `legacy`: a source's legacy pairings are retired once a walk of that source completes, and the rest once a walk of every scope does — no edge is deleted before a reharvest has replaced it. In-pack assets take the GUID their package manifest names, and materialized in-pack rows are queued for the dependency scan the archive could not give them |
