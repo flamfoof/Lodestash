@@ -102,16 +102,21 @@ impl Frames {
         }
     }
 
-    /// Swallow `changed` events until the feed has been quiet for longer than a publication
-    /// window, so the next one is the test's own write. Opening the app can publish a
-    /// `config_gen` change of its own, and on a slow runner (CI's nightly leg, 2026-11-30) it
-    /// arrives after the feed opens.
-    async fn settle(&mut self) {
-        while self
-            .next_event("changed", Duration::from_millis(600))
-            .await
-            .is_some()
-        {}
+    /// The next `changed` event within `wait` that announces a catalog change past `catalog_gen`
+    /// — skipping the ones that carry only what was already there. Opening the app can publish a
+    /// `config_gen` change of its own, and it may arrive after the feed opens, after the test's
+    /// write, or between: the generations say which event is which, where waiting for the feed
+    /// to go quiet for 600 ms did not (2 runs in 100 of this binary beside two other test loops
+    /// heard the opening's `config_gen` as the write's event; KANBAN R16).
+    async fn next_change_past(&mut self, catalog_gen: u64, wait: Duration) -> Option<Value> {
+        let deadline = tokio::time::Instant::now() + wait;
+        loop {
+            let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+            let changed = self.next_event("changed", left).await?;
+            if changed["catalog_gen"].as_u64().unwrap() > catalog_gen {
+                return Some(changed);
+            }
+        }
     }
 }
 
@@ -147,8 +152,8 @@ async fn a_write_is_one_changed_event_and_the_next_read_is_at_least_its_generati
         .await
         .expect("the status, first");
     assert_eq!(status["state"], "ready");
-    feed.settle().await;
 
+    let gen = f.engine.catalog_generation();
     let (s, _) = f
         .post(
             &format!("/v1/assets/{id}/tags"),
@@ -157,7 +162,7 @@ async fn a_write_is_one_changed_event_and_the_next_read_is_at_least_its_generati
         .await;
     assert_eq!(s, StatusCode::OK);
     let changed = feed
-        .next_event("changed", Duration::from_secs(2))
+        .next_change_past(gen, Duration::from_secs(2))
         .await
         .expect("the write was announced");
     let keys: Vec<&str> = changed
@@ -175,7 +180,7 @@ async fn a_write_is_one_changed_event_and_the_next_read_is_at_least_its_generati
     assert!(at > before, "{at} after {before}");
     assert_eq!(changed["origins"], json!(["agent"]));
     assert!(
-        feed.next_event("changed", Duration::from_millis(700))
+        feed.next_change_past(at, Duration::from_millis(700))
             .await
             .is_none(),
         "one write, one event"
@@ -206,7 +211,6 @@ async fn creating_a_taxonomy_is_announced() {
     let cookie = common::sign_in(&f).await;
     let mut feed = open(&f).await;
     feed.next_event("status", Duration::from_secs(2)).await;
-    feed.settle().await;
     let before = f.engine.catalog_generation();
     let (s, w) = send(
         f.app(),
@@ -221,7 +225,7 @@ async fn creating_a_taxonomy_is_announced() {
     .await;
     assert_eq!(s, StatusCode::OK, "{w}");
     let changed = feed
-        .next_event("changed", Duration::from_secs(2))
+        .next_change_past(before, Duration::from_secs(2))
         .await
         .expect("the new taxonomy was announced");
     assert!(
@@ -252,8 +256,15 @@ async fn creating_a_taxonomy_is_announced() {
 }
 
 /// A client that stops reading is dropped once its small queue is full: the stream ends rather
-/// than buffer for it. One that keeps reading is not.
-#[tokio::test]
+/// than buffer for it. One that keeps reading is not — not even after the process stalled for
+/// many heartbeats, which come back as one, not as a burst.
+///
+/// On the runtime's paused clock (KANBAN R16): the feed and the test share one thread, and on
+/// the wall clock a loaded machine that left it unscheduled for ~100 ms let five 20 ms heartbeats
+/// fall due at once — the reading client was dropped (reproduced with a 150 ms
+/// `std::thread::sleep` between two reads). Here time moves only when the runtime has nothing to
+/// do, or when the test says so.
+#[tokio::test(start_paused = true)]
 async fn a_client_that_stops_reading_is_disconnected() {
     let (f, _) = wall();
     f.state.set_event_timing(EventTiming {
@@ -262,7 +273,11 @@ async fn a_client_that_stops_reading_is_disconnected() {
     });
 
     let mut reading = open(&f).await;
-    for _ in 0..20 {
+    for i in 0..20 {
+        if i == 10 {
+            // A stall: ten heartbeats fall due while nothing runs.
+            tokio::time::advance(Duration::from_millis(200)).await;
+        }
         assert!(
             matches!(reading.next(Duration::from_secs(1)).await, Ok(Some(_))),
             "a reading client was dropped"

@@ -91,9 +91,15 @@ pub(crate) async fn events(
     let dropped = Arc::new(AtomicBool::new(false));
     let drop_flag = dropped.clone();
     tokio::spawn(async move {
+        // A tick missed while this task could not run is skipped, never caught up in a burst:
+        // after a stall (a loaded machine) a burst of heartbeats filled a reading client's queue
+        // before it could drain, and dropped it as if it had stopped reading (KANBAN R16). One
+        // heartbeat says "alive" as well as ten.
         let mut status = tokio::time::interval(STATUS_POLL);
+        status.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let start = tokio::time::Instant::now() + timing.heartbeat;
         let mut heartbeat = tokio::time::interval_at(start, timing.heartbeat);
+        heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut last: Option<Value> = None;
         if ui {
             let now = *drops.borrow_and_update();

@@ -497,8 +497,10 @@ fn with_auto_identify_off_the_next_kick_requeues_for_the_new_model() {
 /// lane hurries through them while nobody asks, and the first request stops its slice at the next
 /// asset and puts it back on the polite duty cycle.
 ///
-/// Declared waits: the brisk lane's first vectors (at most 4 s), then the two looks after someone
-/// asks (half a second, then two more) — R10's own test, on a re-queued library.
+/// Declared waits: the brisk lane's first slice (at most 20 s), its next one (at most 10 s after
+/// it), then the two looks after someone asks (half a second, then two more) — R10's own test, on
+/// a re-queued library. Hurrying is told by the slices' size and spacing, not by how soon the
+/// first lands, which a loaded machine stretches (KANBAN R16; `tests_appraise` says more).
 #[test]
 fn a_reindex_hurries_while_nobody_asks_and_backs_off_when_someone_does() {
     const PICTURES: usize = 300;
@@ -519,11 +521,24 @@ fn a_reindex_hurries_while_nobody_asks_and_backs_off_when_someone_does() {
             "SELECT COUNT(*) FROM asset_embedding WHERE model_id = 'siglip-new'",
         ) as usize
     };
-    // Nobody: the lane re-queues and hurries. Polite, it would store eight in four seconds.
+    // Nobody: the lane re-queues and hurries. Polite, it stores a slice of eight in a turn every
+    // four seconds: no single step of the count is more than eight, and four more turns (twelve
+    // seconds at least) come before it has stored another 32.
     engine.activity().set_quiet_after(Duration::ZERO);
-    eventually_within("the brisk lane's vectors", Duration::from_secs(4), || {
-        vectors() >= 40
-    });
+    let brisk_slice = |bound: Duration, what: &str| {
+        let mut last = vectors();
+        eventually_within(what, bound, || {
+            let now = vectors();
+            let step = now - last;
+            last = now;
+            step > 8
+        });
+    };
+    brisk_slice(Duration::from_secs(20), "a slice larger than a polite one");
+    brisk_slice(
+        Duration::from_secs(10),
+        "the next brisk slice, sooner than four polite turns",
+    );
 
     // Someone asks something.
     engine.activity().set_quiet_after(Duration::from_secs(3600));

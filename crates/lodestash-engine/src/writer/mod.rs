@@ -1356,7 +1356,18 @@ fn report_damage(path: &Path, status: &crate::engine::StatusCell, problems: Vec<
 
 /// The catalog is damaged: answer every command with why, except the person's restore. `true`
 /// once a backup is in place (the caller opens it), `false` when the engine stops first.
-fn await_restore(inbox: &mut Inbox, stop: &AtomicBool, path: &Path, why: &str) -> bool {
+///
+/// A restore's status moves to `Starting` **before** its answer goes: the operation waits for
+/// the engine to settle once it is answered, and a settled `catalog_damaged` still in the cell
+/// would end that wait at once — the person's restore answered "damaged" although it worked
+/// (KANBAN R16).
+fn await_restore(
+    inbox: &mut Inbox,
+    stop: &AtomicBool,
+    path: &Path,
+    status: &crate::engine::StatusCell,
+    why: &str,
+) -> bool {
     while !stop.load(Ordering::Relaxed) {
         match inbox.next(std::time::Duration::from_millis(250)) {
             Ok(WriterMsg::Op(Job {
@@ -1382,6 +1393,8 @@ fn await_restore(inbox: &mut Inbox, stop: &AtomicBool, path: &Path, why: &str) -
                             aside = %restored.damaged_aside.display(),
                             "catalog restored from a backup"
                         );
+                        status.clear_damage();
+                        status.set(EngineStatus::Starting);
                         let _ = reply.send(Ok(WriteResult {
                             changed: 1,
                             ..Default::default()
@@ -1424,11 +1437,9 @@ fn writer_main(
                 // waits; it never restores on its own, and never writes the damaged file.
                 let why = report_damage(&setup.db_path, &setup.status, problems);
                 tracing::error!(%why, "writer: the catalog failed its integrity check; waiting for a restore");
-                if !await_restore(&mut inbox, &stop, &setup.db_path, &why) {
+                if !await_restore(&mut inbox, &stop, &setup.db_path, &setup.status, &why) {
                     return;
                 }
-                setup.status.clear_damage();
-                setup.status.set(EngineStatus::Starting);
             }
             Err(OpenFailure::Failed(failed)) => {
                 let why = match &failed {

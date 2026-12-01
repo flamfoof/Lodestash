@@ -385,3 +385,23 @@ impl CatalogReader {
         self.0.bound_snapshot_rebuilds(every);
     }
 }
+
+/// The snapshot reads against a cache of the test's own (`SnapshotCache::private`, KANBAN R16).
+#[cfg(test)]
+impl CatalogReader {
+    pub(super) fn embedding_snapshot_in(
+        &self,
+        cache: &super::snapshots::SnapshotCache,
+        model_id: &str,
+    ) -> Result<std::sync::Arc<EmbeddingSnapshot>> {
+        self.0.embedding_snapshot_in(cache, model_id)
+    }
+
+    pub(super) fn bound_snapshot_rebuilds_in(
+        &self,
+        cache: &super::snapshots::SnapshotCache,
+        every: std::time::Duration,
+    ) {
+        self.0.bound_snapshot_rebuilds_in(cache, every);
+    }
+}

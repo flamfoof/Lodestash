@@ -80,14 +80,32 @@ struct Cache {
     bounds: HashMap<String, Duration>,
 }
 
-fn cache() -> &'static Mutex<Cache> {
-    static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(Cache::default()))
+/// A set of resident snapshots. The process has one ([`cache`]), which every catalog handle
+/// shares; a test that asserts *which* snapshot a query was served takes one of its own
+/// ([`SnapshotCache::private`]), because the tests running beside it in the same process fill the
+/// shared one and evict from it (KANBAN R16).
+pub(crate) struct SnapshotCache(Mutex<Cache>);
+
+impl SnapshotCache {
+    /// A cache no other catalog handle uses.
+    #[cfg(test)]
+    pub(crate) fn private() -> Self {
+        Self(Mutex::new(Cache::default()))
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Cache> {
+        self.0.lock().expect("snapshot cache")
+    }
+}
+
+fn cache() -> &'static SnapshotCache {
+    static CACHE: OnceLock<SnapshotCache> = OnceLock::new();
+    CACHE.get_or_init(|| SnapshotCache(Mutex::new(Cache::default())))
 }
 
 /// Drop every resident snapshot — for a test that needs a cold process. Nothing in the app calls it.
 pub fn clear_resident_snapshots() {
-    cache().lock().expect("snapshot cache").resident.clear();
+    cache().lock().resident.clear();
 }
 
 /// Drop the resident snapshots of the catalog at `path` — the file was replaced (a restore,
@@ -97,16 +115,12 @@ pub fn forget_resident_snapshots(path: &Path) {
         .unwrap_or_else(|_| path.to_path_buf())
         .to_string_lossy()
         .into_owned();
-    cache()
-        .lock()
-        .expect("snapshot cache")
-        .resident
-        .retain(|(k, _), _| *k != db);
+    cache().lock().resident.retain(|(k, _), _| *k != db);
 }
 
 /// How many snapshots are resident right now (tests, and the memory report).
 pub fn resident_snapshot_count() -> usize {
-    cache().lock().expect("snapshot cache").resident.len()
+    cache().lock().resident.len()
 }
 
 /// How many times a query was answered from a snapshot older than the generation, inside the
@@ -145,9 +159,14 @@ impl Catalog {
     /// safe). Process-wide for this catalog file; `Duration::ZERO` — the default — rebuilds on
     /// every moved generation. An in-memory catalog caches nothing, so it has no bound.
     pub fn bound_snapshot_rebuilds(&self, every: Duration) {
+        self.bound_snapshot_rebuilds_in(cache(), every);
+    }
+
+    /// [`Self::bound_snapshot_rebuilds`] in `cache`.
+    pub(crate) fn bound_snapshot_rebuilds_in(&self, cache: &SnapshotCache, every: Duration) {
         if let Some(db) = self.db_path.as_ref() {
             let db = db.to_string_lossy().into_owned();
-            let mut guard = cache().lock().expect("snapshot cache");
+            let mut guard = cache.lock();
             if every.is_zero() {
                 guard.bounds.remove(&db);
             } else {
@@ -165,6 +184,15 @@ impl Catalog {
     /// serialise on the cache and load once. An in-memory catalog shares nothing and always builds
     /// its own — two tests must never see each other's vectors.
     pub fn embedding_snapshot(&self, model_id: &str) -> Result<Arc<EmbeddingSnapshot>> {
+        self.embedding_snapshot_in(cache(), model_id)
+    }
+
+    /// [`Self::embedding_snapshot`] out of `cache`.
+    pub(crate) fn embedding_snapshot_in(
+        &self,
+        cache: &SnapshotCache,
+        model_id: &str,
+    ) -> Result<Arc<EmbeddingSnapshot>> {
         let Some(db) = self
             .db_path
             .as_ref()
@@ -173,7 +201,7 @@ impl Catalog {
             return Ok(Arc::new(self.build_snapshot(model_id)?));
         };
         let generation = self.embedding_generation(model_id)?;
-        let mut guard = cache().lock().expect("snapshot cache");
+        let mut guard = cache.lock();
         let bound = guard.bounds.get(&db).copied().unwrap_or(Duration::ZERO);
         let key: Key = (db, model_id.to_string());
         guard.tick += 1;

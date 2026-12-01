@@ -423,7 +423,9 @@ What the numbers say:
   back; it does not add threads.
 - **A clip's own cost is ~40 ms around inference** (a 0.25 s WAV: decode, resample, a 10 s log-mel
   window CLAP reads whole) — once since R13, by the audio embed stage; the audio tag stage reads
-  the stored vector. The audio stages are still the tail of a stand-in run: one worker decodes
+  the stored vector. Measured before R16, which made the log-mel sum each mel band over its own
+  bins only (the same output to the bit; 0.62 → 0.14 s a clip in a debug build, the release
+  build not re-measured), so it is an upper bound now. The audio stages are still the tail of a stand-in run: one worker decodes
   every clip, where two used to decode each one beside each other.
 - **Not measured:** the Asset Store cache's first sync, and the thumbnail cache's churn at its
   2 GB cap (the review's other two rows).
