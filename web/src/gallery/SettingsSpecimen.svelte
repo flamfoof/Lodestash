@@ -181,6 +181,7 @@
     {tagger}
     ondeny={(job) => (requests = requests.filter((j) => j.job_id !== job.job_id))}
     onapprove={(job) => (requests = requests.filter((j) => j.job_id !== job.job_id))}
+    onreview={() => {}}
     mcp={status}
     mcpTools={tools}
     onmcptool={(name, on) => (tools = tools.map((t) => (t.name === name ? { ...t, enabled: on } : t)))}

@@ -3,6 +3,7 @@
   import JobsTray from "../features/jobs/JobsTray.svelte";
   import Shell from "../app/Shell.svelte";
   import type { ShellData } from "../app/shell";
+  import { APPROVAL_JOB } from "../fixtures/approval";
   import { LIBRARIES, UNITY_ROWS, shellData } from "../fixtures/library";
   import { FIXTURE_MESHES } from "../fixtures/mesh";
   import { cityDependencies, cityEntries, cityEntry, cityHierarchy, cityPreview, cityText, cityTree, cityWave } from "../fixtures/packArchive";
@@ -32,14 +33,15 @@
     pack?: "open" | "model" | "image" | "sound" | "nopreview" | "prefab" | "script" | "added" | "synced" | null;
     /**
      * The jobs dock over the browser (designs 2 §13): two entries ticked and ▶ Extract selected
-     * pressed — the job one of its two entries in (`running`), ended (`done`), stopped half-way.
+     * pressed — the job one of its two entries in (`running`), ended (`done`), stopped half-way;
+     * or (`waiting`, R9) an agent's request waiting for the person, with Review….
      */
-    jobs?: "running" | "done" | "stopped" | null;
+    jobs?: "running" | "done" | "stopped" | "waiting" | null;
   } = $props();
 
   const JOB: JobRow = { job_id: "x1", kind: "unpack", label: "Extract 2 entries · POLYGON - City Pack", origin: "user", state: "running", done: 1, total: 2, cancellable: true };
   // svelte-ignore state_referenced_locally
-  const jobRows = jobs === "running" ? { active: [JOB], finished: [] } : jobs === "done" ? { active: [], finished: [{ ...JOB, state: "done", done: 2, changed: 2 }] } : jobs === "stopped" ? { active: [], finished: [{ ...JOB, state: "cancelled", changed: 1 }] } : null;
+  const jobRows = jobs === "waiting" ? { active: [APPROVAL_JOB], finished: [] } : jobs === "running" ? { active: [JOB], finished: [] } : jobs === "done" ? { active: [], finished: [{ ...JOB, state: "done", done: 2, changed: 2 }] } : jobs === "stopped" ? { active: [], finished: [{ ...JOB, state: "cancelled", changed: 1 }] } : null;
 
   const shell: ShellData = { ...shellData(), route: "unity" };
   const caches = [{ id: 3, name: LIBRARIES[2].name, kind: "asset_store_cache", state: "available", root_path: "C:/Users/you/AppData/Roaming/Unity/Asset Store-5.x", asset_count: 8, watch_enabled: true }];
@@ -79,7 +81,7 @@
 
 <Shell data={shell}>
   {#snippet dock()}
-    {#if jobRows}<JobsTray active={jobRows.active} finished={jobRows.finished} onstop={() => say("Stop")} ondismiss={() => say("dismiss")} />{/if}
+    {#if jobRows}<JobsTray active={jobRows.active} finished={jobRows.finished} onstop={() => say("Stop")} onreview={() => say("Review…")} ondismiss={() => say("dismiss")} />{/if}
   {/snippet}
   <UnityScreen
     packages={empty ? [] : UNITY_ROWS}

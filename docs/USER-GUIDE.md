@@ -420,8 +420,11 @@ Everything is in **Settings → MODEL CONTEXT PROTOCOL**, whether or not the HTT
 - **ALLOWED ACTIONS** has one switch per agent tool, each saying what it does: *reads only*,
   *changes the library*, *starts a job* or *waits for your approval*. All are on in a new install.
   A tool you switch off still shows up for the agent, but refuses when called.
-- **AGENT VOCABULARY** (*Tags an agent may write*): **Open**, **Extend with approval** (the default)
-  or **Controlled** (your traits only).
+- **AGENT VOCABULARY**: first **Agent producer**, the name the tags an agent writes are recorded
+  under, as `ai:<name>` (for example `codex@this-pc`). Type it and press **Save**. Until it is set,
+  an agent cannot write or review tags; a blank name clears it. Names Lodestash's own taggers use
+  (`siglip-zeroshot`, `ollama@…` and so on) are refused. Then *Tags an agent may write*: **Open**,
+  **Extend with approval** (the default) or **Controlled** (your traits only).
 - **FILE BYTES TO AGENTS**: by default an agent gets **metadata only**: names, tags and sizes,
   never a preview or a file. To let it look at assets, turn on **Send file bytes to agents**, name
   a **Destination** (where the agent runs, for example "Codex on this PC"), mark it **◉ Local** or
@@ -432,14 +435,21 @@ Everything is in **Settings → MODEL CONTEXT PROTOCOL**, whether or not the HTT
 ### Approvals
 
 An agent's request to write files (an export or an import), to write or review tags, or to add
-words to your vocabulary waits for you. Its row in the
-jobs dock says *waiting for your approval*, and **Settings → AGENT REQUESTS** lists it with who
-asked. **Approve** or **Deny** it there. Approving lets that write happen. It never marks an asset
-as checked by you.
+words to your vocabulary waits for you. When one arrives, a prompt opens over the window and shows
+what it would do: for tags, each asset with the agent's tags it adds (**+**), removes (**−**, struck
+through) and keeps, the description it writes, and how many tags from other sources it leaves alone;
+for an export or import, where the files would go. **Approve** or **Deny** it there. **Later**
+closes the prompt and leaves the request waiting: its row in the jobs dock says *waiting for your
+approval* with **Review…**, and **Settings → AGENT REQUESTS** lists it with **Review…**, **Deny**
+and **Approve**. If an asset changed since the agent looked at it, the prompt says so, and
+approving would write nothing.
 
-To let an agent write tags with `write_tags`, Lodestash also needs a name to record them under:
-`agent_producer_id` in `config.json`, which has no setting in the app yet ([ENGINE-API
-§8.3](ENGINE-API.md#83-attributed-result-writes)). Edit it while Lodestash is closed.
+**Approve** ignores clicks for one second after the prompt opens or the window comes to the front,
+so a click meant for something else cannot approve. Approving lets that write happen. It never
+marks an asset as checked by you.
+
+To let an agent write tags, set the **Agent producer** first (see above). If you rename it while a
+request is waiting, that request fails when you approve it and writes nothing.
 
 ---
 

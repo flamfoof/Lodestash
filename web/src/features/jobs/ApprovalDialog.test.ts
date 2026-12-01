@@ -1,6 +1,7 @@
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ApprovalPreview, JobRow } from "../../api/generated";
+import type { JobRow } from "../../api/generated";
+import { APPROVAL_PREVIEW } from "../../fixtures/approval";
 import { keymap } from "../../app/keymap.svelte";
 import { FOCUS_GRACE_MS } from "../settings/focusGuard";
 import { approvalNote, approvalTitle, assetMeta, chipText, moreLine, nextUnseen, othersLine, staleLine, vocabularyMeta, waitingOldestFirst } from "./approval";
@@ -17,36 +18,7 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-/** What `approval_preview` answers for a two-asset `write_tags` (the contract state's sample). */
-export const WRITE: ApprovalPreview = {
-  job_id: "write_tags_1",
-  kind: "write_tags",
-  label: "Write tags on 2 asset(s) as ai:codex@this-pc",
-  origin: "agent",
-  asked_at_ms: 1,
-  producer: "ai:codex@this-pc",
-  assets_total: 2,
-  vocabulary: [],
-  files: null,
-  assets: [
-    {
-      asset_id: 1,
-      name: "Rock_Mossy_03",
-      media_type: "model_3d",
-      mode: "replace_producer",
-      other_tags: 3,
-      stale: false,
-      description: { before: null, after: "A mossy boulder split down one side." },
-      tags: [
-        { namespace: "subject", value: "rock", source: "ai:codex@this-pc", change: "keep", reason: null },
-        { namespace: "subject", value: "boulder", source: "ai:codex@this-pc", change: "add", reason: null },
-        { namespace: "material", value: "moss", source: "ai:codex@this-pc", change: "add", reason: null },
-        { namespace: "subject", value: "pebble", source: "ai:codex@this-pc", change: "remove", reason: null },
-      ],
-    },
-    { asset_id: 2, name: "Beaver_LowPoly", media_type: "model_3d", mode: "append", other_tags: 0, stale: false, description: null, tags: [{ namespace: "style", value: "low poly", source: "ai:codex@this-pc", change: "add", reason: null }] },
-  ],
-};
+const WRITE = APPROVAL_PREVIEW;
 
 function render(props: Record<string, unknown>) {
   detach = keymap.attach(window);

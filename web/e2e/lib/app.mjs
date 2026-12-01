@@ -792,6 +792,12 @@ export async function runApp({ ROOT, WEB }) {
       await api("PUT", "/v1/settings", { ...write, agent_destinations: kept.agent_destinations.slice(0, 1) });
       Object.assign(kept, await api("GET", "/v1/settings"));
     }
+    if (kept.agent_producer_id) {
+      // The agent producer the approval states set (R9) goes again: a new profile has none.
+      const { api_key_configured: _read, agent_bytes_released: _released, ...write } = kept;
+      await api("PUT", "/v1/settings", { ...write, agent_producer_id: "" });
+      Object.assign(kept, await api("GET", "/v1/settings"));
+    }
     if (kept.api_tagging_enabled || kept.api_base_url || kept.api_key_configured) {
       // CLOUD TAGGING, which settings+cloud+tested points at the gate's loopback stand-in, goes off again.
       const { api_key_configured: _read, agent_bytes_released: _released, ...write } = kept;
@@ -1395,11 +1401,38 @@ export async function runApp({ ROOT, WEB }) {
           await new Promise((r) => setTimeout(r, 100));
         }
         await ask();
+        // The request opens the approval prompt by itself (R9); Later leaves it waiting here.
+        await page.locator(q("approval.later")).click({ timeout: 4000 });
+        await page.locator(q("approval")).waitFor({ state: "detached", timeout: 4000 });
         await goTo("Settings");
         await page.locator(q("requests.row")).waitFor({ timeout: 4000 });
         await page.locator(q("runs.export")).waitFor({ timeout: 4000 });
         await page.locator(q("runs")).scrollIntoViewIfNeeded();
         await page.mouse.move(0, 0);
+      },
+    },
+    // ---- an agent's request (R9; plan 2026-12-01-r9-approvals): a real write_tags through the
+    // app's MCP server, as the prototype's sample is — the producer's rock and pebble on
+    // Rock_Mossy_03 approved first, then rock, boulder and moss replacing them with a caption, and
+    // style:low poly added to Beaver_LowPoly. The prompt opens by itself on the second; after
+    // Later it waits in the jobs dock with Review…. ----
+    {
+      state: "approval",
+      reach: async () => {
+        await agentWrites();
+        await page.locator(`${q("approval")} [data-approval-asset]`).first().waitFor({ timeout: 6000 });
+        await page.mouse.move(0, 0);
+        await settled();
+      },
+    },
+    {
+      state: "jobs+waiting",
+      reach: async () => {
+        await agentWrites();
+        await page.locator(q("approval.later")).click({ timeout: 6000 });
+        await page.locator(q("jobs.review")).waitFor({ timeout: 4000 });
+        await page.mouse.move(0, 0);
+        await settled();
       },
     },
     // ---- the pager (designs 2 §21; plan 2026-11-25-v2-conform-6 §3): the fixture's 19 at 10 a
@@ -1714,6 +1747,55 @@ export async function runApp({ ROOT, WEB }) {
   }
 
   /** A sidebar destination, pressed. */
+  /**
+   * As an agent writes tags (R9): the person sets the agent producer and switches the MCP server on
+   * (a free loopback port); the vocabulary is `open` while the agent asks, so the sample's words
+   * are admitted, and put back after. The first write is approved through the person's own
+   * `approve_job`; the second is left waiting — what the approval states measure.
+   */
+  async function agentWrites() {
+    const port = await freePort();
+    const before = await api("GET", "/v1/settings");
+    const { api_key_configured: _read, agent_bytes_released: _released, ...write } = before;
+    await api("PUT", "/v1/settings", { ...write, mcp_http_enabled: true, mcp_http_port: port, agent_producer_id: "codex@gate", mcp_vocabulary_policy: "open" });
+    for (let i = 0; (await api("GET", "/v1/settings/mcp")).state !== "listening"; i++) {
+      if (i > 100) throw new Error("the MCP server never listened");
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    const { token } = await api("POST", "/v1/settings/mcp/token");
+    const endpoint = `http://127.0.0.1:${port}/mcp`;
+    const all = (await api("GET", "/v1/library/assets?limit=500")).assets;
+    const id = (name) => all.find((a) => a.name === name)?.id ?? null;
+    const [rock, beaver] = [id("Rock_Mossy_03"), id("Beaver_LowPoly")];
+    if (rock === null || beaver === null) throw new Error("the fixture has no Rock_Mossy_03 or Beaver_LowPoly");
+    const revision = async (asset) => (await api("GET", `/v1/assets/${asset}`)).annotation_revision;
+    const tag = (namespace, value) => ({ namespace, value });
+    const writeTags = async (request_id, assets) => {
+      const r = await mcpTool(endpoint, token, "write_tags", { request_id, assets });
+      const job = r.answer?.job_id;
+      if (r.status !== 200 || r.error || !job) throw new Error(`write_tags answered ${r.status}: ${JSON.stringify(r.answer)}`);
+      return job;
+    };
+    const first = await writeTags("90000000-0000-4000-8000-000000000001", [
+      { asset_id: rock, expected_revision: await revision(rock), producer_id: "codex@gate", mode: "append", tags: [tag("subject", "rock"), tag("subject", "pebble")] },
+    ]);
+    await api("POST", `/v1/jobs/${first}/approve`, {});
+    for (let i = 0; (await api("GET", `/v1/jobs/${first}`)).state !== "done"; i++) {
+      if (i > 100) throw new Error("the approved write never ran");
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    await writeTags("90000000-0000-4000-8000-000000000002", [
+      { asset_id: rock, expected_revision: await revision(rock), producer_id: "codex@gate", mode: "replace_producer", tags: [tag("subject", "rock"), tag("subject", "boulder"), tag("material", "moss")], description: "A mossy boulder split down one side." },
+      { asset_id: beaver, expected_revision: await revision(beaver), producer_id: "codex@gate", mode: "append", tags: [tag("style", "low poly")] },
+    ]);
+    const now = await api("GET", "/v1/settings");
+    const { api_key_configured: _r, agent_bytes_released: _b, ...keep } = now;
+    await api("PUT", "/v1/settings", { ...keep, mcp_vocabulary_policy: before.mcp_vocabulary_policy });
+    // A fresh window: the approved first write is history, not news in the dock; the waiting one
+    // opens the prompt by itself.
+    await page.goto(`${origin}/`, { waitUntil: "load" });
+  }
+
   async function goTo(label, screen = label.toLowerCase()) {
     await page.locator('nav[aria-label="Main"] button', { hasText: label }).click();
     await page.locator(`[data-screen="${screen}"]`).waitFor({ timeout: 4000 });

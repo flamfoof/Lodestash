@@ -1,5 +1,6 @@
 import "../styles/app.css";
 import { mount, type ComponentProps } from "svelte";
+import ApprovalSpecimen from "./ApprovalSpecimen.svelte";
 import CollectionsSpecimen from "./CollectionsSpecimen.svelte";
 import ConnectSpecimen from "./ConnectSpecimen.svelte";
 import DialogSpecimen from "./DialogSpecimen.svelte";
@@ -172,8 +173,11 @@ function page() {
   if (pack) return mount(UnitySpecimen, { target: target!, props: { pack: (pack[1] ?? "open") as "open" | "model" | "image" | "sound" | "nopreview" | "prefab" | "script" | "added" | "synced" } });
   // contract states `jobs`, `jobs+done`, `jobs+stopped`: the City Pack's browser with the jobs dock over
   // it — an extraction of two entries one in, ended, and stopped half-way
-  const job = /^#jobs(?:-(done|stopped))?$/.exec(location.hash);
-  if (job) return mount(UnitySpecimen, { target: target!, props: { pack: "open", jobs: (job[1] ?? "running") as "running" | "done" | "stopped" } });
+  const job = /^#jobs(?:-(done|stopped|waiting))?$/.exec(location.hash);
+  if (job) return mount(UnitySpecimen, { target: target!, props: { pack: "open", jobs: (job[1] ?? "running") as "running" | "done" | "stopped" | "waiting" } });
+  // contract state `approval` (R9): an agent's write_tags, the approval prompt open over the Library;
+  // `jobs+waiting` above is the same request after Later — waiting in the dock with Review…
+  if (location.hash === "#approval") return mount(ApprovalSpecimen, { target: target! });
   // contract state `traits`: the prototype's vocabulary; and the Mapping tab (not in the prototype)
   // `damaged`, `damaged+ask` (ADR-0041): the engine screen on a catalog that failed its integrity
   // check, offering the prototype's backup (a daily copy taken 1 Dec 2026, 09:30 on this machine's

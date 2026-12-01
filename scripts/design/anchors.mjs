@@ -833,6 +833,13 @@ const settingsMcpTwo = {
 // shadow, which the ruler does not read), the destination marked remote, and the master off.
 const mcpVocab = {
   "settings.mcp.vocab.label": { proto: inMcp("AGENT VOCABULARY"), compare: ["type", "color"] },
+  // Agent producer (R9; ENGINE-API §8.3): what an agent's tags are credited to — none in a new
+  // install, so the field shows its placeholder and the line says what follows.
+  "settings.mcp.producer": { proto: inMcp("Agent producer", 2), compare: ["fill", "edge", "space"] },
+  "settings.mcp.producer.title": { proto: inMcp("Agent producer"), compare: ["type", "color"] },
+  "settings.mcp.producer.field": { proto: { placeholder: "a name — e.g. codex@this-pc" }, compare: ["type", "color", "fill", "edge", "space"] },
+  "settings.mcp.producer.save": { proto: inMcp("Save"), compare: ["type", "color", "edge", "space"] },
+  "settings.mcp.producer.line": { proto: inMcp("What an agent's tags are credited to, as ai:<name>. Until it is set, agents cannot write or review tags."), compare: ["type", "color"] },
   "settings.mcp.vocab": { proto: inMcp("Tags an agent may write", 2), compare: ["fill", "edge", "space"] },
   "settings.mcp.vocab.title": { proto: inMcp("Tags an agent may write"), compare: ["type", "color"] },
   "settings.mcp.vocab.on": { proto: inMcp("Extend with approval", 1), compare: ["type", "color", "fill", "space"] },
@@ -1522,6 +1529,46 @@ const jobsDone = {
   ...jobsFrame("none running", "2 entries in the workspace — the archive was only read"),
   "jobs.dismiss": { proto: inJobs("dismiss"), compare: ["pos", "type", "color"] },
 };
+// An agent's request waiting for the person (R9), after Later: its mark and line, Review… where Stop
+// would be; nothing runs, so no meter and no dismiss.
+const WAITING_JOB = "Write tags on 2 asset(s) as ai:codex@this-pc";
+const jobsWaiting = {
+  "jobs": { proto: { css: JOBS }, compare: ["box", "pos", "fill", "edge", "space"] },
+  "jobs.title": { proto: inJobs("Jobs"), compare: ["pos", "type", "color"] },
+  "jobs.count": { proto: inJobs("1 waiting", 1), compare: ["type", "color"] },
+  "jobs.row": { proto: inJobs(WAITING_JOB, 3), compare: ["box", "pos", "fill", "edge", "space"] },
+  "jobs.row.mark": { proto: { ...inJobs(WAITING_JOB, 3), child: 0 }, compare: ["type", "color"] },
+  "jobs.row.label": { proto: inJobs(WAITING_JOB, 1), compare: ["type", "color"] },
+  "jobs.row.line": { proto: inJobs("an agent · waiting for your approval", 1), compare: ["type", "color"] },
+  "jobs.review": { proto: inJobs("Review…"), compare: ["pos", ...control] },
+};
+
+// The agent approval prompt (UI-SPEC §11.6b; drawn 2026-12-01, plan r9-approvals): centred over the
+// dimmed window, its hairline the warning colour; the title and the producer beside it, the job's
+// summary and what approving touches; per asset a recessed well — its name and mono line, the
+// agent's tags kept, added (+, green) and removed (−, red, struck), the caption it writes, the
+// other sources it leaves; then Later, Deny and Approve.
+const APPROVAL = '[data-screen-label="Agent approval"]';
+const inApproval = (text, up = 0) => ({ text, within: APPROVAL, ...(up ? { up } : {}) });
+const chipLook = ["box", "type", "color", "edge", "space"];
+const approval = {
+  "approval.scrim": { proto: { css: APPROVAL }, compare: ["box", "pos", "fill"] },
+  "approval": { proto: { css: APPROVAL, child: 0 }, compare: ["box", "pos", "fill", "edge", "space"] },
+  "approval.title": { proto: inApproval("An agent is asking to write tags"), compare: ["pos", "type", "color"] },
+  "approval.summary": { proto: inApproval(WAITING_JOB), compare: ["pos", "type", "color"] },
+  "approval.note": { proto: inApproval("Written as the agent's, beside the tags already there — yours are never touched. Approving never marks an asset as checked by you."), compare: ["pos", "type", "color"] },
+  "approval.asset": { proto: inApproval("Rock_Mossy_03", 2), compare: ["box", "pos", "fill", "edge", "space"] },
+  "approval.asset.name": { proto: inApproval("Rock_Mossy_03"), compare: ["pos", "type", "color"] },
+  "approval.asset.meta": { proto: inApproval("model_3d · replaces the agent's tags"), compare: ["type", "color"] },
+  "approval.chip.keep": { proto: inApproval("subject:rock"), compare: chipLook },
+  "approval.chip.add": { proto: inApproval("+ subject:boulder"), compare: chipLook },
+  "approval.chip.remove": { proto: inApproval("− subject:pebble"), compare: chipLook },
+  "approval.caption": { proto: inApproval("A mossy boulder split down one side.", 1), compare: ["type"] },
+  "approval.others": { proto: inApproval("3 tags from other sources stay as they are"), compare: ["type", "color"] },
+  "approval.later": { proto: inApproval("Later"), compare: ["type", "color"] },
+  "approval.deny": { proto: inApproval("Deny"), compare: ["pos", ...control] },
+  "approval.approve": { proto: inApproval("Approve"), compare: ["pos", ...control] },
+};
 const jobsStopped = {
   ...jobsFrame("none running", "stopped — 1 of 2 extracted; nothing is undone"),
   "jobs.dismiss": { proto: inJobs("dismiss"), compare: ["pos", "type", "color"] },
@@ -1670,6 +1717,8 @@ const settingsRequests = {
   "requests.heading": { proto: inRequests("AGENT REQUESTS"), compare: ["type", "color"] },
   "requests.row": { proto: inRequests("Write 12 tags to 4 assets", 3), compare: ["box", "fill", "edge", "space"] },
   "requests.row.line": { proto: inRequests("asked by Codex", 1), compare: ["type", "color"] },
+  // Review… (R9): the approval prompt on this request — what it would write.
+  "requests.review": { proto: inRequests("Review…"), compare: control },
   "requests.deny": { proto: inRequests("Deny"), compare: control },
   "requests.approve": { proto: inRequests("Approve"), compare: control },
   "runs": { proto: { css: RUNS }, compare: ["fill", "edge", "space"] },
@@ -1887,5 +1936,7 @@ export const ANCHORS = {
   "library+config+unreadable": libraryConfigUnreadable,
   damaged,
   "damaged+ask": damagedAsk,
+  approval,
+  "jobs+waiting": jobsWaiting,
   "settings+mcp+two": settingsMcpTwo,
 };

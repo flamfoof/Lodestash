@@ -18,7 +18,10 @@ except the attributed write, `write_tags`, which shipped 2026-09-11 (v1 plan S05
 > for the pilot the person adds a destination for the host in Settings → MODEL CONTEXT PROTOCOL
 > with **Images & 3D previews** consent (and turns **Send file bytes to agents** on — FILE BYTES
 > TO AGENTS, UI-SPEC §11.5); without it every
-> evidence answer is `denied` and names the missing consent. The *Interaction* steps below are the workflow those operations serve; "the
+> evidence answer is `denied` and names the missing consent. `write_tags`, `review_tags` and `propose_vocabulary_changes` also need the
+> **Agent producer** set in the same card (`agent_producer_id`, ENGINE-API §8.3; a setting since
+> 2026-12-01, R9), and each waits in the approval prompt, which shows its per-asset tag and caption
+> diff (UI-SPEC §11.6b). The *Interaction* steps below are the workflow those operations serve; "the
 > stdio server", "`lodestash-desktop --mcp`" and the diagram describe v1.
 The user requested this design and plan, including search, single/list retrieval, evidence and
 file access, surgical Unity-package extraction, and LLM-authored tag updates.

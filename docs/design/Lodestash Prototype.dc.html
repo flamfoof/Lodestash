@@ -1753,6 +1753,15 @@ input[type=range]{accent-color:#49C9E0}
                   <div style="display:flex;flex-direction:column;gap:9px;animation:lsRise .15s ease">
                     <!-- What an agent may add to the tag vocabulary (ENGINE-API §8.5, ADR-0031) -->
                     <div style="font-size:9px;letter-spacing:1px;color:#6E7689;font-weight:600;margin-top:2px">AGENT VOCABULARY</div>
+                    <!-- Agent producer (R9; ENGINE-API §8.3): what an agent's tags, reviews and proposals are credited to, as ai:<name> -->
+                    <div style="background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px">
+                      <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+                        <span style="font-size:12px;font-weight:600;color:#E6E9F0;white-space:nowrap">Agent producer</span>
+                        <input value="{{ producerText }}" onChange="{{ setProducer }}" placeholder="a name — e.g. codex@this-pc" style="flex:1;min-width:0;background:#161B26;border:1px solid #3A465C;border-radius:5px;padding:3px 9px;color:#E6E9F0;font-size:11px;outline:none">
+                        <div onClick="{{ saveProducer }}" style="cursor:pointer;font-size:10px;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 9px;white-space:nowrap;opacity:{{ producerSaveOp }}" style-hover="color:#E6E9F0;border-color:#6E7689">Save</div>
+                      </div>
+                      <div style="font-size:10px;color:#6E7689">{{ producerLine }}</div>
+                    </div>
                     <div style="background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px">
                       <div style="display:flex;align-items:center;gap:11px;margin-bottom:6px">
                         <div style="flex:1;min-width:0;font-size:12px;font-weight:600;color:#E6E9F0">Tags an agent may write</div>
@@ -1998,6 +2007,7 @@ input[type=range]{accent-color:#49C9E0}
                         <div style="font-size:12px;font-weight:600;color:#E6E9F0">{{ r.label }}</div>
                         <div style="font-size:10px;color:#6E7689">{{ r.line }}</div>
                       </div>
+                      <div onClick="{{ r.onReview }}" title="See what it would write" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;font-size:11px;white-space:nowrap;flex-shrink:0" style-hover="color:#E6E9F0;border-color:#6E7689">Review…</div>
                       <div onClick="{{ r.onDeny }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;font-size:11px;white-space:nowrap;flex-shrink:0" style-hover="color:#E6E9F0;border-color:#6E7689">Deny</div>
                       <div onClick="{{ r.onApprove }}" style="cursor:pointer;color:#5BD897;font-size:11px;border:1px solid rgba(91,216,151,.4);border-radius:4px;padding:2px 12px;flex-shrink:0" style-hover="border-color:#5BD897">Approve</div>
                     </div>
@@ -2766,6 +2776,51 @@ input[type=range]{accent-color:#49C9E0}
       </div>
     </sc-if>
 
+    <!-- The agent approval prompt (UI-SPEC §11.6b, R9): what a waiting request would write, against what is stored now
+         (the engine's approval_preview). Warning-bordered: something outside the app is asking. No click-to-dismiss —
+         the scrim is not an answer; Later (and Escape) close it with the request still waiting. Focus starts on Later. -->
+    <sc-if value="{{ apOpen }}" hint-placeholder-val="{{ false }}">
+      <div data-screen-label="Agent approval" style="position:fixed;inset:0;background:rgba(10,12,17,.74);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;z-index:85">
+        <div style="width:540px;max-width:92vw;background:#1E2533;border:1px solid rgba(242,184,75,.45);border-radius:12px;box-shadow:0 8px 32px rgba(0,0,0,.6);padding:20px;animation:lsRise .18s ease">
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">
+            <span style="font-family:Cinzel,Georgia,serif;font-size:17px;font-weight:700;letter-spacing:.5px;flex-shrink:0">{{ apTitle }}</span>
+            <span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#A7B0C0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-right:auto">{{ apWho }}</span>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:4px;margin-bottom:14px">
+            <div style="font-size:12px;color:#A7B0C0">{{ apLabel }}</div>
+            <div style="font-size:11px;color:#6E7689">{{ apNote }}</div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;max-height:44vh;overflow-y:auto">
+            <sc-for list="{{ apAssets }}" as="a" hint-placeholder-count="2">
+              <div style="display:flex;flex-direction:column;gap:6px;background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px">
+                <div style="display:flex;align-items:baseline;gap:8px;min-width:0">
+                  <span style="flex-shrink:0;font-size:12px;font-weight:600;color:#E6E9F0">{{ a.name }}</span>
+                  <span style="min-width:0;overflow:hidden;font-family:JetBrains Mono,ui-monospace,monospace;font-size:10px;color:#6E7689;text-overflow:ellipsis;white-space:nowrap">{{ a.meta }}</span>
+                </div>
+                <div style="display:flex;flex-wrap:wrap;gap:5px">
+                  <sc-for list="{{ a.chips }}" as="c" hint-placeholder-count="3">
+                    <span title="{{ c.tip }}" style="display:inline-flex;align-items:center;flex-shrink:0;padding:1px 9px;border:1px solid {{ c.bd }};border-radius:999px;font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;white-space:pre;color:{{ c.fg }};text-decoration:{{ c.deco }}">{{ c.label }}</span>
+                  </sc-for>
+                </div>
+                <sc-if value="{{ a.hasCaption }}" hint-placeholder-val="{{ false }}">
+                  <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:6px;font-size:11px">
+                    <span style="color:#6E7689">Description</span>
+                    <span style="color:#E6E9F0">{{ a.caption }}</span>
+                  </div>
+                </sc-if>
+                <sc-if value="{{ a.hasOthers }}" hint-placeholder-val="{{ false }}"><span style="font-size:10px;color:#6E7689">{{ a.others }}</span></sc-if>
+              </div>
+            </sc-for>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:16px">
+            <div onClick="{{ apLater }}" title="Close it — the request stays waiting" style="margin-right:auto;cursor:pointer;color:#6E7689;font-size:11px" style-hover="color:#E6E9F0">Later</div>
+            <div onClick="{{ apDeny }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;padding:7px 14px;border-radius:6px;font-size:12px" style-hover="color:#E6E9F0;border-color:#6E7689">Deny</div>
+            <div onClick="{{ apApprove }}" style="cursor:pointer;color:#5BD897;border:1px solid rgba(91,216,151,.4);padding:7px 14px;border-radius:6px;font-size:12px" style-hover="border-color:#5BD897">Approve</div>
+          </div>
+        </div>
+      </div>
+    </sc-if>
+
     <!-- Edit tags… (UI-SPEC §2 item 4a): one asset's tags, or a pick set's -->
     <sc-if value="{{ teOpen }}" hint-placeholder-val="{{ false }}">
       <div data-screen-label="Edit tags" onClick="{{ teClose }}" style="position:fixed;inset:0;background:rgba(10,12,17,.74);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;z-index:85">
@@ -2921,6 +2976,8 @@ input[type=range]{accent-color:#49C9E0}
               <sc-if value="{{ j.running }}" hint-placeholder-val="{{ true }}"><div style="height:4px;border-radius:999px;background:#232C3D;overflow:hidden;margin-top:6px"><div style="height:100%;width:{{ j.w }};background:#49D6C9;transition:width .4s ease"></div></div></sc-if>
             </div>
             <sc-if value="{{ j.running }}" hint-placeholder-val="{{ true }}"><div onClick="{{ j.onStop }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;font-size:11px;flex-shrink:0" style-hover="color:#E6E9F0;border-color:#6E7689">Stop</div></sc-if>
+            <!-- A request waiting for the person (R9): Review… opens the approval prompt, where Deny is -->
+            <sc-if value="{{ j.waiting }}" hint-placeholder-val="{{ false }}"><div onClick="{{ j.onReview }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;font-size:11px;white-space:nowrap;flex-shrink:0" style-hover="color:#E6E9F0;border-color:#6E7689">Review…</div></sc-if>
           </div>
         </sc-for>
       </div>
@@ -2976,6 +3033,8 @@ class Component extends DCLogic {
     palOpen: false, palQ: '', palActive: 0, palRefused: null, dropOver: false, dropAsk: false, dropAdded: false,
     // The local models (models_status): both installed in the sample. ask: the confirm that is open. aiAsked: the text AI was last asked for.
     models: { siglip: true, clap: true }, ask: null, aiAsked: null, jobs: [],
+    // The agent approval prompt (UI-SPEC §11.6b, R9): the request it shows; null when closed.
+    apOpen: null,
     // Traits' Mapping tab (UI-SPEC §9.2): the mapping libraries (taxonomies), each with its category
     // paths and rules; `cur` is the one shown, `cat` the category whose rules are open.
     // Settings as built: the cloud endpoint (off — a new install), the workspace's report, a waiting agent request, recent runs.
@@ -3302,6 +3361,9 @@ class Component extends DCLogic {
     window.addEventListener('ls-material', () => this.addMaterial());
     // A sub-folder moved by hand (the window event `ls-moved`): two more of Fantasy UI Kit's frames went missing with
     // ui_frame_gold, so FantasyUIKit/Frames holds three missing files — one of them saved again on the way (UI-SPEC §11.1)
+    // An agent's write_tags arrives (R9; the window event `ls-agent-request`): nothing in the window can be an agent, so the
+    // contract steps one in — it waits in AGENT REQUESTS and the jobs dock, and the approval prompt opens on it by itself
+    window.addEventListener('ls-agent-request', () => this.agentAsks());
     window.addEventListener('ls-moved', () => this.setState(x => ({ assets: x.assets.some(a => a.id === 201) ? x.assets : [...x.assets, ...this.movedFrames()] })));
   }
 
@@ -3983,21 +4045,64 @@ class Component extends DCLogic {
     ((this.jobTimers || {})[id] || []).forEach(clearTimeout);
     this.setState(s => ({ jobs: (s.jobs || []).map(j => j.id === id ? { ...j, state: 'stopped' } : j) }));
   }
+  agentAsks() {
+    const id = 'r2', label = 'Write tags on 2 asset(s) as ai:codex@this-pc';
+    if ((this.state.requests || []).some(r => r.id === id)) return;
+    this.setState(s => ({
+      requests: [...s.requests, { id, label, origin: 'Codex' }],
+      jobs: [...(s.jobs || []), { id, label, who: 'an agent', steps: 1, done: 0, state: 'waiting' }],
+      apOpen: id
+    }));
+  }
+  // The approval prompt's sample (R9): what the engine's approval_preview says the request would do, per asset — the
+  // agent's tags it adds, removes and keeps against what is stored now, the caption it writes, the other sources it leaves.
+  approvalVals() {
+    const s = this.state, r = (s.requests || []).find(x => x.id === s.apOpen);
+    const decide = (msg, accent) => {
+      this.setState(x => ({ apOpen: null, requests: x.requests.filter(y => y.id !== s.apOpen), jobs: (x.jobs || []).filter(j => j.id !== s.apOpen) }));
+      this.toast(msg, accent);
+    };
+    const chip = (change, key) => ({
+      label: change === 'add' ? '+ ' + key : change === 'remove' ? '− ' + key : key,
+      fg: change === 'add' ? '#5BD897' : change === 'remove' ? '#F2666E' : '#A7B0C0',
+      bd: change === 'add' ? 'rgba(91,216,151,.45)' : change === 'remove' ? 'rgba(242,102,110,.4)' : '#3A465C',
+      deco: change === 'remove' ? 'line-through' : 'none',
+      tip: (change === 'add' ? 'Added' : change === 'remove' ? 'Removed' : 'Kept') + ' — ai:codex@this-pc'
+    });
+    return {
+      apOpen: !!r,
+      apTitle: 'An agent is asking to write tags',
+      apWho: 'ai:codex@this-pc',
+      apLabel: r ? r.label : '',
+      apNote: "Written as the agent's, beside the tags already there — yours are never touched. Approving never marks an asset as checked by you.",
+      apAssets: [
+        { name: 'Rock_Mossy_03', meta: "model_3d · replaces the agent's tags", chips: [chip('keep', 'subject:rock'), chip('add', 'subject:boulder'), chip('add', 'material:moss'), chip('remove', 'subject:pebble')], hasCaption: true, caption: 'A mossy boulder split down one side.', hasOthers: true, others: '3 tags from other sources stay as they are' },
+        { name: 'Beaver_LowPoly', meta: "model_3d · adds to the agent's tags", chips: [chip('add', 'style:low poly')], hasCaption: false, caption: '', hasOthers: false, others: '' }
+      ],
+      apLater: () => this.setState({ apOpen: null }),
+      apDeny: () => decide('Denied — ' + (r ? r.origin : 'the agent') + ' was told no; nothing was written', '#F2B84B'),
+      apApprove: () => decide('✓ Approved — ' + (r ? r.label.toLowerCase() : '') + '; no asset was confirmed by it', '#5BD897')
+    };
+  }
   jobVals() {
     const s = this.state, jobs = s.jobs || [];
     const running = jobs.filter(j => j.state === 'running');
+    // An agent's request waiting for the person (R9): in the dock, not running, not finished
+    const waiting = jobs.filter(j => j.state === 'waiting');
     const sum = (list, k) => list.reduce((n, j) => n + j[k], 0);
     return {
-      jobsShown: jobs.length > 0, jobsRunning: running.length > 0, jobsIdle: running.length === 0,
-      jobsLine: running.length ? running.length + ' running' : 'none running',
+      jobsShown: jobs.length > 0, jobsRunning: running.length > 0, jobsIdle: running.length === 0 && waiting.length === 0,
+      jobsLine: [running.length ? running.length + ' running' : '', waiting.length ? waiting.length + ' waiting' : ''].filter(Boolean).join(' · ') || 'none running',
       jobsW: running.length ? Math.round(sum(running, 'done') / sum(running, 'steps') * 100) + '%' : '0%',
       jobsDismiss: () => this.setState({ jobs: [] }),
       jobRows: jobs.map(j => ({
-        running: j.state === 'running', label: j.label,
+        running: j.state === 'running', waiting: j.state === 'waiting', label: j.label,
+        onReview: () => this.setState({ apOpen: j.id }),
         mark: j.state === 'done' ? '✓' : j.state === 'stopped' ? '◼' : '◌',
         markFg: j.state === 'done' ? '#5BD897' : j.state === 'stopped' ? '#F2B84B' : '#49D6C9',
-        fg: j.state === 'running' ? '#E6E9F0' : '#A7B0C0',
-        line: j.state === 'running' ? j.who + ' · ' + j.done + ' / ' + j.steps
+        fg: j.state === 'running' || j.state === 'waiting' ? '#E6E9F0' : '#A7B0C0',
+        line: j.state === 'waiting' ? j.who + ' · waiting for your approval'
+          : j.state === 'running' ? j.who + ' · ' + j.done + ' / ' + j.steps
           : j.state === 'done' ? (j.doneLine || j.steps + (j.steps === 1 ? ' entry' : ' entries') + ' in the workspace — the archive was only read')
           : 'stopped — ' + j.done + ' of ' + j.steps + ' extracted; nothing is undone',
         w: Math.round(j.done / j.steps * 100) + '%',
@@ -4399,6 +4504,8 @@ class Component extends DCLogic {
       reqNone: s.requests.length === 0,
       reqRows: s.requests.map(r => ({
         label: r.label, line: 'asked by ' + r.origin,
+        // Review… (R9): the approval prompt on this request — what it would write, with Deny and Approve
+        onReview: () => this.setState({ apOpen: r.id }),
         onDeny: () => { this.setState(x => ({ requests: x.requests.filter(y => y.id !== r.id) })); this.toast('Denied — ' + r.origin + ' was told no; nothing was written', '#F2B84B'); },
         onApprove: () => { this.setState(x => ({ requests: x.requests.filter(y => y.id !== r.id) })); this.toast('✓ Approved — ' + r.label.toLowerCase() + '; no asset was confirmed by it', '#5BD897'); }
       })),
@@ -5572,6 +5679,18 @@ class Component extends DCLogic {
         ['identify_asset', 'Flag and appraise specific assets (embeddings, tags, promote). Long-running: returns a job id to poll with get_job_status. · starts a job'],
         ['export_asset', "Copy assets to a folder outside the library. Returns a job that stays in state 'awaiting_approval' until the desktop app's owner approves it — poll get_job_status. · waits for your approval"]
       ]),
+      // Agent producer (R9; ENGINE-API §8.3): none in a new install — agents cannot write tags until it is set
+      producerText: mc.producerTyped !== undefined ? mc.producerTyped : (mc.producer || ''),
+      setProducer: e => this.setMcp({ producerTyped: e.target.value }),
+      saveProducer: () => {
+        const id = (mc.producerTyped !== undefined ? mc.producerTyped : (mc.producer || '')).trim();
+        this.setMcp({ producer: id, producerTyped: undefined });
+        this.toast(id ? 'Agent producer: ai:' + id + ' — agents write tags as it' : 'Agent producer cleared — agents cannot write tags', '#49D6C9');
+      },
+      producerLine: mc.producer
+        ? "An agent's tags, reviews and proposals are credited to ai:" + mc.producer + '.'
+        : "What an agent's tags are credited to, as ai:<name>. Until it is set, agents cannot write or review tags.",
+      producerSaveOp: (mc.producerTyped !== undefined ? mc.producerTyped : (mc.producer || '')).trim() !== (mc.producer || '') ? '1' : '.35',
       // AGENT VOCABULARY: mcp_vocabulary_policy (ENGINE-API §8.5; default extend_with_approval)
       vocabStops: [
         ['open', 'Open', 'Any in-schema tag'],
@@ -6416,6 +6535,7 @@ class Component extends DCLogic {
       ...this.settingsVals(),
       ...this.unityVals(),
       ...this.jobVals(),
+      ...this.approvalVals(),
       ...this.mappingVals(),
       ...this.builtSettingsVals(),
       ucSync: () => this.startJob('Sync the Asset Store cache', 'you', 1, () => {}, '3 packs read · nothing new — nothing in the cache was changed'),

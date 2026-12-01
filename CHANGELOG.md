@@ -41,7 +41,9 @@ The first release. Windows x64, MIT licence.
   deleted for good, and agents can do neither.
 - **An MCP server for AI agents** (`lodestash-mcp.exe`, installed beside the app): Claude Code,
   Codex and other MCP hosts can search and read the catalog. A switch per tool decides what they may
-  call. Exports, imports and tag writes wait for your approval. By default an agent gets metadata only, and
+  call. Exports, imports and tag writes wait for your approval, in a prompt that shows what each
+  would write, tag by tag. The tags an agent writes are recorded under the *Agent producer* you name
+  in Settings. By default an agent gets metadata only, and
   previews or files go only to the destinations you name. An optional Streamable HTTP endpoint
   serves on this PC only, behind an access token.
 - **Settings → ABOUT**: the version, the folders your data is in, the licences, and links to the

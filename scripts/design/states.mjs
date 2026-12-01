@@ -736,6 +736,21 @@ export const STATES = {
   // ABOUT (UI-SPEC §11.8; release review M9, S10; drawn 2026-12-01, plan r3-logs-about): the last
   // card, scrolled to — the build, the four data folders with Open folder, the licence and help.
   "settings+about": { screen: "About", steps: (page) => settingsAt(page, "ABOUT") },
+  // An agent's request (UI-SPEC §11.6b; drawn 2026-12-01, plan r9-approvals): the approval prompt
+  // opens by itself on a write_tags over the Library — per asset the agent's tags it adds, removes
+  // and keeps, the caption it writes, the other sources it leaves; then Later, and the request
+  // waits in the jobs dock with Review…. No step a person takes makes an agent ask: the
+  // prototype's `ls-agent-request` window event stands in for one.
+  approval: { screen: "Agent approval", steps: async (page) => { await openLibrary(page); await agentRequest(page); } },
+  "jobs+waiting": {
+    screen: "Jobs",
+    steps: async (page) => {
+      await openLibrary(page);
+      await agentRequest(page);
+      await clickText(page, "Later");
+      await settle(page, 400);
+    },
+  },
   // Pack stats (UI-SPEC §15) from a pack's ◉ Stats in Packages — the modal was in no state — with
   // what the app added: the pack's folders, Add to Library and Keep cached.
   packstats: { screen: "Pack stats", steps: async (page) => { await nav("Packages")(page); await clickText(page, "◉ Stats"); } },
@@ -873,6 +888,12 @@ async function typeInto(page, text) {
 async function configEvent(page, kind) {
   await page.evaluate((kind) => window.dispatchEvent(new CustomEvent("ls-config", { detail: kind })), kind);
   await settle(page, 300);
+}
+
+/** An agent's `write_tags` arriving (R9), stood in for by the prototype's window event. */
+async function agentRequest(page) {
+  await page.evaluate(() => window.dispatchEvent(new Event("ls-agent-request")));
+  await settle(page, 400);
 }
 
 /** A catalog that failed the engine's integrity check, stood in for by the prototype's window event. */

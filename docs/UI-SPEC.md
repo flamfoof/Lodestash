@@ -1469,6 +1469,14 @@ afterwards. Under the fields, each host's registration command to copy (Claude C
 crate README's), which reads `LODESTASH_MCP_TOKEN` instead of carrying the token; the app registers
 nothing itself. Where this differs from the prototype: DEVIATIONS.md, `settings+mcp`.
 
+**Agent producer** (2026-12-01, [R9](superpowers/plans/2026-12-01-r9-approvals.md); drawn in
+AGENT VOCABULARY, above *Tags an agent may write*): a well with a field and **Save** — the name an
+agent's tag writes, reviews and proposals are credited to, as `ai:<name>` (ENGINE-API §8.3,
+`agent_producer_id`). Its line says what it is credited to, or that until one is set agents cannot
+write or review tags. It is checked as the engine checks it — 1–64 of letters, digits and
+`. _ @ : + -`, never a name the app's own taggers write as — and a refused name is said on the line
+in amber, with Save inert. Saved through `update_settings`; blank clears it.
+
 **Shipped 2026-11-23 — AGENT VOCABULARY and FILE BYTES TO AGENTS, as drawn** (drawn in plan
 [designs 1](superpowers/plans/2026-11-23-v2-designs-1.md) §3, built in plan
 [conform 2](superpowers/plans/2026-11-23-v2-conform-2.md) §1; contract states
@@ -1565,7 +1573,7 @@ operation; where the app has no file dialog the refusal is said and nothing is c
 palette has a jump of its own to this card, **Settings › Extracted packs** (found by *workspace*,
 *reclaim*, *extracted*); **Settings › Storage** still lands on PREVIEW CACHE.
 
-### 11.6b Agent approval prompt (shipped)
+### 11.6b Agent approval prompt (shipped; rebuilt on v2 2026-12-01)
 A modal over a dimmed library, warning-bordered: **"An agent is asking to write files"**, the job's
 one-line summary (`Export N asset(s) to <path>`), the reassurance that originals are only copied,
 then **Deny** / **Approve**. No click-to-dismiss — the decision is deliberate. One prompt at a time,
@@ -1573,14 +1581,37 @@ oldest first; the window repaints itself when a request arrives rather than wait
 Approving or denying raises a toast. This is the desktop half of ENGINE-API's server-side
 confirmation gate.
 
-Agent tag writes (`write_tags`, ENGINE-API §8.3) wait on the same gate. The job tray's approval row
-lists, per asset, that producer's current tags → the proposal, and any proposed caption, so the
-person approves what will actually be written. Approving never confirms an asset.
+Agent tag writes (`write_tags`, ENGINE-API §8.3) wait on the same gate. The prompt lists, per
+asset, that producer's current tags → the proposal, and any proposed caption, so the person
+approves what will actually be written. Approving never confirms an asset.
+
+*As built on v2, 2026-12-01 ([R9](superpowers/plans/2026-12-01-r9-approvals.md); contract states
+`approval`, `jobs+waiting`, and `settings+requests`' Review…):* one prompt for the whole window,
+mounted beside the screens (`ApprovalFlow`). **It opens by itself** when a request is waiting that
+the person has not been shown — the oldest first — and after an answer on the next. **Review…**
+opens it on one request: in the jobs dock, where a waiting row has Review… in Stop's place
+(stopping a request is denying it, which the prompt offers), and in Settings → AGENT REQUESTS,
+beside Deny and Approve. Its title says the kind of write (*…to write tags* / *…to review tags* /
+*…to add words* / *…to write files*) with the producer it is credited to beside it in mono; then the
+summary and what approving can and cannot touch. Then what it would do, as the engine works it out
+from the parked request against what is stored **now** (`approval_preview`, ENGINE-API §2 — a read
+that applies nothing): per asset a recessed well — its name and a mono line (its type; *replaces* /
+*adds to the agent's tags*), the agent's tags as chips: kept (slate), **+** added (green), **−**
+removed (red, struck) — a review's decisions the same, with each reason under them; **Description**
+with the stored caption struck → the new one; *N tags from other sources stay as they are*. A
+proposal lists its words (trait or category, scope, *taught to identification*); an export or import
+where its files go. An asset that changed since the agent read it is said above the list: approving
+would be refused, writing nothing. **Later** (focus starts on it, so a key pressed as the prompt
+appears decides nothing) and Escape close it with the request still waiting; a click on the scrim
+does nothing. A request put off with Later opens it by itself again only if a newer one arrives.
+Approve waits for the preview — nothing is approved unseen.
 
 **Approve cannot be clicked into** (2026-11-23, owner decision): it ignores activation for one
 second after the window gains focus or becomes visible — a click or key that lands as the window
 appears was aimed at whatever was in front of it a moment before. Deny is never held back
-(`web/src/features/settings/focusGuard.ts`, Settings' AGENT REQUESTS).
+(`web/src/features/settings/focusGuard.ts`, Settings' AGENT REQUESTS). The prompt holds the same
+second after it **opens** (2026-12-01): one that opens by itself as a request arrives lands under a
+pointer aimed at something else, just as a raised window does (`FocusGuard.arm`).
 
 ### 11.7 ENGINE BRIDGE
 Live status row (verdant dot glow when bridged): `Live — bridged to <project>` / `Bridge paused`,
@@ -2205,7 +2236,7 @@ window's other corner — drawn only while `list_jobs` has a job that has not fi
 ended since the window opened (or since **dismiss**). Its head counts what is running and waiting
 over a meter of the measured jobs; each row has the job's label, who asked (you / an agent /
 background), a bar — or a spinner while the amount of work is not known (`total: 0`) — and **Stop**
-where `cancellable`; a finished row says what it changed, or why it failed. The change feed's
+where `cancellable` — an agent's request waiting for the person has **Review…** there instead, which opens the approval prompt (§11.6b; R9); a finished row says what it changed, or why it failed. The change feed's
 `jobs_gen` re-reads it. It is a dock, not an overlay: no keymap scope, Escape hands focus back.
 *As built to the drawing (2026-11-25, plan [conform 5](superpowers/plans/2026-11-25-v2-conform-5.md)
 §3):* each job is a well — its mark (◌ arcane while it waits or runs, ✓ green done, ◼ amber
@@ -2255,7 +2286,7 @@ default — where §2 says 50; the engine's stored value is what the pager shows
 | Inspector Import | `import_to_project` |
 | Project switcher / wizard | `list_projects`, `set_active_project`, `update_project`, `register_project`, `project_candidates`, `inspect_project_folder`, `recent_imports` |
 | Quick Look preview | `get_asset_preview` |
-| Jobs tray, and the agent approval prompt (§11.6b) | `list_jobs`, `cancel_job`, `approve_job`, `deny_job` |
+| Jobs tray, and the agent approval prompt (§11.6b) | `list_jobs`, `cancel_job`, `approve_job`, `deny_job`, `approval_preview` |
 | Settings → Engine bridge, Connect | `bridge_status`, `list_projects`, `register_project` |
 | Relink a library / retarget a pack | `relink_preview` → `relink_source`; `pick_file` → `retarget_preview` → `retarget_package` |
 | Relink one missing file (§11.1) | `missing_files`; `pick_file` → `relink_asset_preview` → `relink_asset` |

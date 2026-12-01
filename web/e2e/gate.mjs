@@ -184,6 +184,9 @@ const PAGES = [
   screen("jobs", "#jobs", "jobs"),
   screen("jobs-done", "#jobs-done", "jobs+done"),
   screen("jobs-stopped", "#jobs-stopped", "jobs+stopped"),
+  // An agent's request (R9; plan 2026-12-01-r9-approvals): the approval prompt, and after Later the dock's waiting row.
+  screen("approval", "#approval", "approval"),
+  screen("jobs-waiting", "#jobs-waiting", "jobs+waiting"),
   screen("traits", "#traits", "traits"),
   // Its Mapping tab (drawn 2026-11-25; plan 2026-11-25-v2-conform-5 §4).
   screen("traits-mapping", "#traits-mapping", "traits+mapping"),
