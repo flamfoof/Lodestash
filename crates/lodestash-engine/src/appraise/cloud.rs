@@ -5,7 +5,10 @@ use lodestash_core::catalog::{Catalog, StageKey};
 use super::fault::{note, StageFault};
 use super::plan::{PassCtl, Scope};
 use super::resolve::resolve_job_path;
-use super::tag::{tag_preview_with, write_groups, zeroshot_tags};
+use super::tag::{
+    picture_zero_shot, store_fresh_vectors, stored_picture_vectors, tag_batch, tag_preview_with,
+    write_groups,
+};
 
 /// Tag dirty **visual** assets through an OpenAI-compatible cloud VLM (AI-PIPELINE §5). One call per
 /// asset — a capable cloud model holds the schema, so no local caption pre-step. Single pass (no
@@ -70,16 +73,15 @@ pub fn drain_api_tags(
         if progress.is_cancelled() || ctl.stop() {
             return;
         }
-        let jobs = match cat.assets_needing_tags_within(BATCH, scope) {
-            Ok(j) => j,
-            Err(e) => {
-                tracing::warn!(%e, "tag queue query failed; retries next run");
-                break;
-            }
-        };
+        // A picture whose vector is still to come waits for it: its zero-shot tags are read off
+        // it (ADR-0043).
+        let jobs = tag_batch(cat, BATCH, scope, zero_shot.is_some());
         if jobs.is_empty() {
             break;
         }
+        let vectors = zero_shot
+            .map(|z| stored_picture_vectors(cat, z.base_model_id(), &jobs))
+            .unwrap_or_default();
         for job in jobs {
             if progress.is_cancelled() || ctl.stop() {
                 return;
@@ -149,6 +151,10 @@ pub fn drain_api_tags(
                 name: &name,
                 image: Some(&img),
             };
+            // The SigLIP zero-shot proposals: off the stored vector, or one encode kept as it.
+            let (zs_tags, fresh) = zero_shot
+                .map(|z| picture_zero_shot(z, &job, &vectors, path.as_deref()))
+                .unwrap_or_default();
 
             // The endpoint already proved dead this pass: skip it and use the local model directly.
             // (`api_dead` is only ever set when a fallback exists — see the error arm.)
@@ -163,16 +169,15 @@ pub fn drain_api_tags(
                         lodestash_ai::tagger::validate(fb.tag(&input, None).tags),
                     ));
                 }
-                if let (Some(z), Some((src, zm))) = (zero_shot, &zs_source) {
+                if let Some((src, zm)) = &zs_source {
                     groups.push((
                         src.clone(),
                         Some(zm.clone()),
-                        lodestash_ai::tagger::validate(zeroshot_tags(
-                            z,
-                            &job.media_code,
-                            Some(&img),
-                        )),
+                        lodestash_ai::tagger::validate(zs_tags),
                     ));
+                }
+                if let Some(v) = &fresh {
+                    store_fresh_vectors(cat, &[(job.asset_id, v)]);
                 }
                 if !write_groups(cat, job.asset_id, groups) {
                     return;
@@ -211,14 +216,17 @@ pub fn drain_api_tags(
                     }
                 }
             };
-            // The SigLIP zero-shot proposals over the same preview stay under their own producer.
+            // The SigLIP zero-shot proposals stay under their own producer.
             let mut groups = vec![(source, Some(model), lodestash_ai::tagger::validate(tags))];
-            if let (Some(z), Some((src, zm))) = (zero_shot, &zs_source) {
+            if let Some((src, zm)) = &zs_source {
                 groups.push((
                     src.clone(),
                     Some(zm.clone()),
-                    lodestash_ai::tagger::validate(zeroshot_tags(z, &job.media_code, Some(&img))),
+                    lodestash_ai::tagger::validate(zs_tags),
                 ));
+            }
+            if let Some(v) = &fresh {
+                store_fresh_vectors(cat, &[(job.asset_id, v)]);
             }
             if !write_groups(cat, job.asset_id, groups) {
                 return;

@@ -53,4 +53,6 @@ pub(crate) mod testkit;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_one_encode;
+#[cfg(test)]
 mod tests_plan;

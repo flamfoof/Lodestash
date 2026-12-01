@@ -1,6 +1,9 @@
 # AI Tagging & Embeddings
 
-> Last reviewed: 2026-12-01 (§2, §2.2: the background lane's two paces — polite while someone
+> Last reviewed: 2026-12-01 (§2.1, §2.2: a picture's and a clip's zero-shot tags are scored off its
+> stored search vector — one pass through its model, not two — KANBAN R13,
+> [ADR-0043](decisions/ADR-0043-zero-shot-tags-read-the-search-vector.md); §2, §2.2: the background
+> lane's two paces — polite while someone
 > uses the app, brisk while nobody does — KANBAN R10,
 > [ADR-0042](decisions/ADR-0042-the-backlog-lane-hurries-when-nobody-is-there.md)). 2026-11-19:
 > §2.2 added: the appraisal plan, its stage order and what the idle lane runs — v2 plan Task 2.5,
@@ -103,7 +106,10 @@ A machine with no vision model installed still tags from names alone, at a lower
 0.7) because a name is a weaker claim than pixels.
 
 **Zero-shot rides on authored pixels, never on our own render.** The SigLIP label pass
-(`zeroshot_tags`) runs for images, textures, sprites and materials — not `model_3d`. A model's
+(`zero_shot_reads_vector`) runs for images, textures and sprites — not `model_3d`, and not a
+material, whose vector is our shader ball (its tag preview never decoded either, so it never had
+zero-shot tags). It scores the picture's stored search vector (§2.2,
+[ADR-0043](decisions/ADR-0043-zero-shot-tags-read-the-search-vector.md)). A model's
 stored vector is a mean-pooled multiview of an untextured, flat-shaded orthographic render (the
 proxy loader returns geometry only, cache hit or miss, so the same bytes always encode the same
 picture — v1 plan S08), far
@@ -175,7 +181,9 @@ box, so they cost a label list, not a new dependency:
   temperature-scaled-softmax method already **shipped for audio** (`clap_tags`, §6). The image/3D
   version reuses the **SigLIP embedder already loaded for search** — zero new model, zero download —
   and is the natural home for **teaching vocabulary** (§6): a user's own trait becomes a candidate
-  label, so their words win without prompt-engineering a VLM.
+  label, so their words win without prompt-engineering a VLM. Both score the asset's **stored
+  search vector**, not a second encode of it (§2.2,
+  [ADR-0043](decisions/ADR-0043-zero-shot-tags-read-the-search-vector.md)).
 - **VLM caption → text-facet (Ollama two-stage, shipped).** The rich free-form path (§2 above): one
   sentence of description (→ `asset.description`, FTS-indexed) plus a text model mapping it to the
   schema. Best when you want prose/novel concepts the fixed vocabularies above can't name.
@@ -199,15 +207,29 @@ Every appraisal pass — a kick or a slice of the background lane — is one **p
 | 2 | dependencies | GUIDs, declared references; then the graph reconcile (DATA-MODEL §10) | no |
 | 3 | previews | vector previews for models the metrics stage will not revisit | no |
 | 4 | audio embed | CLAP vectors | CLAP |
-| 5 | audio tags | CLAP zero-shot tags — **the only stage that tags audio** | CLAP |
+| 5 | audio tags | CLAP zero-shot tags, scored off the clip's stored vector — **the only stage that tags audio** | CLAP |
 | 6 | image / 3D embed | SigLIP vectors: pictures, models, materials | SigLIP |
-| 7 | tags | the generic tag stage: the local tagger, or the endpoint (§5) | the tagger |
+| 7 | tags | the generic tag stage: the local tagger, or the endpoint (§5); a picture's SigLIP zero-shot tags off its stored vector | the tagger |
 | 8 | promote | `status` (DATA-MODEL §8) | no |
 
 Measurements come first because they need nothing and metrics is what moves an asset to `indexed`;
 dependencies before anything paints with a material's textures; promotion last because it reads
 what the others wrote. A stage whose model is not installed does nothing and **leaves its assets
 queued**.
+
+**Each picture and clip goes through its model once**
+([ADR-0043](decisions/ADR-0043-zero-shot-tags-read-the-search-vector.md)). Its zero-shot tags are
+scored off the vector its embed stage stored — the same model and tower, and for a clip the same
+10 s log-mel window; a picture's vector is SigLIP's one resample of its source, where the tags used
+to read a second encode of a 384 px preview. So the tag stages read only a **current** vector of
+the zero-shot's own model (`Catalog::current_vectors`: `embedding_dirty` clear), and while a
+zero-shot runs, a picture or clip its embed stage still owes a vector waits for it
+(`Catalog::tag_queue_after_vectors`) — the idle lane's tag worker trails its embed worker rather
+than encoding the same assets beside it. An asset with no current vector and none coming (only
+another model's, or an embed that failed) is encoded once by the tag stage, which stores that
+vector with the tags. A vector that replaces a different one — new bytes, another model — re-queues
+the asset's tags in the same transaction (`EmbeddingRow::retags`). The tag preview is drawn only
+for a tagger that captions it (`Tagger::captions`).
 
 **A stage that fails says so, and writes nothing else**
 ([ADR-0028](decisions/ADR-0028-a-failed-stage-is-recorded-not-finished.md); DATA-MODEL §8.1). An

@@ -94,9 +94,26 @@ impl AudioZeroShot {
     /// Tag a clip from its log-mel spectrogram (`[frames][mels]`, the same shape the CLAP embed
     /// drain feeds). Returns validated facet tags — at most one label per facet, only the clear ones.
     pub fn tag(&self, mel: &[f32], frames: usize) -> Vec<TagAssignment> {
-        let v = self.embedder.embed_audio(mel, frames);
+        self.tag_vector(&self.encode(mel, frames))
+    }
+
+    /// The underlying embedder's id — the `asset_embedding.model_id` a stored clip vector must
+    /// carry to be scored here (ADR-0043).
+    pub fn base_model_id(&self) -> &str {
+        self.embedder.model_id()
+    }
+
+    /// The clip's vector in this tagger's space — the same call the search embedding makes, on
+    /// the same log-mel window, so a caller that has to encode can store it as the clip's vector.
+    pub fn encode(&self, mel: &[f32], frames: usize) -> Vec<f32> {
+        self.embedder.embed_audio(mel, frames)
+    }
+
+    /// Tag from a clip's stored vector — what [`Self::tag`] computes, without the audio tower,
+    /// when the vector came from [`Self::base_model_id`] over the same window.
+    pub fn tag_vector(&self, v: &[f32]) -> Vec<TagAssignment> {
         let tags = score_facets(
-            &v,
+            v,
             self.labels
                 .iter()
                 .map(|(f, l, vec)| (*f, *l, vec.as_slice())),

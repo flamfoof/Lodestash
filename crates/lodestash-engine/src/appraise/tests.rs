@@ -42,6 +42,7 @@ fn compute_tags_refuses_a_tagger_that_reads_the_image_itself() {
         None,
         None,
         &Default::default(),
+        &Default::default(),
     );
     assert!(
         out.is_empty(),
@@ -232,6 +233,7 @@ fn a_slice_stores_each_producer_under_its_own_source() {
             tags: vec![subject("wall", 0.9)],
             zero_shot: vec![subject("brick", 0.6)],
             fault: None,
+            vector: None,
         }],
     );
     assert_eq!(stored, Some(2));
@@ -611,12 +613,13 @@ fn tags_computed_before_the_file_changed_or_the_asset_left_are_not_stored_after(
     let scope = Scope::All;
     let compute = |cat: &Catalog| {
         compute_tags(
-            tag_batch(cat, 8, &scope),
+            tag_batch(cat, 8, &scope, false),
             &lodestash_ai::tagger::FilenameTagger,
             None,
             None,
             None,
             &SlotTextures::new(),
+            &StoredVectors::new(),
         )
     };
     let key = lodestash_core::catalog::StageKey::Tags;
@@ -629,7 +632,11 @@ fn tags_computed_before_the_file_changed_or_the_asset_left_are_not_stored_after(
         cat.asset_tag_rows(id).expect("tags").is_empty(),
         "tags computed from the old bytes were stored against the new"
     );
-    assert_eq!(tag_batch(&cat, 8, &scope).len(), 1, "it left the tag queue");
+    assert_eq!(
+        tag_batch(&cat, 8, &scope, false).len(),
+        1,
+        "it left the tag queue"
+    );
 
     // Removed (trashed) while the slice was out: nothing is written to an asset that left.
     let done = compute(&cat);
@@ -642,5 +649,5 @@ fn tags_computed_before_the_file_changed_or_the_asset_left_are_not_stored_after(
     let done = compute(&cat);
     store_tags(&mut cat, key, &filename_producers(), &done);
     assert!(!cat.asset_tag_rows(id).expect("tags").is_empty());
-    assert!(tag_batch(&cat, 8, &scope).is_empty());
+    assert!(tag_batch(&cat, 8, &scope, false).is_empty());
 }

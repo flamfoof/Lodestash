@@ -136,6 +136,14 @@ const STAMP_SQL: &str = "(SELECT COALESCE(a.content_hash, '') || ':' || COALESCE
                                  || ':' || COALESCE(pf.mtime, '')
                             FROM asset_file pf WHERE pf.id = a.primary_file_id)";
 
+/// SQL over `asset a` and `media_type mt`: a picture or a clip whose vector its embed stage has
+/// still to make — queued there, and not failed there. The media whose zero-shot tags are read off
+/// their own vector (ADR-0043); a model's and a material's tags never are.
+const VECTOR_TO_COME: &str = "a.embedding_dirty = 1
+     AND mt.code IN ('image', 'texture', 'sprite', 'audio')
+     AND NOT EXISTS (SELECT 1 FROM asset_stage_failure v
+                      WHERE v.asset_id = a.id AND v.stage IN ('visual_embed', 'audio_embed'))";
+
 /// The longest reason line kept. A decoder's error can carry a whole path twice.
 const REASON_MAX: usize = 300;
 
@@ -195,6 +203,23 @@ impl Catalog {
         scope: &AppraiseScope,
     ) -> Result<Vec<VisualEmbedJob>> {
         self.queue(stage, stage.pending(), skip, limit, scope)
+    }
+
+    /// A tag stage's queue — [`StageKey::Tags`] or [`StageKey::AudioTags`] — without the pictures
+    /// and clips whose vector is still to come: queued for their embed stage, which has not failed
+    /// on them (KANBAN R13, ADR-0043). Their zero-shot tags are scored off that vector, so they
+    /// wait for it rather than encode the asset a second time. What the tag stages read whenever a
+    /// zero-shot tagger runs; with none, nothing waits, and [`Self::assets_needing_tags_within`]
+    /// is the queue.
+    pub fn tag_queue_after_vectors(
+        &self,
+        stage: StageKey,
+        limit: usize,
+        scope: &AppraiseScope,
+    ) -> Result<Vec<VisualEmbedJob>> {
+        debug_assert!(matches!(stage, StageKey::Tags | StageKey::AudioTags));
+        let pending = format!("{} AND NOT ({VECTOR_TO_COME})", stage.pending());
+        self.queue(stage, &pending, &[], limit, scope)
     }
 
     /// The rows `pending` selects that `stage` has not failed on, as jobs — [`Self::stage_queue`]

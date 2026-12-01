@@ -766,6 +766,14 @@ Raising it on a good vector makes an asset *less* promotable for having been ide
 machine with no working embedder nothing ever lowers it again: a 200-asset agent-driven pass on
 2026-08-30 tagged 195 and promoted **zero** for exactly that reason.
 
+**A picture's and a clip's zero-shot tags are read off its vector**
+([ADR-0043](decisions/ADR-0043-zero-shot-tags-read-the-search-vector.md)), so the two flags move
+together where it matters: a vector stored over a different one in its space (new bytes, or another
+model's) raises `tags_dirty` in the same transaction (`EmbeddingRow::retags`); the tag queues hold
+such an asset back while `embedding_dirty` is raised and its embed stage has not failed on it
+(`tag_queue_after_vectors`); and only a vector with `embedding_dirty = 0` is handed to the tagger
+(`current_vectors`). No schema change.
+
 `confirmed` is human-set (the P4 accept/reject flow) and the reconcile never touches it. The pass is
 idempotent, so it is safe to run after every drain.
 

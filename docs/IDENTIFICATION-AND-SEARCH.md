@@ -1,6 +1,7 @@
 # Identification & Search
 
-> Last reviewed: 2026-12-01 (§9: R10's appraisal pace, before and after). 2026-08-11: check-docs
+> Last reviewed: 2026-12-01 (§9: R13's one encode per picture and clip — the encoder counts and the
+> real-model estimate halved; R10's appraisal pace, before and after). 2026-08-11: check-docs
 > verified every citation resolves
 
 How Lodestash turns raw assets into richly, *consistently* described records, and the **three ways to
@@ -349,6 +350,8 @@ after; the before run reproduced R5's idle-lane row exactly.
 | The idle lane, auto-identify on (5 min) | measured 225–228/s · hashes 158–160/s · previews 11/s · **vectors 1.5/s per space** — the whole backlog at that rate: **≈19.5 h** — R10: this is now the pace **while someone uses the app**, measured unchanged (1.5 vectors/s, 0.7 tag sets/s per modality) | — |
 | The idle lane **while nobody uses the app** (R10, ADR-0042; brisk after 30 s quiet) | the remaining backlog (99,712 assets queued) **finished in 14.8 min**: visual vectors ~113/s, tag sets ~115/s, audio vectors and tags ~25/s each (the tail) — a fresh 100k ≈ 16 min | 100k under 3 h |
 | A write while the lane hurries, nobody asking | median 47 ms, p95 173 ms, max 915 ms (the idle pass's 1 s budget); a page of 100: 6.8 ms (at rest 0.6 ms and 6.6 ms) | — |
+| **R13** ([ADR-0043](decisions/ADR-0043-zero-shot-tags-read-the-search-vector.md)): encoder calls over the whole first appraisal (kick, then the lane to empty) | **1.00** per picture vector (69,550 for 70,050; the 500 short are the per-unit probe's, stored without an encoder) and **1.00** per clip vector (20,000 for 20,000); model views 39,800 (four a model, unchanged). Before the change, 20k files: 2.00 and 2.00 | one each |
+| …the same run's timings (other agents' work on the machine; slower writes than R10's run say so) | the remaining 99,712 queued **in 17.0 min** (R10: 14.8); a write while the lane hurries median 77 ms, max 935 ms; the tag queues that wait for vectors, and a slice's stored vectors, read in 0.05–0.06 ms | 100k under 3 h |
 | First thumbnail of a picture | median 0.7–1.0 ms (570–1,350/s) | — |
 | First AI search after start (both snapshots built: 77k × 768 + 19k × 512) | 0.87–1.0 s; **274 MB** resident | — |
 | AI search, steady (nothing writing) | median **223–272 ms** | 300 ms |
@@ -393,12 +396,22 @@ What the numbers say:
 - **With real models the time is inference's.** The repo has no CPU timing for SigLIP 2 So400m or
   CLAP on this machine; AI-PIPELINE §7 puts SigLIP-B at a few ms an image and CLAP at tens of ms a
   clip on a GPU, CPU 10–20× slower, and a 3D model at ~17 s for four views (`appraise/embed.rs`).
-  Each picture is encoded twice (its vector, then the zero-shot tags on a 384 px preview) and each
-  clip decoded twice: at 30–100 ms an image on a CPU, 77k pictures are ~1.3–4.3 h of one worker,
-  and at 0.2–0.6 s a clip, 20k clips ~2–7 h on two others running beside it — against the ~16
-  minutes the rest takes. The brisk lane keeps one worker per model stage busy back to back; it
-  does not add threads.
+  Until R13 each picture was encoded twice (its vector, then the zero-shot tags on a 384 px
+  preview) and each clip decoded and encoded twice: at 30–100 ms an image on a CPU, 77k pictures
+  were ~1.3–4.3 h of inference, and at 0.2–0.6 s a clip, 20k clips ~2.2–6.7 h — against the ~16
+  minutes the rest takes. **R13** ([plan](superpowers/plans/2026-12-01-r13-one-encode.md),
+  [ADR-0043](decisions/ADR-0043-zero-shot-tags-read-the-search-vector.md)) scores the zero-shot
+  tags off the stored vector, so each goes through its model once — the stand-ins count **1.00**
+  encoder calls per picture vector and per clip vector over a whole first appraisal at 100k, where
+  a 20k run before the change counted **2.00** of each. The estimate halves: **~0.6–2.1 h** of
+  pictures on the visual embed worker and **~1.1–3.3 h** of clips on the audio one, beside each
+  other; the tag workers only score vectors. That is inference work, not a measured wall clock:
+  ONNX Runtime gives each session a thread pool over the cores, so how far two concurrent towers
+  overlap is a real model's to say. The brisk lane keeps one worker per model stage busy back to
+  back; it does not add threads.
 - **A clip's own cost is ~40 ms around inference** (a 0.25 s WAV: decode, resample, a 10 s log-mel
-  window CLAP reads whole), twice — so the audio stages are the tail of a stand-in run.
+  window CLAP reads whole) — once since R13, by the audio embed stage; the audio tag stage reads
+  the stored vector. The audio stages are still the tail of a stand-in run: one worker decodes
+  every clip, where two used to decode each one beside each other.
 - **Not measured:** the Asset Store cache's first sync, and the thumbnail cache's churn at its
   2 GB cap (the review's other two rows).

@@ -12,7 +12,9 @@ use super::embed::{real_vector, store_embeddings, ComputedEmbedding};
 use super::fault::StageFault;
 use super::plan::{past, Budget, Env, PassCtl, Scope};
 use super::resolve::resolve_job_path;
-use super::tag::{store_tags, ComputedTags, TagProducers};
+use super::tag::{
+    store_tags, stored_vectors, ComputedTags, FreshVector, StoredVectors, TagProducers,
+};
 
 /// Decode an audio file to mono f32 at CLAP's 48 kHz. `rodio` bundles symphonia, so this needs
 /// no new dependency. Capped at a little over the 10 s the encoder consumes.
@@ -95,6 +97,7 @@ pub fn compute_audio_embeddings(
                 media_type_id: job.media_type_id,
                 source_id: job.source_id,
                 modality: "audio",
+                retags: true,
                 stamp: job.stamp,
                 outcome,
             }
@@ -143,33 +146,60 @@ pub fn drain_audio_embeddings(
     }
 }
 
-/// Phase 1 of the audio tag stage: **read** a slice of the queue.
+/// Phase 1 of the audio tag stage: **read** a slice of the queue — without the clips whose vector
+/// the audio embed stage has still to make: their tags are read off it (ADR-0043).
 pub fn audio_tag_batch(cat: &Catalog, limit: usize, scope: &Scope) -> Vec<VisualEmbedJob> {
-    cat.audio_assets_needing_tags_within(limit, scope)
+    cat.tag_queue_after_vectors(StageKey::AudioTags, limit, scope)
         .unwrap_or_else(|e| {
             tracing::warn!(%e, "audio tag queue query failed; retries next pass");
             Vec::new()
         })
 }
 
-/// Phase 2: **compute** — decode → log-mel → score against the label vocabulary in the joint
-/// space the embeddings use (AI-PIPELINE §6). A clip the model says nothing about is still a
-/// result: its empty set finishes it. A clip that could not be **heard** is not — that is a fault,
-/// and the tags it had stay (review R8: it used to be an empty set written over them).
+/// [`stored_vectors`] for an audio tag slice, in the CLAP zero-shot's space.
+pub fn stored_clip_vectors(
+    cat: &Catalog,
+    zero_shot: &AudioZeroShot,
+    jobs: &[VisualEmbedJob],
+) -> StoredVectors {
+    let ids: Vec<i64> = jobs.iter().map(|j| j.asset_id).collect();
+    stored_vectors(cat, zero_shot.base_model_id(), &ids)
+}
+
+/// Phase 2: **compute** — score the clip's stored vector against the label vocabulary in the
+/// joint space (AI-PIPELINE §6): the audio embed stage already ran CLAP over the same 10 s log-mel
+/// window, so the tags need no second decode and no second pass (ADR-0043). A clip with no
+/// current vector — another model's, or none — is decoded and encoded once here, and that vector
+/// is kept as its own. A clip the model says nothing about is still a result: its empty set
+/// finishes it. A clip that could not be **heard** is not — that is a fault, and the tags it had
+/// stay (review R8: it used to be an empty set written over them).
 pub fn compute_audio_tags(
     jobs: Vec<VisualEmbedJob>,
     zero_shot: &AudioZeroShot,
+    stored: &StoredVectors,
     workspace_dir: Option<&std::path::Path>,
 ) -> Vec<ComputedTags> {
     jobs.into_iter()
         .map(|job| {
-            let heard = decoded(&job, workspace_dir).map(|samples| {
-                let (frames, mel) = lodestash_ingest::melspec::log_mel_spectrogram(&samples);
-                zero_shot.tag(&mel, frames)
-            });
-            let (tags, fault) = match heard {
-                Ok(tags) => (tags, None),
-                Err(fault) => (Vec::new(), Some(fault)),
+            let heard = match stored.get(&job.asset_id) {
+                Some(v) => Ok((zero_shot.tag_vector(v), None)),
+                None => decoded(&job, workspace_dir).map(|samples| {
+                    let (frames, mel) = lodestash_ingest::melspec::log_mel_spectrogram(&samples);
+                    let vector = zero_shot.encode(&mel, frames);
+                    let tags = zero_shot.tag_vector(&vector);
+                    let fresh = real_vector(vector).ok().map(|vector| FreshVector {
+                        model_id: zero_shot.base_model_id().to_string(),
+                        modality: "audio",
+                        media_type_id: job.media_type_id,
+                        source_id: job.source_id,
+                        vector,
+                    });
+                    (tags, fresh)
+                }),
+            };
+            let (tags, vector, fault) = match heard {
+                Ok((tags, vector)) => (tags, vector, None),
+                Err(fault) => (Vec::new(), None, Some(fault)),
             };
             ComputedTags {
                 asset_id: job.asset_id,
@@ -178,6 +208,7 @@ pub fn compute_audio_tags(
                 tags,
                 zero_shot: Vec::new(),
                 fault,
+                vector,
             }
         })
         .collect()
@@ -215,6 +246,7 @@ pub fn drain_audio_tags(
     loop {
         let jobs = audio_tag_batch(cat, BATCH, scope);
         let n = jobs.len();
+        let vectors = stored_clip_vectors(cat, zero_shot, &jobs);
         for job in jobs {
             if progress.is_cancelled()
                 || ctl.stop()
@@ -227,7 +259,7 @@ pub fn drain_audio_tags(
                 return;
             }
             let id = job.asset_id;
-            let done = compute_audio_tags(vec![job], zero_shot, workspace_dir);
+            let done = compute_audio_tags(vec![job], zero_shot, &vectors, workspace_dir);
             // Finished by the write, not by a tag count: a clip the model said nothing about
             // stores an empty set and is done.
             if store_tags(cat, StageKey::AudioTags, &producers, &done).is_none() {

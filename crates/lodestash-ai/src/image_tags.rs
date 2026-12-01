@@ -160,7 +160,13 @@ impl ImageZeroShot {
     /// Tag one decoded image. Returns validated facet tags — at most one label per facet, only the
     /// clear ones. A zero image vector (unsupported/blank) yields nothing (see [`score_facets`]).
     pub fn tag(&self, img: &image::RgbaImage) -> Vec<TagAssignment> {
-        self.tag_vector(&self.embedder.embed_image(img))
+        self.tag_vector(&self.encode(img))
+    }
+
+    /// The picture's vector in this tagger's space — the same call the search embedding makes, so
+    /// a caller that has to encode can store the result as the asset's vector too (ADR-0043).
+    pub fn encode(&self, img: &image::RgbaImage) -> Vec<f32> {
+        self.embedder.embed_image(img)
     }
 
     /// Tag from a precomputed joint-space vector — e.g. a 3D asset's stored **multiview** embedding

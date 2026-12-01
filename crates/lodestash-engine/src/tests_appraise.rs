@@ -99,8 +99,13 @@ fn tags(cfg: &EngineConfig, asset_id: i64) -> Vec<(String, String)> {
 }
 
 /// Wait for `done`, at most four seconds — the off-writer lanes answer in milliseconds here.
-fn eventually(what: &str, mut done: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(4);
+fn eventually(what: &str, done: impl FnMut() -> bool) {
+    eventually_within(what, Duration::from_secs(4), done);
+}
+
+/// [`eventually`] with a bound of the caller's, which declares why it needs it.
+fn eventually_within(what: &str, bound: Duration, mut done: impl FnMut() -> bool) {
+    let deadline = Instant::now() + bound;
     while !done() {
         assert!(Instant::now() < deadline, "timed out waiting for {what}");
         std::thread::sleep(Duration::from_millis(20));
@@ -197,14 +202,20 @@ fn an_idle_pass_with_auto_identify_on_fills_metrics_for_a_freshly_scanned_model(
         "nor draw its preview"
     );
     // The audio stages run in the idle lane too — off the writer, so their results land a
-    // moment later.
+    // moment later: the clip's vector, and on the next turn the tags scored off it (ADR-0043).
     let clip = asset(&cfg, "boom.wav").asset_id;
-    eventually("the clip's CLAP embedding and tag", || {
+    eventually("the clip's CLAP embedding", || {
         reader(&cfg)
             .embedding_of(clip)
             .expect("embedding")
             .is_some()
-            && tags(&cfg, clip).contains(&(CLAP_SOURCE.to_string(), "explosion".to_string()))
+    });
+    engine
+        .writer()
+        .run(Op::IdleTurn)
+        .expect("the next idle turn");
+    eventually("the clip's CLAP tag", || {
+        tags(&cfg, clip).contains(&(CLAP_SOURCE.to_string(), "explosion".to_string()))
     });
 }
 
@@ -315,7 +326,8 @@ fn an_in_pack_model_is_not_pulled_again_on_every_idle_turn() {
 /// UI-SPEC §3, KANBAN R8: what the person is looking at is appraised first. The Library tells the
 /// engine through `set_appraise_focus` (a UI operation, never a writer command); the next turn's
 /// first slice takes the assets on screen ahead of the newest-first backlog. Twelve clips and a
-/// slice of four: without the focus the two oldest would wait for the third slice.
+/// polite embed slice of eight, then a tag slice of four: without the focus the two oldest would
+/// wait for the second embed slice and the third tag slice.
 #[test]
 fn the_appraise_focus_puts_what_is_on_screen_first() {
     use lodestash_protocol::dto::AppraiseFocusArgs;
@@ -329,8 +341,8 @@ fn the_appraise_focus_puts_what_is_on_screen_first() {
     );
     // Nothing is identified until the focus is in: a background turn may come at any second.
     engine.pause_identify().expect("pause");
-    // Someone is using the app, however long this takes: the lane's slices are its polite four
-    // (ADR-0042), which is what bounds the turn below.
+    // Someone is using the app, however long this takes: the lane's slices are its polite eight
+    // and four (ADR-0042), which is what bounds the turns below.
     engine.activity().set_quiet_after(Duration::from_secs(3600));
     engine.note_request("query_assets", false);
     let names: Vec<String> = (0..12).map(|i| format!("clip_{i:02}.wav")).collect();
@@ -359,6 +371,34 @@ fn the_appraise_focus_puts_what_is_on_screen_first() {
     engine.resume_identify().expect("resume");
     engine.writer().run(Op::IdleTurn).expect("one idle turn");
 
+    // A clip's tags are scored off its vector (ADR-0043), so the first slice the focus orders is
+    // the embed slice: eight clips, each a decode and a 10 s log-mel — measured 5.2 s for the
+    // slice in a debug build. Declared over the 5 s rule: at most 20 s.
+    let embedded = || -> Vec<i64> {
+        let r = reader(&cfg);
+        names
+            .iter()
+            .map(|n| id(n))
+            .filter(|a| r.embedding_of(*a).expect("embedding").is_some())
+            .collect()
+    };
+    eventually_within(
+        "the first slice of clip vectors",
+        Duration::from_secs(20),
+        || !embedded().is_empty(),
+    );
+    let got = embedded();
+    assert!(
+        got.contains(&first) && got.contains(&second),
+        "the clips on screen were not in the first embed slice: {got:?}"
+    );
+    assert!(got.len() < names.len(), "the slice did not bound the turn");
+
+    // The next turn's tag slice scores stored vectors — no decode — and takes the focus first too.
+    engine
+        .writer()
+        .run(Op::IdleTurn)
+        .expect("the next idle turn");
     let tagged = || -> Vec<i64> {
         names
             .iter()
