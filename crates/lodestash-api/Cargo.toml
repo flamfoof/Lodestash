@@ -40,3 +40,6 @@ tar    = { workspace = true }
 flate2 = { workspace = true }
 # A file's content hash as the crawler writes it, so a fixture's catalogued asset is the file.
 blake3 = { workspace = true }
+# The runtime's paused clock (`start_paused`, `time::advance`) for the change feed's timing test:
+# the feature, not a new crate (KANBAN R16).
+tokio  = { workspace = true, features = ["test-util"] }

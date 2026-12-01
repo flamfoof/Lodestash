@@ -906,11 +906,28 @@ agent ticks its own card, and no two batches in a wave share a file.
   uninstall hook enumerates `mcp_destination_token.*` with `CredEnumerateW`
   (`nsis-hooks.test.mjs` builds and runs it on test credentials). States `settings+mcp+readonly`,
   `settings+mcp+token`.*
-- [ ] **R16** Engine tests that fail under load: `tests_integrity::a_restore_moves_the_damaged_file_aside_brings_the_backup_in_and_opens_it`
+- [x] **R16** Engine tests that fail under load: `tests_integrity::a_restore_moves_the_damaged_file_aside_brings_the_backup_in_and_opens_it`
   (R15 saw 2 of 4 full runs, 1 of 12 alone, 1 of 30 with R15's path disabled), and R14 saw
   `tests_appraise::the_appraise_focus_puts_what_is_on_screen_first` and another engine test fail
   under load on `main` itself. Find each cause (a bound, a shared cache, a file handle still open
   on Windows) and fix it; CI is paused, so the local suite is the only check
+  *(as built 2026-12-01, [plan](superpowers/plans/2026-12-01-r16-load-flakes.md)): each reproduced
+  under load, its cause shown, and measured again beside the same load. **Restore** — a product
+  race, not a handle: the writer answered `restore_catalog_backup` before moving the status off
+  `catalog_damaged`, so the operation's settle wait ended at once and answered "damaged" (or
+  `starting`) for a restore that worked; `await_restore` now sets `Starting` first (A/B 13 in 400 →
+  0 in 400). **The audio embed slice** — the log-mel multiplied a dense 64 × 513 filterbank, ~0.5 s
+  of a clip's 0.62 s in a debug build; `melspec::mel_bands` sums each band over its own bins, the
+  same `f32`s to the bit (0.14 s a clip; the focus test 4.5 → 1.6 s). **The lane hurries** (R10's
+  test and R15's re-index twin) — told by a slice larger than a polite one and the next inside a
+  time a polite lane cannot reach, not by "40 vectors in 4 s" (with the module: 8 in 20 → 0 in 20).
+  **Snapshots** (core) — the process-wide 3-entry cache was evicted by parallel tests; a test that
+  asserts identity takes `SnapshotCache::private()` through the same code (1 in 100 → 0 in 100).
+  **The feed** (api) — `Skip` missed heartbeat ticks instead of bursting them, which dropped a
+  reading client after a stall; its test on tokio's paused clock with a stall of its own; and
+  `creating_a_taxonomy_is_announced` found on the way, its 600 ms "quiet" settle replaced by
+  matching generations (4 in 120 → 0 in 120). `tests_level1::skip_and_overwrite…` not reproduced
+  in 120 loaded runs; unchanged.)*
 - [x] **R17** The model docs a 1.0 user reads match the app (R6, *Not done*): MODEL-GUIDE and
   AI-MODELS-BY-GPU checked against 1.0, each with an "In 1.0" box and the design marked as later;
   USER-GUIDE §5 links them; AI-PIPELINE §2's v1 "three scopes" rewritten; README's doc map says who

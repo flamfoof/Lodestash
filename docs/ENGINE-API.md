@@ -282,7 +282,7 @@ side-effecting routes are flagged; the server **confirms and sandboxes them rega
 | `get_server_info` | `GET /v1/server-info` | app + schema + API version |
 | — `get_status` | `GET /v1/status` | the engine's state — `{state: starting\|migrating\|ready\|failed, …, config_recovered, config_unreadable, catalog_damaged}` (`from`/`to` while migrating, `code`/`message` when failed; `catalog_damaged: {problems, backup: {file, kind, taken_at} \| null}` while the code is `catalog_damaged`, else `null`). Either caller; not a tool and not on the allow-list; answers while the library cannot be read |
 | — (UI) `dismiss_config_recovered` | `POST /v1/status/dismiss-config-recovered` | the person has seen that the config was reset; answers the engine status. The UI session only (§1) |
-| — (UI) `restore_catalog_backup` | `POST /v1/status/restore-catalog-backup` | `{file}` — the person restores a damaged catalog from the backup `get_status` offers: the damaged file is moved aside (never deleted), the backup is copied into place and opened. Refused (`restore_failed`) for a name that is not one of the catalog's good backups, and while the catalog is not damaged; answers the engine status. The UI session only (§1); [ADR-0041](decisions/ADR-0041-daily-catalog-backups-and-an-integrity-check.md) |
+| — (UI) `restore_catalog_backup` | `POST /v1/status/restore-catalog-backup` | `{file}` — the person restores a damaged catalog from the backup `get_status` offers: the damaged file is moved aside (never deleted), the backup is copied into place and opened. Refused (`restore_failed`) for a name that is not one of the catalog's good backups, and while the catalog is not damaged; answers the engine status once the restored file has opened (or with where it is, after 30 s), never the damaged one it replaced (R16). The UI session only (§1); [ADR-0041](decisions/ADR-0041-daily-catalog-backups-and-an-integrity-check.md) |
 | — | `GET /v1/events` | the change feed (SSE) — below. Either caller; the adapter's own route, not a catalog operation |
 
 **The UI's own operations** (`Audience::Ui`, v2 plan Task 3.6; the UI session only — a bearer
@@ -427,7 +427,8 @@ integer. Favourite, collection, link, staging and active-project writes are not 
 > (ADR-0016), `origins` ⊆ `user|agent|background`; `drop` — **the UI session's stream only** —
 > `{over, id}`: a drag over the app's window, and the id of the drop waiting for `answer_drop`
 > (`null`: none), first on connect when either is set and on every change, never a path; and a
-> `: heartbeat` comment every 15 s. A payload names no operation, asset or setting — one stream
+> `: heartbeat` comment every 15 s (heartbeats missed while the process was stalled are skipped,
+> never sent as a burst — R16). A payload names no operation, asset or setting — one stream
 > serves both callers. **A slow
 > consumer is dropped:** each connection has a 16-event queue, and when it is full (the client and
 > the socket's buffers have stopped taking events) the stream ends instead of buffering; the client

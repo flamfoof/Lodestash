@@ -1,6 +1,7 @@
 //! Resident embedding snapshots (v1 plan S09): one load per generation, shared in the process,
 //! invalidated by a fact in the catalog rather than by an event.
 
+use super::snapshots::SnapshotCache;
 use super::*;
 
 /// A file-backed catalog — the snapshot cache is keyed by the database's identity, and an
@@ -51,10 +52,12 @@ fn a_snapshot_is_reused_until_an_embedding_write_moves_the_generation() {
         .expect("a");
     c.upsert_embedding(b, "m", "image", None, None, &[0.0, 1.0])
         .expect("b");
+    // A cache of its own: the tests beside this one would evict from the process's.
+    let cache = SnapshotCache::private();
 
-    let first = c.embedding_snapshot("m").expect("snapshot");
+    let first = c.embedding_snapshot_in(&cache, "m").expect("snapshot");
     assert_eq!(first.len(), 2);
-    let again = c.embedding_snapshot("m").expect("snapshot");
+    let again = c.embedding_snapshot_in(&cache, "m").expect("snapshot");
     assert!(
         std::sync::Arc::ptr_eq(&first, &again),
         "a second query rebuilt the index instead of reusing it"
@@ -64,7 +67,7 @@ fn a_snapshot_is_reused_until_an_embedding_write_moves_the_generation() {
     // per-model generation rather than "something in the catalog changed".
     c.add_asset_tag(a, "manual", "subject", "rock")
         .expect("tag");
-    let after_tag = c.embedding_snapshot("m").expect("snapshot");
+    let after_tag = c.embedding_snapshot_in(&cache, "m").expect("snapshot");
     assert!(
         std::sync::Arc::ptr_eq(&first, &after_tag),
         "a tag edit reloaded the vectors"
@@ -75,7 +78,7 @@ fn a_snapshot_is_reused_until_an_embedding_write_moves_the_generation() {
     let third = asset(&mut c, src, "c.png", "image");
     c.upsert_embedding(third, "m", "image", None, None, &[1.0, 1.0])
         .expect("c");
-    let fresh = c.embedding_snapshot("m").expect("snapshot");
+    let fresh = c.embedding_snapshot_in(&cache, "m").expect("snapshot");
     assert!(fresh.generation > generation, "the generation stood still");
     assert_eq!(fresh.len(), 3);
 
@@ -168,6 +171,11 @@ fn only_eligible_assets_are_scored_and_a_bad_dimension_cannot_panic() {
 
 /// Several queries arriving at once on a cold cache share one load: every thread comes back
 /// holding the very same snapshot, not four copies of the same table.
+///
+/// In a cache of its own (KANBAN R16): in the process's, the tests running beside this one
+/// inserted their own snapshots while its threads were still opening their handles, and three of
+/// those evict this one — the next thread then built a second, correctly, and the test failed
+/// (1 run in 100 of the core catalog tests at 16 threads beside the engine suite).
 #[test]
 fn concurrent_misses_load_one_snapshot() {
     let dir = tempfile::tempdir().expect("tmp");
@@ -182,14 +190,16 @@ fn concurrent_misses_load_one_snapshot() {
             .expect("embed");
     }
     drop(c);
+    let cache = SnapshotCache::private();
 
     let snapshots: Vec<std::sync::Arc<EmbeddingSnapshot>> = std::thread::scope(|s| {
         let handles: Vec<_> = (0..4)
             .map(|_| {
                 let path = path.clone();
+                let cache = &cache;
                 s.spawn(move || {
                     let cat = Catalog::open(&path).expect("open");
-                    cat.embedding_snapshot("m").expect("snapshot")
+                    cat.embedding_snapshot_in(cache, "m").expect("snapshot")
                 })
             })
             .collect();
@@ -205,7 +215,10 @@ fn concurrent_misses_load_one_snapshot() {
         "four concurrent misses built more than one snapshot"
     );
     assert_eq!(snapshots[0].len(), 3);
-    // The cache is process-wide and this database is one key in it.
+    // The process-wide cache is the same code over a shared set: this database becomes one key
+    // in it.
+    let cat = Catalog::open(&path).expect("open");
+    cat.embedding_snapshot("m").expect("snapshot");
     assert!(resident_snapshot_count() >= 1);
 }
 
@@ -310,6 +323,10 @@ fn a_read_with_its_own_transaction_joins_a_consistent_one() {
 /// Eligibility stays exact all along: an asset taken out of the library leaves the results at
 /// once, stale vectors or not. Without a bound — the default — every write is seen by the next
 /// query.
+///
+/// No wall-clock race (KANBAN R16): inside the bound it is an hour, which no write outlasts; then
+/// the bound is cut to a millisecond, which the snapshot is already older than. (It was 400 ms
+/// across a vector write, which a loaded machine can outlast.) And a cache of its own, as above.
 #[test]
 fn a_rebuild_bound_serves_the_last_snapshot_until_it_has_passed() {
     let dir = tempfile::tempdir().expect("tmp");
@@ -322,14 +339,16 @@ fn a_rebuild_bound_serves_the_last_snapshot_until_it_has_passed() {
     c.upsert_embedding(a, "m", "image", None, None, &[1.0, 0.0])
         .expect("a");
     let reader = Catalog::open_reader(&dir.path().join("catalog.db")).expect("reader");
-    let bound = std::time::Duration::from_millis(400);
-    reader.bound_snapshot_rebuilds(bound);
+    let cache = SnapshotCache::private();
+    reader.bound_snapshot_rebuilds_in(&cache, std::time::Duration::from_secs(3600));
 
-    let first = reader.embedding_snapshot("m").expect("snapshot");
+    let first = reader.embedding_snapshot_in(&cache, "m").expect("snapshot");
     assert_eq!(first.len(), 1);
     c.upsert_embedding(b, "m", "image", None, None, &[0.0, 1.0])
         .expect("b");
-    let served = reader.embedding_snapshot("m").expect("inside the bound");
+    let served = reader
+        .embedding_snapshot_in(&cache, "m")
+        .expect("inside the bound");
     assert!(
         std::sync::Arc::ptr_eq(&first, &served),
         "rebuilt inside the bound"
@@ -347,15 +366,25 @@ fn a_rebuild_bound_serves_the_last_snapshot_until_it_has_passed() {
         "a removed asset was ranked from a stale snapshot"
     );
 
-    std::thread::sleep(bound + std::time::Duration::from_millis(50));
-    let after = reader.embedding_snapshot("m").expect("after the bound");
+    let bound = std::time::Duration::from_millis(1);
+    std::thread::sleep(bound * 5);
+    reader.bound_snapshot_rebuilds_in(&cache, bound);
+    let after = reader
+        .embedding_snapshot_in(&cache, "m")
+        .expect("after the bound");
     assert_eq!(after.len(), 2, "the first query after the bound rebuilds");
     assert!(after.generation > first.generation);
 
     // Taken off: the next write is seen by the next query.
-    reader.bound_snapshot_rebuilds(std::time::Duration::ZERO);
+    reader.bound_snapshot_rebuilds_in(&cache, std::time::Duration::ZERO);
     let d = asset(&mut c, src, "d.png", "image");
     c.upsert_embedding(d, "m", "image", None, None, &[1.0, 1.0])
         .expect("d");
-    assert_eq!(reader.embedding_snapshot("m").expect("fresh").len(), 3);
+    assert_eq!(
+        reader
+            .embedding_snapshot_in(&cache, "m")
+            .expect("fresh")
+            .len(),
+        3
+    );
 }

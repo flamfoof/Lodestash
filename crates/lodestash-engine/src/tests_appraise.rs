@@ -373,7 +373,9 @@ fn the_appraise_focus_puts_what_is_on_screen_first() {
 
     // A clip's tags are scored off its vector (ADR-0043), so the first slice the focus orders is
     // the embed slice: eight clips, each a decode and a 10 s log-mel — measured 5.2 s for the
-    // slice in a debug build. Declared over the 5 s rule: at most 20 s.
+    // slice in a debug build, ~1 s since the log-mel sums each mel band over its own bins
+    // (KANBAN R16; beside two other test loops it had taken up to ~19 s). Declared over the 5 s
+    // rule: at most 20 s, for a machine that busy.
     let embedded = || -> Vec<i64> {
         let r = reader(&cfg);
         names
@@ -424,8 +426,14 @@ fn the_appraise_focus_puts_what_is_on_screen_first() {
 /// stores what it finished, and from then on the lane takes at most one small slice per turn,
 /// one turn in four quiet seconds.
 ///
-/// Every wait is declared: the brisk lane's first vectors (at most four seconds, `eventually`)
-/// and the two looks after someone asks (half a second, then two more).
+/// Every wait is declared: the brisk lane's first slice (at most 20 s), its next one (at most
+/// 10 s after it), and the two looks after someone asks (half a second, then two more).
+///
+/// Hurrying is told by what lands, not by how soon (KANBAN R16): a slice larger than a polite
+/// one (8), then another inside a time a polite lane cannot reach. "40 vectors in 4 s" was both
+/// at once, and a loaded machine stretched two brisk slices past it (4 engine-suite runs in 11
+/// beside two other test loops): the first brisk turn waits out the polite second it was in, then
+/// its turn on the writer, before its slice lands — 1.7 s quiet, up to 2.5 s beside one suite.
 #[test]
 fn the_idle_lane_hurries_while_nobody_asks_and_backs_off_when_someone_does() {
     use crate::appraise::testkit::slow_siglip;
@@ -455,9 +463,24 @@ fn the_idle_lane_hurries_while_nobody_asks_and_backs_off_when_someone_does() {
         .expect("count") as usize
     };
 
-    // Nobody: the lane hurries. Polite, it would store eight in its first four seconds.
+    // Nobody: the lane hurries. Polite, it stores a slice of eight in a turn every four seconds:
+    // no single step of the count is more than eight, and four more turns (twelve seconds at
+    // least) come before it has stored another 32.
     engine.activity().set_quiet_after(Duration::ZERO);
-    eventually("the brisk lane's vectors", || vectors() >= 40);
+    let brisk_slice = |bound: Duration, what: &str| {
+        let mut last = vectors();
+        eventually_within(what, bound, || {
+            let now = vectors();
+            let step = now - last;
+            last = now;
+            step > 8
+        });
+    };
+    brisk_slice(Duration::from_secs(20), "a slice larger than a polite one");
+    brisk_slice(
+        Duration::from_secs(10),
+        "the next brisk slice, sooner than four polite turns",
+    );
 
     // Someone asks something.
     engine.activity().set_quiet_after(Duration::from_secs(3600));

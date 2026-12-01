@@ -78,6 +78,33 @@ fn mel_filterbank() -> Vec<Vec<f64>> {
     fb
 }
 
+/// One mel filter as the FFT bins it covers: a triangle is zero outside a few dozen of the 513
+/// bins, and a frame's energy in the band is the sum over those alone.
+struct Band {
+    /// The first bin with a non-zero weight.
+    start: usize,
+    /// The weights from `start` to the last non-zero one.
+    weights: Vec<f64>,
+}
+
+/// [`mel_filterbank`] without its zeros. Summing a whole row did ~32 times the multiplications
+/// for the same energy: ~0.5 s of a clip's 0.6 s in a debug build — what stretched the audio
+/// stage's test slices past their bounds on a loaded machine (KANBAN R16). The terms skipped are
+/// all `+ 0.0`, which move no bit of the result: the spectrogram is the dense one exactly (tested).
+fn mel_bands() -> Vec<Band> {
+    mel_filterbank()
+        .into_iter()
+        .map(|row| {
+            let start = row.iter().position(|&w| w != 0.0).unwrap_or(0);
+            let end = row.iter().rposition(|&w| w != 0.0).map_or(start, |e| e + 1);
+            Band {
+                start,
+                weights: row[start..end].to_vec(),
+            }
+        })
+        .collect()
+}
+
 /// Periodic Hann (`window_function(..., periodic=True)`): divides by N, not N-1.
 fn hann(n: usize) -> Vec<f64> {
     (0..n)
@@ -163,7 +190,7 @@ fn prepare(samples: &[f32]) -> Vec<f64> {
 pub fn log_mel_spectrogram(samples: &[f32]) -> (usize, Vec<f32>) {
     let w = prepare(samples);
     let window = hann(N_FFT);
-    let fb = mel_filterbank();
+    let bands = mel_bands();
     let frames = 1 + (w.len() - N_FFT) / HOP;
 
     let mut out = vec![0.0f32; frames * N_MELS];
@@ -182,8 +209,13 @@ pub fn log_mel_spectrogram(samples: &[f32]) -> (usize, Vec<f32>) {
         for (k, p) in power.iter_mut().enumerate() {
             *p = re[k] * re[k] + im[k] * im[k];
         }
-        for (m, filt) in fb.iter().enumerate() {
-            let e: f64 = filt.iter().zip(&power).map(|(a, b)| a * b).sum();
+        for (m, band) in bands.iter().enumerate() {
+            let e: f64 = band
+                .weights
+                .iter()
+                .zip(&power[band.start..])
+                .map(|(a, b)| a * b)
+                .sum();
             // power_to_db: clamp then 10*log10 (reference=1.0, no db_range clipping).
             out[t * N_MELS + m] = (10.0 * e.max(MIN_POWER).log10()) as f32;
         }
@@ -316,5 +348,58 @@ mod tests {
             quiet.iter().all(|x| x.is_finite()),
             "silence produced non-finite dB"
         );
+    }
+
+    /// The banded sum is the whole-row sum it replaced, to the bit: the dense filterbank run here
+    /// over the same frames must give the same `f32`s for a tone, noise-like content, a clip
+    /// shorter than a frame's hop and silence (KANBAN R16).
+    #[test]
+    fn the_banded_filterbank_gives_the_dense_spectrogram_exactly() {
+        fn dense(samples: &[f32]) -> Vec<f32> {
+            let w = prepare(samples);
+            let (window, fb) = (hann(N_FFT), mel_filterbank());
+            let frames = 1 + (w.len() - N_FFT) / HOP;
+            let mut out = vec![0.0f32; frames * N_MELS];
+            let (mut re, mut im) = (vec![0.0f64; N_FFT], vec![0.0f64; N_FFT]);
+            for t in 0..frames {
+                for i in 0..N_FFT {
+                    re[i] = w[t * HOP + i] * window[i];
+                    im[i] = 0.0;
+                }
+                fft(&mut re, &mut im);
+                let power: Vec<f64> = (0..N_FREQ_BINS)
+                    .map(|k| re[k] * re[k] + im[k] * im[k])
+                    .collect();
+                for (m, filt) in fb.iter().enumerate() {
+                    let e: f64 = filt.iter().zip(&power).map(|(a, b)| a * b).sum();
+                    out[t * N_MELS + m] = (10.0 * e.max(MIN_POWER).log10()) as f32;
+                }
+            }
+            out
+        }
+        let tone: Vec<f32> = (0..30_000).map(|i| (i as f32 * 0.07).sin() * 0.4).collect();
+        let rough: Vec<f32> = (0..30_000u32)
+            .map(|i| (i.wrapping_mul(2_654_435_761) >> 16) as f32 / 65_536.0 - 0.5)
+            .collect();
+        let short: Vec<f32> = (0..300).map(|i| (i as f32 * 0.3).cos()).collect();
+        for (name, samples) in [
+            ("tone", tone),
+            ("rough", rough),
+            ("short", short),
+            ("silence", vec![0.0; 4800]),
+        ] {
+            let (_, banded) = log_mel_spectrogram(&samples);
+            let want = dense(&samples);
+            assert!(
+                banded
+                    .iter()
+                    .map(|x| x.to_bits())
+                    .eq(want.iter().map(|x| x.to_bits())),
+                "{name}: the banded spectrogram differs from the dense one"
+            );
+        }
+        // And the bands are narrow: what makes it cheaper.
+        let covered: usize = mel_bands().iter().map(|b| b.weights.len()).sum();
+        assert!(covered * 8 < N_MELS * N_FREQ_BINS, "{covered} weights");
     }
 }
