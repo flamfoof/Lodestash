@@ -10,6 +10,12 @@
 
 ## §1 Batch undo holds to the originals fence
 
+> **Amended 2026-12-01 by [ADR-0046](../../decisions/ADR-0046-undo-and-overwrite-keep-what-you-changed.md)** (card R20):
+> past this fence, undo no longer deletes — it sends a copy to the recycle bin, and only one still
+> exactly as the run wrote it (M44's fingerprint); a changed copy, one recorded before M44 and one
+> on a volume with no bin are kept with their records. The "Every place the engine removes a file"
+> table below is as it was on 2026-11-30.
+
 **Governing docs:** ENGINE-API §2 (`undo_import`, `undo_export`, the export sandbox) and
 §5.4–§5.6; DATA-MODEL §9 and §9.1; UI-SPEC §16.1; the non-destructive invariant.
 

@@ -34,6 +34,7 @@ pub mod throughput;
 pub mod thumbs;
 pub mod types;
 pub mod writer;
+pub mod written;
 
 pub use about::AppShell;
 pub use changes::{ChangedEvent, Origin};

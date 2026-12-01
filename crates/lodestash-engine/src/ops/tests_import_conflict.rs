@@ -93,6 +93,9 @@ fn world(root: &Path) -> World {
             dest_path: dest.into(),
             unity_guid: None,
             with_deps: false,
+            // What an earlier import wrote (M44): `OLD`, which is what is there.
+            written: Some(crate::written::of_bytes(OLD.as_bytes())),
+            meta_written: None,
         };
         c.record_imports(
             pid,
@@ -354,6 +357,53 @@ fn overwrite_replaces_only_lodestash_copies() {
     );
 }
 
+/// R20 (ADR-0046): a copy changed since Lodestash wrote it — edited in Unity, or the person's own
+/// file now at that name — is never replaced: it is left with `skipped_existing`, never offered to
+/// the plugin, and its bytes and record stay. A record from before M44 (no fingerprint) is left the
+/// same way.
+#[test]
+fn overwrite_never_replaces_a_copy_changed_since_it_was_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = world(dir.path());
+    fs::write(
+        w.project.join("Assets/Lodestash/kept.png"),
+        "edited in Unity",
+    )
+    .unwrap();
+    let answer = w
+        .engine
+        .import_to_project(&UI, ask(&[w.kept, w.fresh], ExistingChoice::Overwrite))
+        .unwrap();
+    let ImportAnswer::Started(s) = &answer else {
+        panic!("a job: {answer:?}")
+    };
+    assert!(s.overwriting.is_empty(), "{answer:?}");
+    assert_eq!(s.skipped_existing, vec![w.kept], "left, as with skip");
+    let req = polled(&w);
+    assert!(req.replace.is_empty(), "nothing the plugin may write over");
+    assert!(!req.assets.iter().any(|a| a.id == w.kept));
+    assert_eq!(read(&w, "Assets/Lodestash/kept.png"), "edited in Unity");
+
+    // As written again, but recorded before M44: nothing shows it unchanged, so it is left too.
+    fs::write(w.project.join("Assets/Lodestash/kept.png"), OLD).unwrap();
+    rusqlite::Connection::open(&w.cfg.catalog)
+        .unwrap()
+        .execute(
+            "UPDATE import_record SET written_size = NULL, written_hash = NULL WHERE asset_id = ?1",
+            [w.kept],
+        )
+        .unwrap();
+    let again = w
+        .engine
+        .import_to_project(&UI, ask(&[w.kept], ExistingChoice::Overwrite))
+        .unwrap();
+    assert!(
+        matches!(&again, ImportAnswer::Skipped(s) if s.imported_existing == vec![w.kept]),
+        "{again:?}"
+    );
+    assert_eq!(read(&w, "Assets/Lodestash/kept.png"), OLD);
+}
+
 #[test]
 fn overwrite_with_nothing_safe_to_replace_is_nothing_to_do() {
     let dir = tempfile::tempdir().unwrap();
@@ -597,6 +647,8 @@ fn batch_undo_does_not_follow_a_link_into_a_library_root() {
                 dest_path: "Assets/Linked/shared.png".into(),
                 unity_guid: None,
                 with_deps: false,
+                written: None,
+                meta_written: None,
             }],
             "linked",
         )

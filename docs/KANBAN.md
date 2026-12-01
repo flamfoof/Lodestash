@@ -969,10 +969,20 @@ agent ticks its own card, and no two batches in a wave share a file.
   1,238 anchors); nothing to fix. R14's Read-only and own-token path ran on the release over
   `--http`; its stdio side and R18's lane following the switch are the Rust tests', not the
   release gate's.*
-- [ ] **R20** Import undo, export undo and Overwrite never destroy a file the person changed
+- [x] **R20** Import undo, export undo and Overwrite never destroy a file the person changed
   ([pre-release review](reviews/2026-12-01-pre-release-review.md) S1): records keep no size or hash,
   undo `remove_file`s whatever is at the recorded path and Overwrite replaces it — so an edited copy,
-  or the person's own file now at that name, is lost outside the Recycle Bin
+  or the person's own file now at that name, is lost outside the Recycle Bin *(as built 2026-12-01,
+  [plan](superpowers/plans/2026-12-01-r20-undo-keeps-changes.md),
+  [ADR-0046](decisions/ADR-0046-undo-and-overwrite-keep-what-you-changed.md)): M44 records each
+  written file's length and BLAKE3 (a Level 1 copy and its carried `.meta`, an export copy, an
+  acked file where it landed); undo removes only a file that still matches, to Delete's recycle
+  bin, its `.meta` with it, and keeps a changed one, one recorded before M44 and one on a drive
+  with no bin — records and all — counted in `UndoneBatch.kept_changed` / `kept_unverified` /
+  `kept_no_bin`; Overwrite replaces only a matching copy (judged at kick-off and again just
+  before the rename, which stays a rename — recycling first would empty the name and let Unity
+  drop the `.meta`'s GUID). Not done: an export still writes over a same-named file in its
+  folder — a card of its own.*
 - [ ] **R21** Agent writes behave as the guide says (pre-release review S2, S3): `add_tag` is an
   ungated agent write under an upgraded profile's `open` vocabulary, and an agent's
   `identify_asset` can start a billed cloud tagging run with no approval

@@ -589,14 +589,16 @@ fn undo_removes_the_meta_it_wrote() {
 }
 
 /// Overwrite replaces the file and keeps the `.meta` the project has (Unity's, with whatever the
-/// person changed in it) — no `.meta` is written over it — and records that GUID.
+/// person changed in it) — no `.meta` is written over it — and records that GUID. The copy itself
+/// is as Lodestash wrote it (an edited one is never replaced, ADR-0046); the library's file was
+/// updated since. A changed `.meta` alone does not stop it: the `.meta` follows its file.
 #[test]
 fn overwrite_keeps_the_existing_meta() {
     let dir = tempfile::tempdir().unwrap();
     let w = world(dir.path());
     let first = w.imported(&["BoulderTex"], false, ExistingChoice::Skip);
     assert_eq!(first["result"]["guids_kept"], 1, "{first}");
-    fs::write(w.project.join("Assets/Lodestash/BoulderTex.png"), "edited").unwrap();
+    fs::write(w.lib.join("BoulderTex.png"), "png bytes, updated").unwrap();
     let edited = meta(
         &g(TEX),
         "TextureImporter",
@@ -617,7 +619,7 @@ fn overwrite_keeps_the_existing_meta() {
     );
     assert_eq!(
         w.file("Assets/Lodestash/BoulderTex.png").as_deref(),
-        Some("png bytes")
+        Some("png bytes, updated")
     );
     assert_eq!(
         w.file("Assets/Lodestash/BoulderTex.png.meta"),

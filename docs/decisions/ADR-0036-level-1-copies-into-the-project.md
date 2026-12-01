@@ -3,7 +3,10 @@
 - **Status:** accepted (owner away; the recommended option, 2026-11-30), card **V2-B1** —
   [plan](../superpowers/plans/2026-11-30-v2-level1-bridge.md). **Point 4's "No `.meta` is
   written" is superseded by [ADR-0040](ADR-0040-level-1-carries-each-files-meta.md)** (card R2):
-  each new file now brings its own `.meta` when its GUID is free in the project.
+  each new file now brings its own `.meta` when its GUID is free in the project. **Points 3 and 4
+  are amended by [ADR-0046](ADR-0046-undo-and-overwrite-keep-what-you-changed.md)** (card R20): a record also keeps what was
+  written (M44), an overwrite replaces only a copy still as written, and undo sends only such a
+  copy to the recycle bin.
 - **Supersedes:** the rule "the engine writes no file into a Unity project itself — the plugin
   does" ([tray conflict plan](../superpowers/plans/2026-11-30-v2-tray-conflict.md) §1,
   [undo fence plan](../superpowers/plans/2026-11-30-v2-undo-fence.md) §1)

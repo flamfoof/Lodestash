@@ -569,6 +569,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (41, MIGRATION_41_NAME_KEY),
     (42, MIGRATION_42_TAG_REVIEWS),
     (43, MIGRATION_43_ENTRY_MEASURES),
+    (44, MIGRATION_44_WRITTEN_FINGERPRINTS),
 ];
 
 /// The data steps written in Rust, by version: each runs after its version's SQL, inside the same
@@ -581,7 +582,7 @@ type DataStep = fn(&Connection) -> Result<()>;
 
 /// The schema version this build writes and reads: the last migration's number. A reader refuses
 /// any other ([`Catalog::open_reader`]); a test pins it to the migration list.
-pub const SCHEMA_VERSION: u32 = 43;
+pub const SCHEMA_VERSION: u32 = 44;
 
 /// Columns a catalog at or past a version must have, as `(version, table, column, definition)`,
 /// the definition exactly as that version's step declares it. `user_version` alone cannot prove a
@@ -617,6 +618,14 @@ const EXPECTED_COLUMNS: &[(u32, &str, &str, &str)] = &[
     (43, "package_entry", "width_px", "INTEGER"),
     (43, "package_entry", "height_px", "INTEGER"),
     (43, "package_entry", "duration_ms", "INTEGER"),
+    // A re-added fingerprint is NULL, which is what a record from before M44 is: kept by undo,
+    // never replaced by an overwrite (ADR-0046).
+    (44, "import_record", "written_size", "INTEGER"),
+    (44, "import_record", "written_hash", "TEXT"),
+    (44, "import_record", "meta_size", "INTEGER"),
+    (44, "import_record", "meta_hash", "TEXT"),
+    (44, "export_record", "written_size", "INTEGER"),
+    (44, "export_record", "written_hash", "TEXT"),
 ];
 
 /// Tables a catalog at or past a version must have, as `(version, table, that version's step)` —
@@ -3066,6 +3075,23 @@ ALTER TABLE asset ADD COLUMN name_key TEXT;
 CREATE INDEX idx_asset_name_key ON asset(name_key);
 ";
 
+/// M44 — what Lodestash wrote, so undo and Overwrite can tell its unchanged copy from a file the
+/// person changed (KANBAN R20, ADR-0046; DATA-MODEL §9, §9.1, §13).
+///
+/// `written_size` / `written_hash` are the length and BLAKE3 (hex) of the file a Level 1 copy or
+/// an export wrote, or of what was at `dest_path` when the plugin acked; `meta_size` / `meta_hash`
+/// those of the `.meta` a Level 1 copy carried beside it (ADR-0040). `NULL` is not recorded: every
+/// row from before this step, which undo keeps and Overwrite leaves, since nothing can show the
+/// file is still Lodestash's own. Columns only: no row changes.
+const MIGRATION_44_WRITTEN_FINGERPRINTS: &str = "
+ALTER TABLE import_record ADD COLUMN written_size INTEGER;
+ALTER TABLE import_record ADD COLUMN written_hash TEXT;
+ALTER TABLE import_record ADD COLUMN meta_size    INTEGER;
+ALTER TABLE import_record ADD COLUMN meta_hash    TEXT;
+ALTER TABLE export_record ADD COLUMN written_size INTEGER;
+ALTER TABLE export_record ADD COLUMN written_hash TEXT;
+";
+
 /// M43 — a pack entry's picture size and sound length, read off its own payload (v2 designs 8;
 /// DATA-MODEL §7, §13).
 ///
@@ -3525,6 +3551,46 @@ pub struct ImportSpec {
     /// GUID Unity assigned; `None` until a plugin ack refines it (ENGINE-API §5.3).
     pub unity_guid: Option<String>,
     pub with_deps: bool,
+    /// What Lodestash wrote at `dest_path` (M44): the Level 1 copy's bytes, or what was there when
+    /// the plugin acked. `None` — a record from before M44 — is never removed by undo nor replaced
+    /// by an overwrite: nothing can show the file is unchanged (ADR-0046).
+    #[serde(default)]
+    pub written: Option<Fingerprint>,
+    /// The `.meta` Lodestash wrote beside it (M44, ADR-0040's carried `.meta`); `None` when it
+    /// wrote none. Recorded, not judged: the `.meta` follows its file's verdict (ADR-0046).
+    #[serde(default)]
+    pub meta_written: Option<Fingerprint>,
+}
+
+/// What Lodestash wrote at a path (DATA-MODEL §9, M44; ADR-0046): its length and the BLAKE3 of its
+/// bytes, hex — the catalog's content hash (§5). Undo removes, and an overwrite replaces, only a
+/// file that still has both; anything else is a file the person changed, and is kept.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Fingerprint {
+    pub size: u64,
+    pub blake3: String,
+}
+
+impl Fingerprint {
+    /// The fingerprint two nullable columns hold: both, or none.
+    fn from_columns(size: Option<i64>, blake3: Option<String>) -> Option<Self> {
+        match (size, blake3) {
+            (Some(size), Some(blake3)) if size >= 0 => Some(Self {
+                size: size as u64,
+                blake3,
+            }),
+            _ => None,
+        }
+    }
+}
+
+/// One file an import or export run recorded, as undo reads it back: where (`place` is
+/// `(project_path, dest_path)` for an import, `(dest_path, file_name)` for an export) and what was
+/// written there (`None`: recorded before M44).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordedFile {
+    pub place: (String, String),
+    pub written: Option<Fingerprint>,
 }
 
 /// What [`Catalog::record_imports`] did with one spec — the `UNIQUE(asset_id, project_id)`
@@ -4876,24 +4942,35 @@ impl Catalog {
     /// an export skips in-pack and unreachable picks, and a cancelled run stops part-way. Undo
     /// deletes files, so a record of files that were never written would be a record that points
     /// undo at someone else's.
+    ///
+    /// Each file carries what was written (M44): undo removes only a file that still matches it.
     pub fn record_exports(
         &self,
         batch_id: &str,
         dest_path: &str,
-        files: &[(Option<i64>, String)],
+        files: &[(Option<i64>, String, Option<Fingerprint>)],
     ) -> Result<usize> {
         let now = unix_now();
         let mut stmt = self
             .conn
             .prepare(
-                "INSERT INTO export_record (batch_id, asset_id, dest_path, file_name, exported_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO export_record
+                     (batch_id, asset_id, dest_path, file_name, exported_at, written_size, written_hash)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             )
             .map_err(|e| CoreError::Catalog(format!("export record prep: {e}")))?;
         let mut n = 0usize;
-        for (asset_id, name) in files {
-            stmt.execute(params![batch_id, asset_id, dest_path, name, now])
-                .map_err(|e| CoreError::Catalog(format!("export record insert: {e}")))?;
+        for (asset_id, name, written) in files {
+            stmt.execute(params![
+                batch_id,
+                asset_id,
+                dest_path,
+                name,
+                now,
+                written.as_ref().map(|w| w.size as i64),
+                written.as_ref().map(|w| w.blake3.as_str()),
+            ])
+            .map_err(|e| CoreError::Catalog(format!("export record insert: {e}")))?;
             n += 1;
         }
         Ok(n)
@@ -4933,6 +5010,27 @@ impl Catalog {
             .map_err(|e| CoreError::Catalog(format!("export files prep: {e}")))?;
         let rows = stmt
             .query_map(params![batch_id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(|e| CoreError::Catalog(format!("export files query: {e}")))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| CoreError::Catalog(format!("export files row: {e}")))
+    }
+
+    /// [`Self::export_batch_files`] with what each file was when written (M44) — what undo judges.
+    pub fn export_batch_written(&self, batch_id: &str) -> Result<Vec<RecordedFile>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT dest_path, file_name, written_size, written_hash
+                   FROM export_record WHERE batch_id = ?1",
+            )
+            .map_err(|e| CoreError::Catalog(format!("export files prep: {e}")))?;
+        let rows = stmt
+            .query_map(params![batch_id], |r| {
+                Ok(RecordedFile {
+                    place: (r.get(0)?, r.get(1)?),
+                    written: Fingerprint::from_columns(r.get(2)?, r.get(3)?),
+                })
+            })
             .map_err(|e| CoreError::Catalog(format!("export files query: {e}")))?;
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|e| CoreError::Catalog(format!("export files row: {e}")))
@@ -5019,6 +5117,29 @@ impl Catalog {
             .map_err(|e| CoreError::Catalog(format!("import files prep: {e}")))?;
         let rows = stmt
             .query_map(params![batch_id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(|e| CoreError::Catalog(format!("import files query: {e}")))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| CoreError::Catalog(format!("import files row: {e}")))
+    }
+
+    /// [`Self::import_batch_files`] with what each file was when written (M44) — what undo judges.
+    pub fn import_batch_written(&self, batch_id: &str) -> Result<Vec<RecordedFile>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT p.project_path, ir.dest_path, ir.written_size, ir.written_hash
+                   FROM import_record ir
+                   JOIN project p ON p.id = ir.project_id
+                  WHERE ir.batch_id = ?1",
+            )
+            .map_err(|e| CoreError::Catalog(format!("import files prep: {e}")))?;
+        let rows = stmt
+            .query_map(params![batch_id], |r| {
+                Ok(RecordedFile {
+                    place: (r.get(0)?, r.get(1)?),
+                    written: Fingerprint::from_columns(r.get(2)?, r.get(3)?),
+                })
+            })
             .map_err(|e| CoreError::Catalog(format!("import files query: {e}")))?;
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|e| CoreError::Catalog(format!("import files row: {e}")))
@@ -5368,6 +5489,35 @@ impl Catalog {
         Ok(out)
     }
 
+    /// [`Self::project_import_paths`] with what was written at each path (M44) — what an overwrite
+    /// judges before it replaces a copy (ENGINE-API §5.4).
+    pub fn project_import_written(
+        &self,
+        asset_ids: &[i64],
+        project_id: i64,
+    ) -> Result<Vec<(i64, String, Option<Fingerprint>)>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT dest_path, written_size, written_hash FROM import_record
+                  WHERE asset_id = ?1 AND project_id = ?2",
+            )
+            .map_err(|e| CoreError::Catalog(format!("import records prepare: {e}")))?;
+        let mut out = Vec::new();
+        for &aid in asset_ids {
+            let row: Option<(String, Option<i64>, Option<String>)> = stmt
+                .query_row(params![aid, project_id], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                })
+                .optional()
+                .map_err(|e| CoreError::Catalog(format!("import records query: {e}")))?;
+            if let Some((dest, size, hash)) = row {
+                out.push((aid, dest, Fingerprint::from_columns(size, hash)));
+            }
+        }
+        Ok(out)
+    }
+
     /// Write the durable `import_record` per asset (ENGINE-API §5.3, the ack outcome). The
     /// `UNIQUE(asset_id, project_id)` dup-guard (DATA-MODEL §9) is enforced by `ON CONFLICT … DO
     /// NOTHING`: a second import of the same asset into the same project is reported
@@ -5414,20 +5564,26 @@ impl Catalog {
             let sql = if replace.contains(&s.asset_id) {
                 "INSERT INTO import_record
                      (asset_id, project_id, source_package_id, dest_path, unity_guid,
-                      with_deps, imported_at, batch_id)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                      with_deps, imported_at, batch_id,
+                      written_size, written_hash, meta_size, meta_hash)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
                  ON CONFLICT(asset_id, project_id) DO UPDATE SET
                      source_package_id = excluded.source_package_id,
                      dest_path = excluded.dest_path,
                      unity_guid = excluded.unity_guid,
                      with_deps = excluded.with_deps,
                      imported_at = excluded.imported_at,
-                     batch_id = excluded.batch_id"
+                     batch_id = excluded.batch_id,
+                     written_size = excluded.written_size,
+                     written_hash = excluded.written_hash,
+                     meta_size = excluded.meta_size,
+                     meta_hash = excluded.meta_hash"
             } else {
                 "INSERT INTO import_record
                      (asset_id, project_id, source_package_id, dest_path, unity_guid,
-                      with_deps, imported_at, batch_id)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                      with_deps, imported_at, batch_id,
+                      written_size, written_hash, meta_size, meta_hash)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
                  ON CONFLICT(asset_id, project_id) DO NOTHING"
             };
             let changed = self
@@ -5443,6 +5599,10 @@ impl Catalog {
                         s.with_deps as i64,
                         now,
                         batch_id,
+                        s.written.as_ref().map(|w| w.size as i64),
+                        s.written.as_ref().map(|w| w.blake3.as_str()),
+                        s.meta_written.as_ref().map(|w| w.size as i64),
+                        s.meta_written.as_ref().map(|w| w.blake3.as_str()),
                     ],
                 )
                 .map_err(|e| CoreError::Catalog(format!("import_record insert: {e}")))?;

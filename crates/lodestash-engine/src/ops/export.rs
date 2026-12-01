@@ -62,13 +62,14 @@ fn sandbox_err(e: SandboxError) -> ApiError {
 }
 
 /// Copy `files` into `dest`, one unit of progress each, stopping (leaving what it wrote) when the
-/// job is cancelled. Returns the names **actually written** — the export history records what an
-/// undo would have to delete, and a cancelled run wrote fewer than it was asked for.
+/// job is cancelled. Returns the names **actually written**, each with what was written (M44) —
+/// the export history records what an undo would have to remove, and only while it is unchanged
+/// (ADR-0046); a cancelled run wrote fewer than it was asked for.
 pub(crate) fn copy_files(
     files: &[(PathBuf, String)],
     dest: &Path,
     job: &Job,
-) -> std::io::Result<Vec<String>> {
+) -> std::io::Result<Vec<(String, Option<crate::written::Fingerprint>)>> {
     std::fs::create_dir_all(dest)?;
     job.set_total(files.len() as u64);
     let mut written = Vec::with_capacity(files.len());
@@ -77,8 +78,11 @@ pub(crate) fn copy_files(
             break;
         }
         // ponytail: name collisions overwrite; add a suffix if two same-named picks become common.
-        std::fs::copy(src, dest.join(name))?;
-        written.push(name.clone());
+        let to = dest.join(name);
+        std::fs::copy(src, &to)?;
+        // Read back from where it landed: what is on disk is what undo will judge. A copy that
+        // cannot be read back is recorded without one, and undo then keeps it.
+        written.push((name.clone(), crate::written::of_regular_file(&to)));
         job.advance();
     }
     Ok(written)
@@ -202,9 +206,9 @@ impl Engine {
         // Export history (FEATURES §7.6), from what was **written**, for the agent plane too. A
         // failure to record is not a failure to export: the files exist either way.
         if !names.is_empty() {
-            let files: Vec<(Option<i64>, String)> = names
+            let files: Vec<(Option<i64>, String, Option<crate::written::Fingerprint>)> = names
                 .iter()
-                .map(|n| (owner.get(n).copied(), n.clone()))
+                .map(|(n, fp)| (owner.get(n).copied(), n.clone(), fp.clone()))
                 .collect();
             let recorded = self.writer().run_as(
                 Op::RecordExports {

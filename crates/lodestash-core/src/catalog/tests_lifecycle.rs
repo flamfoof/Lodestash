@@ -1199,15 +1199,15 @@ fn a_current_catalog_without_m40s_and_m41s_columns_is_repaired_on_open() {
              VALUES ('u', (SELECT id FROM import_source LIMIT 1), 'P', 'C:/p.unitypackage');
              INSERT INTO package_entry (package_id, guid, pathname, tar_offset, size_bytes)
              VALUES ((SELECT id FROM package), 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'Assets/T.png', 512, 9);
-             PRAGMA user_version = 43;",
+             PRAGMA user_version = 44;",
         )
-        .expect("v43 without M40, M41, M42 or M43");
+        .expect("v44 without M40, M41, M42, M43 or M44");
     }
     let err = Catalog::open_reader(&db)
         .err()
         .expect("a reader must refuse a catalog missing columns");
     assert!(
-        matches!(err, CoreError::SchemaIncomplete { version: 43, .. }),
+        matches!(err, CoreError::SchemaIncomplete { version: 44, .. }),
         "{err}"
     );
     assert!(
@@ -1342,13 +1342,13 @@ fn a_current_catalog_without_m42s_table_is_repaired_on_open() {
     file_catalog_at(&db, 41);
     Connection::open(&db)
         .expect("raw")
-        .execute_batch("PRAGMA user_version = 43;")
-        .expect("v43 without M42 or M43");
+        .execute_batch("PRAGMA user_version = 44;")
+        .expect("v44 without M42, M43 or M44");
     let err = Catalog::open_reader(&db)
         .err()
         .expect("a reader must refuse a catalog missing a table");
     assert!(
-        matches!(err, CoreError::SchemaIncomplete { version: 43, .. }),
+        matches!(err, CoreError::SchemaIncomplete { version: 44, .. }),
         "{err}"
     );
     assert!(
@@ -1359,4 +1359,164 @@ fn a_current_catalog_without_m42s_table_is_repaired_on_open() {
     assert!(backups(&db).is_empty(), "a repair takes no backup");
     let reader = Catalog::open_reader(&db).expect("a repaired catalog reads");
     assert!(reader.tag_reviews(1).expect("reviews").is_empty());
+}
+
+/// A catalog stopped at M43 with two assets, a project, and an import and an export recorded the
+/// way a v43 build stored them — asset 1 imported, asset 2 not.
+fn records_before_m44(db: &Path) {
+    {
+        let conn = Connection::open(db).expect("open");
+        configure_connection(&conn).expect("pragmas");
+        let mut c = Catalog {
+            conn,
+            db_path: Some(db.to_path_buf()),
+            appraise_focus: AppraiseFocus::default(),
+        };
+        c.apply_migrations_up_to(43).expect("to M43");
+        c.seed_media_types().expect("media types");
+        let src = c
+            .upsert_import_source("Lib", "C:/lib", "folder")
+            .expect("library");
+        let rec = |name: &str| CrawlRecord {
+            workspace_rel: None,
+            content_hash: None,
+            rel_path: name.into(),
+            name: name.into(),
+            media_type: "image".into(),
+            size_bytes: 9,
+            mtime: 1,
+        };
+        c.record_crawl(src, None, &[rec("a.png"), rec("b.png")])
+            .expect("crawl");
+    }
+    Connection::open(db)
+        .expect("raw")
+        .execute_batch(
+            "INSERT INTO project (uuid, name, project_path) VALUES ('p', 'Game', 'C:/Game');
+             INSERT INTO import_record (asset_id, project_id, dest_path, with_deps, imported_at, batch_id)
+             VALUES ((SELECT MIN(id) FROM asset), (SELECT id FROM project),
+                     'Assets/Lodestash/a.png', 0, 1, 'imp-old');
+             INSERT INTO export_record (batch_id, dest_path, file_name, exported_at)
+             VALUES ('exp-old', 'C:/out', 'a.png', 1);",
+        )
+        .expect("records from before M44");
+}
+
+/// M44 adds what Lodestash wrote to the import and export records (ADR-0046) and changes no row:
+/// a catalog at M43 is backed up first, keeps its records — with no fingerprint, which is what
+/// undo keeps and Overwrite leaves — and a record written after it carries one, read back as
+/// written.
+#[test]
+fn m44_adds_written_fingerprints_after_a_backup_and_keeps_every_row() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let db = dir.path().join("catalog.db");
+    records_before_m44(&db);
+    let c = Catalog::open(&db).expect("migrates");
+    assert_eq!(c.schema_version().expect("version"), SCHEMA_VERSION);
+    assert_eq!(backups(&db), vec![43], "backed up before the step");
+    assert_eq!(
+        c.import_batch_written("imp-old").expect("import records"),
+        vec![RecordedFile {
+            place: ("C:/Game".into(), "Assets/Lodestash/a.png".into()),
+            written: None,
+        }],
+        "kept, and not recorded"
+    );
+    assert_eq!(
+        c.export_batch_written("exp-old").expect("export records"),
+        vec![RecordedFile {
+            place: ("C:/out".into(), "a.png".into()),
+            written: None,
+        }]
+    );
+    let fp = Fingerprint {
+        size: 3,
+        blake3: "ab".repeat(32),
+    };
+    c.record_exports(
+        "exp-new",
+        "C:/out",
+        &[(None, "b.png".into(), Some(fp.clone()))],
+    )
+    .expect("record");
+    assert_eq!(
+        c.export_batch_written("exp-new").expect("read back")[0].written,
+        Some(fp.clone())
+    );
+    let pid: i64 = c
+        .conn
+        .query_row("SELECT id FROM project", [], |r| r.get(0))
+        .expect("project");
+    c.record_imports(
+        pid,
+        &[ImportSpec {
+            asset_id: 2,
+            source_package_id: None,
+            dest_path: "Assets/Lodestash/b.png".into(),
+            unity_guid: None,
+            with_deps: false,
+            written: Some(fp.clone()),
+            meta_written: Some(Fingerprint {
+                size: 9,
+                blake3: "cd".repeat(32),
+            }),
+        }],
+        "imp-new",
+    )
+    .expect("record");
+    assert_eq!(
+        c.import_batch_written("imp-new").expect("read back")[0].written,
+        Some(fp.clone())
+    );
+    assert_eq!(
+        c.project_import_written(&[1, 2], pid).expect("by asset"),
+        vec![
+            (1, "Assets/Lodestash/a.png".to_string(), None),
+            (2, "Assets/Lodestash/b.png".to_string(), Some(fp)),
+        ]
+    );
+    let meta: (i64, String) = c
+        .conn
+        .query_row(
+            "SELECT meta_size, meta_hash FROM import_record WHERE asset_id = 2",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .expect("the carried .meta's fingerprint");
+    assert_eq!(meta, (9, "cd".repeat(32)));
+}
+
+/// A catalog whose version says it ran M44 without its columns is refused by a reader, naming
+/// them, and repaired by the writing open — no backup, every record kept, none of them recorded.
+#[test]
+fn a_current_catalog_without_m44s_columns_is_repaired_on_open() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let db = dir.path().join("catalog.db");
+    records_before_m44(&db);
+    Connection::open(&db)
+        .expect("raw")
+        .execute_batch("PRAGMA user_version = 44;")
+        .expect("v44 without M44");
+    let err = Catalog::open_reader(&db)
+        .err()
+        .expect("a reader must refuse a catalog missing columns");
+    assert!(
+        matches!(err, CoreError::SchemaIncomplete { version: 44, .. }),
+        "{err}"
+    );
+    assert!(
+        err.to_string().contains(
+            "import_record.written_size, import_record.written_hash, import_record.meta_size, \
+             import_record.meta_hash, export_record.written_size, export_record.written_hash"
+        ),
+        "the refusal names what is missing: {err}"
+    );
+    let c = Catalog::open(&db).expect("the writing open repairs it");
+    assert!(backups(&db).is_empty(), "a repair takes no backup");
+    assert_eq!(
+        c.import_batch_written("imp-old").expect("records")[0].written,
+        None
+    );
+    drop(c);
+    Catalog::open_reader(&db).expect("a repaired catalog reads");
 }

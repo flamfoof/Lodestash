@@ -2104,8 +2104,10 @@ the chip, and each row's gold `N staged` badge and dim `N imported` count (`list
 [P7 Screens C](superpowers/plans/2026-11-21-v2-p7-screens-c.md)): RECENT EXPORTS · <active
 project> — its last four runs, `recent_imports {project_id, limit: 4}` (since 2026-11-22, plan
 [P7 Screens D](superpowers/plans/2026-11-21-v2-p7-screens-d.md)), each `✓ N files → dest`, how long ago, and **↩ undo**, which
-closes the switcher and asks (a danger modal) before `undo_import`; the toast says what was removed,
-left alone, kept (an original inside a library, never removed — V2-S1) or could not go. **+ Connect Unity project…** opens the wizard (§17).
+closes the switcher and asks (a danger modal) before `undo_import`; the toast says what was removed
+to the Recycle Bin, left alone, kept (an original inside a library, never removed — V2-S1; or
+changed since, written before the fingerprint, or on a drive with no Recycle Bin — ADR-0046) or
+could not go. **+ Connect Unity project…** opens the wizard (§17).
 
 ### 16.2 Staging tray (fixed bottom-right, 300px, gold border + glow)
 **⚖ Resolution:** staging is **per-project** — one staging collection per registered project

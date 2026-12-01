@@ -44,8 +44,10 @@ The first release. Windows x64, MIT licence.
   picks and the files they need into `Assets/<your folder>/`. Each file brings its own `.meta`, so
   references between the files copied together still work in Unity. It never writes over a file it
   did not put there, asks before replacing its own earlier copies (*Overwrite / Skip existing*),
-  says which references it could not keep, and can undo an import. *Export to folder…* copies to any
-  folder with no project needed.
+  says which references it could not keep, and can undo an import. Overwrite never replaces, and
+  undo never removes, a copy you changed since Lodestash wrote it — a material you tweaked in Unity
+  stays. What undo removes goes to the Recycle Bin. *Export to folder…* copies to any folder with no
+  project needed, and its undo follows the same rules.
 - **Remove and Delete**: *Remove* takes an asset out of the library and keeps it in the Trash, with
   the file untouched. *Delete file…* sends the file to the Windows Recycle Bin. Nothing is ever
   deleted for good, and agents can do neither.

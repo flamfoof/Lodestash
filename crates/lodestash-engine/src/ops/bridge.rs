@@ -1021,9 +1021,9 @@ impl Engine {
         })
     }
 
-    /// `undo_import` / `undo_export` — delete the files that run copied, and forget it. The
-    /// writer fences each to the names and the folder the run recorded; originals are never in
-    /// scope.
+    /// `undo_import` / `undo_export` — send the files that run copied, still as it wrote them, to
+    /// the recycle bin, and forget it (ADR-0046). The writer fences each to the names and the
+    /// folder the run recorded; originals, and files the person changed, are never in scope.
     pub(crate) fn undo_batch(
         &self,
         batch_id: String,
@@ -1054,21 +1054,30 @@ impl Engine {
         // The Asset Store cache is fenced like a library root; the writer reads the library roots
         // itself, at the moment it deletes.
         let cache_roots = self.unity_cache_roots();
+        // Delete's bin (ADR-0027): a test's engine has a folder of its own, never the real one.
+        let bin = self.recycle_bin();
         let op = if import {
             Op::UndoImportBatch {
                 batch_id,
                 cache_roots,
+                bin,
             }
         } else {
             Op::UndoExportBatch {
                 batch_id,
                 cache_roots,
+                bin,
             }
         };
         let r = self
             .writer()
             .run_as(op, Origin::User)
             .map_err(|e| super::write_err(e, (codes::CONFLICT, "The run was not undone.")))?;
+        let also: crate::writer::UndoKept = r
+            .report
+            .clone()
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default();
         Ok(UndoneBatch {
             op_id: None,
             changed: r.changed,
@@ -1076,6 +1085,9 @@ impl Engine {
             refused: r.refused,
             failed: r.failed,
             kept: r.kept,
+            kept_changed: also.changed,
+            kept_unverified: also.unverified,
+            kept_no_bin: also.no_bin,
         })
     }
 }

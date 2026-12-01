@@ -12,7 +12,8 @@
 //! - a new file never replaces anything: it takes the first free name (`Rock.fbx`, `Rock 1.fbx`,
 //!   …, Unity's own way) — free meaning no file, link or `.meta` of that name;
 //! - an overwrite writes only over the copies `Engine::standing` admits (Lodestash's own recorded
-//!   file, a regular file inside the project, outside the originals), checked again here;
+//!   file, a regular file inside the project, outside the originals, still exactly as it was
+//!   written), checked again here — the fingerprint last, just before the rename (ADR-0046);
 //! - each file is written to a temp file beside it (a dot-name Unity ignores, opened
 //!   `create_new`, so never through a link), synced, then renamed into place: a Stop between
 //!   files, or a failure, leaves no half-written file.
@@ -26,8 +27,13 @@
 //! GUID is the record's `unity_guid`, so batch undo removes it with the file. An overwritten copy
 //! keeps the `.meta` it has.
 //!
+//! **What was written is recorded** (M44, [ADR-0046]): each file's length and BLAKE3, taken from the
+//! bytes as they pass into the temp file, and its carried `.meta`'s — so undo and a later
+//! Overwrite can tell Lodestash's own unchanged copy from a file the person changed.
+//!
 //! [ADR-0036]: ../../../../docs/decisions/ADR-0036-level-1-copies-into-the-project.md
 //! [ADR-0040]: ../../../../docs/decisions/ADR-0040-level-1-carries-each-files-meta.md
+//! [ADR-0046]: ../../../../docs/decisions/ADR-0046-undo-and-overwrite-keep-what-you-changed.md
 
 use std::collections::HashSet;
 use std::fs;
@@ -41,7 +47,7 @@ use serde_json::json;
 use super::core_err;
 use super::entries::is_unity_yaml;
 use super::export::file_name_for;
-use super::projects::QueueEntry;
+use super::projects::{LandedFile, QueueEntry};
 use super::unity_meta::{guid_at, scan_project, unanswered, Copied, ProjectGuids};
 use crate::jobs::{Job, JobState};
 use crate::writer::{project_file, ProjectFile};
@@ -57,10 +63,11 @@ const MAX_SUFFIX: u32 = 999;
 /// What a Level 1 run wrote, and what stopped it.
 #[derive(Default)]
 struct Landed {
-    written: Vec<AckAsset>,
+    written: Vec<LandedFile>,
     /// Picks whose bytes could not be read: a missing file, an archive gone or changed.
     unreachable: usize,
-    /// Copies an overwrite was to replace that no longer passed the fence: left as they are.
+    /// Copies an overwrite was to replace that no longer passed the fence, or changed since they
+    /// were written (ADR-0046): left as they are.
     left: usize,
     /// New files whose own `.meta` was written beside them: their GUIDs kept.
     guids_kept: usize,
@@ -144,6 +151,19 @@ impl Engine {
             .with_reader(|cat| cat.asset_summaries(&entry.asset_ids).map_err(core_err))
             .map_err(|e| e.message)?;
 
+        // What each copy to overwrite was when written: judged again just before it is replaced.
+        let recorded: Vec<(i64, String, Option<crate::written::Fingerprint>)> =
+            if entry.replace.is_empty() {
+                Vec::new()
+            } else {
+                let ids: Vec<i64> = entry.replace.iter().map(|(id, _)| *id).collect();
+                self.with_reader(|cat| {
+                    cat.project_import_written(&ids, entry.project_id)
+                        .map_err(core_err)
+                })
+                .map_err(|e| e.message)?
+            };
+
         job.set_total(entry.asset_ids.len() as u64);
         let mut landed = Landed::default();
         let mut taken: HashSet<String> = HashSet::new();
@@ -185,10 +205,16 @@ impl Engine {
             };
             let (target, dest_path, replacing) = match entry.replace.iter().find(|(r, _)| *r == id)
             {
-                Some((_, recorded)) => match replaceable(&root, recorded, &originals) {
-                    Some(abs) => (abs, recorded.clone(), true),
-                    None => {
-                        tracing::warn!(asset_id = id, %recorded, "import copy: the copy to overwrite no longer passes the fence; left");
+                Some((_, dest)) => match (
+                    replaceable(&root, dest, &originals),
+                    recorded
+                        .iter()
+                        .find(|(r, at, _)| *r == id && at == dest)
+                        .and_then(|(_, _, fp)| fp.clone()),
+                ) {
+                    (Some(abs), Some(fp)) => (abs, dest.clone(), Some(fp)),
+                    _ => {
+                        tracing::warn!(asset_id = id, %dest, "import copy: the copy to overwrite no longer passes the fence; left");
                         landed.left += 1;
                         job.advance();
                         continue;
@@ -202,20 +228,31 @@ impl Engine {
                     };
                     // Its `.meta`'s name is this run's too: `free_name` checked it is free.
                     taken.insert(format!("{name}.meta").to_lowercase());
-                    (dir.join(&name), format!("{folder}/{name}"), false)
+                    (dir.join(&name), format!("{folder}/{name}"), None)
                 }
             };
             let written = fs::File::open(&src)
-                .and_then(|mut from| write_atomically(&mut from, &target, replacing));
-            if let Err(e) = written {
-                landed.error = Some(format!(
-                    "{dest_path} could not be written ({e}); {} file(s) copied before it are recorded",
-                    landed.written.len()
-                ));
-                break;
-            }
+                .and_then(|mut from| write_atomically(&mut from, &target, replacing.as_ref()));
+            let file_written = match written {
+                Ok(Some(fp)) => fp,
+                Ok(None) => {
+                    tracing::info!(asset_id = id, %dest_path, "import copy: the copy to overwrite changed since it was written; left");
+                    landed.left += 1;
+                    job.advance();
+                    continue;
+                }
+                Err(e) => {
+                    landed.error = Some(format!(
+                        "{dest_path} could not be written ({e}); {} file(s) copied before it are recorded",
+                        landed.written.len()
+                    ));
+                    break;
+                }
+            };
+            let replacing = replacing.is_some();
             let meta_path = PathBuf::from(format!("{}.meta", target.display()));
             let own = metas.get(&id);
+            let mut meta_written = None;
             let unity_guid = if replacing {
                 // An overwritten copy keeps the `.meta` it has, and with it its GUID.
                 guid_at(&meta_path)
@@ -224,8 +261,11 @@ impl Engine {
                     && !in_project.guids.contains(&own.guid)
                     && !carried.contains(&own.guid);
                 let kept = free
-                    && match write_atomically(&mut own.bytes.as_slice(), &meta_path, false) {
-                        Ok(()) => true,
+                    && match write_atomically(&mut own.bytes.as_slice(), &meta_path, None) {
+                        Ok(fp) => {
+                            meta_written = fp;
+                            true
+                        }
                         Err(e) => {
                             tracing::warn!(asset_id = id, %e, "import copy: the file's .meta could not be written; Unity gives it a new GUID");
                             false
@@ -250,10 +290,14 @@ impl Engine {
                 guid: unity_guid.clone().or_else(|| own.map(|m| m.guid.clone())),
                 meta: own.filter(|_| !replacing).map(|m| m.bytes.clone()),
             });
-            landed.written.push(AckAsset {
-                asset_id: id,
-                dest_path,
-                unity_guid,
+            landed.written.push(LandedFile {
+                ack: AckAsset {
+                    asset_id: id,
+                    dest_path,
+                    unity_guid,
+                },
+                written: Some(file_written),
+                meta_written,
             });
             job.advance();
         }
@@ -393,9 +437,22 @@ fn free_name(dir: &Path, name: &str, taken: &mut HashSet<String>) -> Option<Stri
 /// Write what `from` reads (a source file, or a `.meta`'s bytes) to `target` through a temp file
 /// beside it: written whole and synced, then moved into place. A new file never replaces one that
 /// appeared meanwhile (a hard link, which refuses an existing name, or a rename after a last look
-/// where links are not supported); `replacing` renames over the checked copy, which replaces the
-/// entry itself and never follows a link. On any failure the temp file is removed.
-fn write_atomically(from: &mut dyn io::Read, target: &Path, replacing: bool) -> io::Result<()> {
+/// where links are not supported). `replacing` names what the copy being overwritten was when
+/// Lodestash wrote it: the copy is judged against it **after** the temp file is written, just
+/// before the rename — the narrowest window there is — and only an unchanged copy is renamed over
+/// (the rename replaces the entry itself and never follows a link); a changed one is left and the
+/// answer is `Ok(None)` (ADR-0046). Otherwise the answer is what was written. On any failure, and
+/// on `Ok(None)`, the temp file is removed.
+///
+/// The replaced copy is not sent to the recycle bin first: that is a second move, so the name
+/// would stand empty between the two — long enough for Unity to delete the copy's `.meta`, and
+/// with it the GUID every reference uses — and the copy is proven to be Lodestash's own bytes,
+/// whose original is still in the library (ADR-0046).
+fn write_atomically(
+    from: &mut dyn io::Read,
+    target: &Path,
+    replacing: Option<&crate::written::Fingerprint>,
+) -> io::Result<Option<crate::written::Fingerprint>> {
     let (Some(dir), Some(name)) = (target.parent(), target.file_name()) else {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "no file name"));
     };
@@ -410,26 +467,33 @@ fn write_atomically(from: &mut dyn io::Read, target: &Path, replacing: bool) -> 
             .write(true)
             .create_new(true)
             .open(&tmp)?;
-        io::copy(from, &mut to)?;
+        let mut from = crate::written::Hashing::new(from);
+        io::copy(&mut from, &mut to)?;
         to.sync_all()?;
         drop(to);
-        if replacing {
-            return fs::rename(&tmp, target);
+        let wrote = from.finish();
+        if let Some(recorded) = replacing {
+            let unchanged = crate::written::judge(target, Some(recorded))
+                .is_ok_and(|v| v == crate::written::Verdict::Unchanged);
+            if !unchanged {
+                return Ok(None);
+            }
+            return fs::rename(&tmp, target).map(|()| Some(wrote));
         }
         match fs::hard_link(&tmp, target) {
             Ok(()) => {
                 let _ = fs::remove_file(&tmp);
-                Ok(())
+                Ok(Some(wrote))
             }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(e),
             Err(_) if occupied(target) => Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
                 "a file appeared at the destination",
             )),
-            Err(_) => fs::rename(&tmp, target),
+            Err(_) => fs::rename(&tmp, target).map(|()| Some(wrote)),
         }
     })();
-    if written.is_err() {
+    if !matches!(written, Ok(Some(_))) {
         let _ = fs::remove_file(&tmp);
     }
     written
@@ -475,13 +539,29 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let src = b"new".as_slice();
         let target = dir.path().join("t.bin");
-        fs::write(&target, "theirs").unwrap();
-        assert!(write_atomically(&mut { src }, &target, false).is_err());
-        assert_eq!(fs::read_to_string(&target).unwrap(), "theirs");
-        write_atomically(&mut { src }, &target, true).unwrap();
+        fs::write(&target, "ours").unwrap();
+        let ours = crate::written::of_bytes(b"ours");
+        assert!(write_atomically(&mut { src }, &target, None).is_err());
+        assert_eq!(fs::read_to_string(&target).unwrap(), "ours");
+        // Changed since it was written: left, the temp file gone (ADR-0046).
+        fs::write(&target, "ours, edited").unwrap();
+        assert_eq!(
+            write_atomically(&mut { src }, &target, Some(&ours)).unwrap(),
+            None
+        );
+        assert_eq!(fs::read_to_string(&target).unwrap(), "ours, edited");
+        // Still as written: replaced, and the answer is what was written.
+        fs::write(&target, "ours").unwrap();
+        assert_eq!(
+            write_atomically(&mut { src }, &target, Some(&ours)).unwrap(),
+            Some(crate::written::of_bytes(b"new"))
+        );
         assert_eq!(fs::read_to_string(&target).unwrap(), "new");
         let fresh = dir.path().join("fresh.bin");
-        write_atomically(&mut { src }, &fresh, false).unwrap();
+        assert_eq!(
+            write_atomically(&mut { src }, &fresh, None).unwrap(),
+            Some(crate::written::of_bytes(b"new"))
+        );
         assert_eq!(fs::read_to_string(&fresh).unwrap(), "new");
         let left: Vec<_> = fs::read_dir(dir.path())
             .unwrap()

@@ -1934,7 +1934,7 @@ describe("Projects: RECENT EXPORTS and the Connect wizard (UI-SPEC §16.1, §17)
     inDialog("Undo import").click();
     await flush();
     expect(net.to("/v1/history/imports/undo").map((s) => s.body)).toEqual([{ batch_id: "b1" }]);
-    expect(toasts()).toContain("↩ Removed 3 files from MyRPG · 1 left alone (gone already, or outside the run's folder)");
+    expect(toasts()).toContain("↩ 3 files from MyRPG removed to the Recycle Bin · 1 left alone (gone already, or outside the run's folder)");
   });
 
   it("Connect: step 1 lists project_candidates; picking one shows what its files say, and Connect is one register_project with the destination and dot", async () => {

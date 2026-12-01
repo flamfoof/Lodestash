@@ -240,8 +240,8 @@
         : { title: `Revoke ${who}'s token?`, message: "The host holding it is refused from now on, and the token leaves this computer's credential store. The destination and its consents stay.", confirm: "Revoke" };
     }
     if (asking.kind === "mcp-token") return { title: "Regenerate the MCP access token?", message: "Every MCP host set up with the current token is refused from now on, until it is given the new one. A running server restarts on the new token.", confirm: "Regenerate" };
-    if (asking.kind === "import") return { title: "Undo this import?", message: `The ${plural(asking.batch.file_count, "file")} it copied into ${asking.batch.project_name}${asking.batch.dest ? ` (${asking.batch.dest})` : ""} are removed from the project, and its records go. The library is untouched.`, confirm: "Undo import" };
-    return { title: "Undo this export?", message: `The ${plural(asking.batch.files, "file")} it wrote into ${asking.batch.dest_path} are removed. The library is untouched.`, confirm: "Undo export" };
+    if (asking.kind === "import") return { title: "Undo this import?", message: `The ${plural(asking.batch.file_count, "file")} it copied into ${asking.batch.project_name}${asking.batch.dest ? ` (${asking.batch.dest})` : ""} go to the Recycle Bin, and their records go. Any you changed since stay where they are. The library is untouched.`, confirm: "Undo import" };
+    return { title: "Undo this export?", message: `The ${plural(asking.batch.files, "file")} it wrote into ${asking.batch.dest_path} go to the Recycle Bin. Any you changed since stay where they are. The library is untouched.`, confirm: "Undo export" };
   });
 </script>
 

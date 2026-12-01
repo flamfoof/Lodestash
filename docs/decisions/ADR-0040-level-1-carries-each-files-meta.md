@@ -1,7 +1,9 @@
 # ADR-0040 — Level 1 carries each file's own `.meta`, so its GUID survives the copy
 
 - **Status:** accepted 2026-11-30 (owner away; the recommended option), card **R2** —
-  [plan](../superpowers/plans/2026-11-30-r2-level1-guids.md)
+  [plan](../superpowers/plans/2026-11-30-r2-level1-guids.md). **Point 5 is amended by
+  [ADR-0046](ADR-0046-undo-and-overwrite-keep-what-you-changed.md)** (card R20): the `.meta` follows its file's verdict — to the
+  recycle bin with an unchanged copy, kept with a changed one — and its fingerprint is recorded.
 - **Supersedes:** [ADR-0036](ADR-0036-level-1-copies-into-the-project.md) point 4's "**No
   `.meta` is written**" and its consequence "Materials keep their texture references only by
   name"; [`ENGINE-API.md`](../ENGINE-API.md) §5.5's "GUIDs are reassigned per import" for files

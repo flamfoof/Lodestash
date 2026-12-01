@@ -18,7 +18,7 @@ fn open_in_memory_applies_migrations() {
         .conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .expect("user_version");
-    assert_eq!(version, 43, "every migration should have run");
+    assert_eq!(version, 44, "every migration should have run");
     assert_eq!(
         version, SCHEMA_VERSION,
         "SCHEMA_VERSION must name the last migration, or every reader refuses a current catalog"
@@ -900,6 +900,8 @@ fn register_project_upserts_activates_and_dup_guards_imports() {
                 dest_path: format!("Assets/{asset_id}.png"),
                 unity_guid: None,
                 with_deps: true,
+                written: None,
+                meta_written: None,
             })
             .collect::<Vec<_>>()
     };
@@ -953,6 +955,8 @@ fn register_project_upserts_activates_and_dup_guards_imports() {
             dest_path: hostile.into(),
             unity_guid: None,
             with_deps: true,
+            written: None,
+            meta_written: None,
         });
         let err = c
             .record_imports(p2, &batch, "batch-hostile")
@@ -1276,6 +1280,8 @@ fn import_states_distinguishes_active_other_and_stale() {
                 dest_path: format!("Assets/{asset_id}.png"),
                 unity_guid: None,
                 with_deps: true,
+                written: None,
+                meta_written: None,
             })
             .collect::<Vec<_>>()
     };

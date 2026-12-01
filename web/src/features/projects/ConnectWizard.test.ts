@@ -49,10 +49,16 @@ describe("connect.ts — the wizard's words and rules", () => {
     expect(projectHistory(batches, 1).map((b) => b.batch_id)).toEqual(["b1", "b3", "b4", "b5"]);
     expect(projectHistory(batches, null)).toEqual([]);
     expect([historyLabel(run(1, 1)), historyLabel(run(3, 1, ""))]).toEqual(["1 file → Assets/Imported", "3 files → MyRPG"]);
-    expect(undoQuestion(run(3, 1)).message).toContain("The 3 files it copied into MyRPG (Assets/Imported) are removed from the project");
-    expect(undoneLine({ changed: 2, refused: 1, failed: 0 }, "MyRPG")).toBe("↩ Removed 2 files from MyRPG · 1 left alone (gone already, or outside the run's folder)");
+    expect(undoQuestion(run(3, 1)).message).toContain("The 3 files it copied into MyRPG (Assets/Imported) go to the Recycle Bin");
+    expect(undoQuestion(run(3, 1)).message).toContain("Any you changed since stay where they are");
+    expect(undoneLine({ changed: 2, refused: 1, failed: 0 }, "MyRPG")).toBe("↩ 2 files from MyRPG removed to the Recycle Bin · 1 left alone (gone already, or outside the run's folder)");
     // V2-S1: an original inside a library root is kept, and the toast says so.
-    expect(undoneLine({ changed: 1, refused: 0, failed: 0, kept: 1 }, "MyRPG")).toBe("↩ Removed 1 file from MyRPG · 1 kept (an original in a library, never removed)");
+    expect(undoneLine({ changed: 1, refused: 0, failed: 0, kept: 1 }, "MyRPG")).toBe("↩ 1 file from MyRPG removed to the Recycle Bin · 1 kept (an original in a library, never removed)");
+    // R20 (ADR-0046): what changed since, what predates the fingerprint, and a drive with no bin, each said apart.
+    expect(undoneLine({ changed: 3, refused: 0, failed: 0, kept_changed: 2 }, "MyRPG")).toBe("↩ 3 files from MyRPG removed to the Recycle Bin · 2 kept because they changed");
+    expect(undoneLine({ changed: 0, refused: 0, failed: 0, kept_changed: 1, kept_unverified: 1, kept_no_bin: 2 }, "MyRPG")).toBe(
+      "↩ 0 files from MyRPG removed to the Recycle Bin · 1 kept because it changed · 1 kept — written before this version, so Lodestash can't tell whether you changed it · 2 kept — no Recycle Bin on that drive",
+    );
     expect(undoneLine({ changed: 0, refused: 0, failed: 0, kept: 2 }, "MyRPG")).toContain("· 2 kept (originals in a library, never removed)");
   });
 });
