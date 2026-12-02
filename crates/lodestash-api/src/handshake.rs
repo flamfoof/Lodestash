@@ -1,76 +1,29 @@
-//! The `engine.json` handshake file (ENGINE-API §1): how a plugin finds the port and token.
+//! Writing the `engine.json` handshake file (ENGINE-API §1): how a plugin finds the port and
+//! token.
+//!
+//! What the file holds and where it is are `lodestash-protocol`'s ([`Handshake`],
+//! [`handshake_file`]) — one statement of each for this writer and for `lodestash-mcp`, which
+//! reads it. This module is the writer's half: this process's handshake, published and taken
+//! away again.
 
 use std::io;
 use std::path::PathBuf;
 
-use serde::{Deserialize, Serialize};
+use lodestash_protocol::{handshake_file, Handshake};
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct Handshake {
-    pub version: u32,
-    pub port: u16,
-    pub token: String,
-    pub pid: u32,
-    pub api_version: String,
-    /// The catalog the app serving this port has open (M31). A headless server forwards only to an
-    /// app with *its* catalog — otherwise a write lands in a different library than the one the
-    /// agent just read. Absent from a file written before v1 plan S11.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub catalog_id: Option<String>,
-    /// The binary serving this port (v2 spec §6): `lodestash-mcp` launches it again when the app
-    /// is gone. Absent from a file written before v2 plan Task 3.5.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub exe: Option<String>,
-}
-
-impl Handshake {
-    pub fn new(port: u16, token: impl Into<String>) -> Self {
-        Self {
-            version: 1,
-            port,
-            token: token.into(),
-            pid: std::process::id(),
-            api_version: "v1".into(),
-            catalog_id: None,
-            exe: std::env::current_exe()
-                .ok()
-                .map(|p| p.to_string_lossy().into_owned()),
-        }
-    }
-
-    /// The same handshake, naming the catalog the serving app has open.
-    pub fn with_catalog(mut self, id: impl Into<String>) -> Self {
-        self.catalog_id = Some(id.into());
-        self
-    }
-}
-
-/// `%LOCALAPPDATA%\Lodestash\engine.json` / `~/Library/Application Support/Lodestash/engine.json`
-/// / `~/.local/share/lodestash/engine.json` — `dirs` already resolves all three roots.
-pub fn handshake_path() -> Option<PathBuf> {
-    let dir = if cfg!(target_os = "macos") {
-        dirs::data_dir()?
-    } else {
-        dirs::data_local_dir()?
-    };
-    let app = if cfg!(target_os = "linux") {
-        "lodestash"
-    } else {
-        "Lodestash"
-    };
-    Some(dir.join(app).join("engine.json"))
-}
-
-/// The handshake file to write instead of the platform one — a spawned-process test, the web gate,
-/// and an app `lodestash-mcp` launched (it hands its own file over in this variable).
-pub const HANDSHAKE_ENV: &str = "LODESTASH_ENGINE_JSON";
-
-/// The file this process publishes its handshake to: `LODESTASH_ENGINE_JSON` when set, otherwise
-/// [`handshake_path`].
-pub fn handshake_file() -> Option<PathBuf> {
-    match std::env::var_os(HANDSHAKE_ENV) {
-        Some(path) if !path.is_empty() => Some(PathBuf::from(path)),
-        _ => handshake_path(),
+/// The handshake this process publishes for `port`: its own pid and binary, API `v1`. The
+/// catalog is the caller's to name.
+pub(crate) fn for_this_process(port: u16, token: impl Into<String>) -> Handshake {
+    Handshake {
+        version: 1,
+        port,
+        token: token.into(),
+        pid: std::process::id(),
+        api_version: "v1".into(),
+        catalog_id: None,
+        exe: std::env::current_exe()
+            .ok()
+            .map(|p| p.to_string_lossy().into_owned()),
     }
 }
 
@@ -127,7 +80,7 @@ mod tests {
     fn handshake_round_trips_through_the_file() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("engine.json");
-        let h = Handshake::new(51731, "b3f1");
+        let h = for_this_process(51731, "b3f1");
         write_handshake_to(&h, &path).unwrap();
 
         let read: Handshake = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
@@ -145,11 +98,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("engine.json");
 
-        write_handshake_to(&Handshake::new(51731, "ours"), &path).unwrap();
+        write_handshake_to(&for_this_process(51731, "ours"), &path).unwrap();
         remove_handshake_at(&path);
         assert!(!path.exists(), "our own handshake outlived a clean exit");
 
-        let mut theirs = Handshake::new(51732, "theirs");
+        let mut theirs = for_this_process(51732, "theirs");
         theirs.pid = std::process::id() + 1;
         write_handshake_to(&theirs, &path).unwrap();
         remove_handshake_at(&path);

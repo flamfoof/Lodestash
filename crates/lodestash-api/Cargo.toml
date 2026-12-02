@@ -13,13 +13,11 @@ description = "Loopback HTTP/JSON API (/v1/) over axum — an adapter over the e
 [dependencies]
 lodestash-engine   = { workspace = true }
 lodestash-protocol = { workspace = true }
-serde          = { workspace = true }
 serde_json     = { workspace = true }
 tracing        = { workspace = true }
 tokio          = { workspace = true }
 axum           = { workspace = true }
 uuid           = { workspace = true }
-dirs           = { workspace = true }
 # The change feed's body: `stream::unfold` over its bounded queue (TECH-STACK §1). Already in the
 # tree through axum.
 futures-util   = { workspace = true }

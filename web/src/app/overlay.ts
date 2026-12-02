@@ -45,11 +45,6 @@ export function pushModal(layer: HTMLElement): () => void {
   };
 }
 
-/** Is `layer` the top-most open modal? */
-export function isTopModal(layer: HTMLElement): boolean {
-  return modals[modals.length - 1] === layer;
-}
-
 // The attribute, not the IDL property: it is what CSS, the accessibility tree and tests all see.
 function setInert(el: HTMLElement, on: boolean) {
   el.toggleAttribute("inert", on);

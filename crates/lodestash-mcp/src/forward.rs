@@ -94,7 +94,7 @@ impl App {
     /// `LODESTASH_APP` or beside this one; a launched app gets [`launch::WAIT`] per call.
     pub fn from_env() -> App {
         App::new(
-            launch::handshake_path(),
+            lodestash_protocol::handshake_file(),
             launch::WAIT,
             std::env::var_os(launch::APP_ENV),
             std::env::current_exe().ok(),
@@ -162,7 +162,7 @@ impl App {
             self.unavailable(
                 format!(
                     "this system has no data directory for engine.json; set {}",
-                    launch::HANDSHAKE_ENV
+                    lodestash_protocol::HANDSHAKE_ENV
                 ),
                 false,
             )

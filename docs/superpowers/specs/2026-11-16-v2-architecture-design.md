@@ -71,7 +71,7 @@ Product behaviour — what a screen does, what an operation means — is unchang
 | `lodestash-core` | Schema, migrations, catalog storage, pure search. `CatalogWriter` + `CatalogReader`. Typed errors. | rusqlite, serde, blake3, uuid |
 | `lodestash-ingest` | Unchanged role: paths in, data out. | core (types only) |
 | `lodestash-ai` | Unchanged role; `Embedder` becomes fallible. | core (types only) |
-| `lodestash-protocol` | **New.** Wire DTOs, the operation catalog, error envelope, handshake, schemas. No I/O. | serde, schemars |
+| `lodestash-protocol` | **New.** Wire DTOs, the operation catalog, error envelope, handshake, schemas. No I/O. *(As built, R25, 2026-12-01: the handshake is its shape and where `engine.json` is — the path is named here for the app and the MCP server, and opened by them.)* | serde, schemars, dirs |
 | `lodestash-engine` | **New.** The service: absorbs `lodestash-app` and the desktop writer, read model, storage and media generation, and the domain half of `lodestash-api::ServerState` (import queue, approvals, export, discovery). | core, ingest, ai, protocol |
 | `lodestash-api` | HTTP adapter only: routes derived from the catalog, auth, SSE, static UI, bytes. | engine, protocol |
 | `lodestash-mcp` | **Binary.** MCP server over HTTP. | protocol, rmcp, HTTP client |
@@ -370,6 +370,8 @@ REST paths under the same conventions.
     32 hex (UUID v4), the session 64 hex (two); sessions live until exit, 32 at most. The first
     `Ui` operation is `dismiss_config_recovered`, so the bearer refusal (`403 denied`) is real.
 - **Static UI:** the built `web/dist` is embedded in release builds and read from disk in debug.
+  *(As built, R25, 2026-12-01: a release embeds the app's files only — not the specimen gallery
+  or the source maps `web/dist` also holds.)*
   The server sets the CSP; no inline script.
 - **Bytes:** thumbnails, previews, meshes, slot textures and files are `/v1/assets/{id}/…` routes,
   async, streaming, single-range `Range` support, `ETag` from the content stamp. Agent callers

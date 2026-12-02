@@ -1,7 +1,7 @@
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { JobRow } from "../../api/generated";
-import { aggregate, exportLine, headline, isActive, jobMark, jobTone, originLabel, rowLine, stateLine, unseen } from "./jobs";
+import { aggregate, exportLine, headline, isActive, jobMark, originLabel, rowLine, stateLine, unseen } from "./jobs";
 import JobsTray from "./JobsTray.svelte";
 
 let app: ReturnType<typeof mount> | null = null;
@@ -58,8 +58,7 @@ describe("what a job says (jobs.ts)", () => {
     expect(stateLine(job({ state: "error", error: null }))).toBe("failed");
   });
 
-  it("AI work is arcane, everything else gold; who asked is said in words", () => {
-    expect([jobTone(job({})), jobTone(job({ kind: "appraise" })), jobTone(job({ kind: "export" })), jobTone(job({ kind: "unpack" }))]).toEqual(["arcane", "arcane", "gold", "gold"]);
+  it("who asked is said in words; which states are still at work", () => {
     expect([originLabel(job({})), originLabel(job({ origin: "agent" })), originLabel(job({ origin: "plugin" }))]).toEqual(["you", "an agent", "plugin"]);
     expect(["running", "queued", "awaiting_approval", "done", "error", "cancelled"].map((state) => isActive({ state }))).toEqual([true, true, true, false, false, false]);
   });

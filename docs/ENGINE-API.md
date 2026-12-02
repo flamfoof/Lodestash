@@ -133,6 +133,10 @@ Startup sequence:
    ([ADR-0024](decisions/ADR-0024-the-boundary-fails-closed.md)). The app writes it from v2 plan
    Task 3.5 (`std::env::current_exe`), in every mode — the window, `--serve` and `--background`.
 
+   Where the file is, and what it holds, are each stated once — `lodestash-protocol`'s
+   `handshake_file` and `Handshake` — for the app that writes it and for `lodestash-mcp`, which
+   reads it; neither restates the rule.
+
    | OS | Handshake file |
    |---|---|
    | **Windows** | `%LOCALAPPDATA%\Lodestash\engine.json` |
@@ -190,7 +194,10 @@ Startup sequence:
 
 5. **The UI** is the built `web/dist`: embedded in a release build (`crates/lodestash-api/build.rs`,
    one `include_bytes!` per file), read from `web/dist` on disk in a debug build, and from
-   `LODESTASH_WEB_DIST` in either when it is set (`UiSource::for_build`).
+   `LODESTASH_WEB_DIST` in either when it is set (`UiSource::for_build`). A release embeds the
+   app only: the design specimens (`gallery.html`, `assets/gallery-*`) and the source maps
+   (`*.map`) that `web/dist` also holds are left out (`embed.rs`), so a release answers `404`
+   for them; a debug build, reading the directory, serves them.
    A request path is percent-decoded and must be plain segments (no `.`/`..`, empty, backslash,
    drive or NUL), so it names only files under the UI's root. A path with no file and no extension
    is a client-side route and answers `index.html`; a missing file is `404`; a build with no UI is

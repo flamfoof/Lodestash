@@ -8,6 +8,8 @@
 //! answer or an `ApiError` into a response.
 
 mod auth;
+#[cfg(test)]
+mod embed;
 mod events;
 pub mod handshake;
 pub mod routes;
@@ -24,7 +26,9 @@ pub use events::EventTiming;
 pub use session::{CODE_LIFETIME, COOKIE};
 pub use static_ui::UiSource;
 
-pub use handshake::{handshake_file, handshake_path, remove_handshake, write_handshake, Handshake};
+pub use handshake::{remove_handshake, write_handshake};
+/// The handshake's shape and its file's location: one statement for the app and the MCP server.
+pub use lodestash_protocol::{handshake_file, platform_handshake_path, Handshake};
 pub use routes::router;
 
 /// Every agent-facing operation by MCP tool name: the catalog's `Agent` operations.
@@ -191,7 +195,7 @@ pub fn serve(state: Arc<ServerState>) -> std::io::Result<Handshake> {
     listener.set_nonblocking(true)?;
     let port = listener.local_addr()?.port();
     state.bind_port(port);
-    let mut handshake = Handshake::new(port, state.token());
+    let mut handshake = handshake::for_this_process(port, state.token());
     handshake.catalog_id = catalog_id(&state.engine);
     let path = write_handshake(&handshake)?;
     tracing::info!(port, path = %path.display(), "engine API listening");

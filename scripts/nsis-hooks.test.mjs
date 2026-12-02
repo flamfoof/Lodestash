@@ -189,9 +189,16 @@ test("the folders are the ones the engine writes", () => {
   const models = readFileSync(path.join(ENGINE, "models.rs"), "utf8");
   assert.match(models, /\.join\("Lodestash"\)\.join\("models"\)/);
   assert.match(models, /dirs::data_dir\(\)\?\.join\("Lodestash"\)\.join\("runtime"\)/);
-  // Local: engine.json, and the log files (lodestash-log, release review M8).
-  const handshake = readFileSync(path.join(REPO, "crates", "lodestash-api", "src", "handshake.rs"), "utf8");
+  // Local: engine.json, and the log files (lodestash-log, release review M8). Where engine.json
+  // is has one home, lodestash-protocol, for the app that writes it and the MCP server that reads
+  // it (KANBAN R25): neither restates the rule, so neither can drift from it or from this hook.
+  const handshake = readFileSync(path.join(REPO, "crates", "lodestash-protocol", "src", "handshake.rs"), "utf8");
   assert.match(handshake, /dirs::data_local_dir\(\)\?/);
+  assert.match(handshake, /dir\.join\(app\)\.join\("engine\.json"\)/);
+  for (const user of [["lodestash-api", "src", "handshake.rs"], ["lodestash-mcp", "src", "launch.rs"]]) {
+    const source = readFileSync(path.join(REPO, "crates", ...user), "utf8");
+    assert.doesNotMatch(source, /dirs::data(_local)?_dir/, `${user[0]} restates where engine.json is`);
+  }
   const logs = readFileSync(path.join(REPO, "crates", "lodestash-log", "src", "lib.rs"), "utf8");
   assert.match(logs, /dirs::data_local_dir\(\)/);
   assert.match(logs, /local_data\?\.join\("Lodestash"\)\.join\("logs"\)/);

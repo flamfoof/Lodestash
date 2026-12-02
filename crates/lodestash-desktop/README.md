@@ -82,7 +82,8 @@ a dev server **this app started** is used: if something is already on `:5180`, o
 start, the window uses the built `web/dist` and the log says so (`bun run build` first, or the
 window says the build has no interface).
 
-**Release builds** embed `web/dist` at compile time, and a release compiled without it embeds
+**Release builds** embed `web/dist` at compile time — the app's files, not the specimen gallery
+or the source maps — and a release compiled without it embeds
 nothing and opens on "This build has no interface". So a release is built with one command,
 `bun run release` ([`scripts/release.mjs`](../../scripts/release.mjs)), never with a bare
 `cargo build --release`. On Windows (the 1.0 platform, ADR-0039) it:

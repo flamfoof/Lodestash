@@ -2,10 +2,12 @@
 name        = "lodestash-engine"
 version     = { workspace = true }
 edition     = { workspace = true }
-# Above the workspace floor (1.80): the catalog lock is `std::fs::File::try_lock`, stable since
-# 1.89 (v2 spec §4.2). The toolchain is pinned to stable (1.96 at the time of writing).
-rust-version = "1.89"
+authors     = { workspace = true }
+# The workspace's floor is this crate's: the catalog lock is `std::fs::File::try_lock`, stable
+# since 1.89 (v2 spec §4.2).
+rust-version = { workspace = true }
 license     = { workspace = true }
+description = "The service that owns the catalog: config, models, scan and persist, appraisal, jobs, and every /v1 operation"
 # Also what Settings' ABOUT links to (`about.rs`: the user guide, the release page).
 repository  = { workspace = true }
 
@@ -44,8 +46,7 @@ ureq             = { workspace = true }
 zip              = { workspace = true }
 sha2             = { workspace = true }
 dirs             = { workspace = true }
-# Audio *decode* for the CLAP embedding drain. Playback (`AudioPlayer`) stays in the UI crate —
-# its stream handle is `!Send` and belongs to whatever owns the window.
+# Audio *decode* only: the waveform peaks and the CLAP embedding drain. The webview plays sound.
 rodio            = { workspace = true }
 # Thumbnail + preview raster handling in the identify drains.
 image            = { workspace = true }

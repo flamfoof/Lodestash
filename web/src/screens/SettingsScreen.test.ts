@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Settings } from "../api/generated";
 import { keymap } from "../app/keymap.svelte";
 import { resetOverlays, setAppRoot } from "../app/overlay";
-import { ago, endpointLocality, excludesChip, mbToKb, settingsWrite } from "../features/settings/settings";
+import { ago, endpointLocality, excludesChip, settingsWrite } from "../features/settings/settings";
 import SettingsScreen from "./SettingsScreen.svelte";
 
 let app: ReturnType<typeof mount> | null = null;
@@ -81,7 +81,6 @@ describe("Settings", () => {
   it("a write carries everything read, the key only when typed, never the read-only flag", () => {
     expect(settingsWrite(SETTINGS, { confirm_before_trash: false })).not.toHaveProperty("api_key_configured");
     expect(settingsWrite(SETTINGS, { confirm_before_trash: false }).confirm_before_trash).toBe(false);
-    expect([mbToKb("1.5"), mbToKb("x"), mbToKb("0")]).toEqual([1536, null, null]);
     expect(ago(1000, 1000 + 7200)).toBe("2 h ago");
   });
 

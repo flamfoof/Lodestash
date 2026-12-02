@@ -45,7 +45,8 @@ fn captured_tag_batch_bodies_round_trip() {
             "tags": [{ "namespace": "subject", "value": "stone", "confidence": 0.8 }],
         }],
     }));
-    // lodestash-mcp lib.rs tests, `write_tags_is_one_contract_on_both_planes`.
+    // A `write_tags` call as the v1 MCP server's tests sent it (`lodestash-mcp`'s `lib.rs`, gone
+    // since the server became a standalone client of `/v1`, ADR-0022).
     round_trips::<TagBatchRequest>(json!({
         "request_id": "6f1c1e0e-3333-4333-8333-333333333333",
         "assets": [{ "asset_id": 1, "expected_revision": "r1-x", "producer_id": "codex@test",

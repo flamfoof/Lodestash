@@ -59,7 +59,7 @@ destination, a cache destination) and the existing export test's library case. `
 | `Engine::standing` (`ops/projects.rs`) | — names the copies an overwrite may replace | Already fenced; now through the shared `sandbox::inside_any` |
 | `checked_dest` (`ops/export.rs`) | — a write, not a delete: an export **overwrites** a same-named file (`fs::copy`) | **Fixed** — same gap: a link into a library, or the cache, passed the lexical check. Now refused `forbidden_destination` (ENGINE-API §2 "Export sandbox") |
 | `storage::clear_preview_cache`, `sweep_dead_mesh_cache`, `purge_previews_over_cap` | the app's preview cache (`cache_dir`) | The app's own regenerable files; no project or library is in scope |
-| `storage::execute_reclaim` | the extraction workspace | The app's own extracted copies; **no caller** in v2 (only `paths.rs` names it) |
+| `storage::execute_reclaim` | the extraction workspace | The app's own extracted copies, and only the folders no live asset resolves through. *Corrected 2026-12-01 (the code quality review): this row said "no caller in v2"; it is called by `storage::reclaim_on_writer`, the writer's half of the `reclaim_workspace` operation (`Op::ReclaimWorkspace`), which plans and deletes in one writer turn and refuses while a pack is being extracted* |
 | `lodestash-ingest` (`unitypackage.rs`, `thumb.rs`, `mesh.rs`) | temp files and caches the extraction and previews wrote | Their own writes only |
 | `models.rs`, `config_store.rs`, `thumbs.rs`, the catalog's backup rotation, `lodestash-api`'s handshake | the app's own models, config temp, previews, backups, handshake | The app's own files |
 | `recycle::Folder` | a test's stand-in bin | Tests only |

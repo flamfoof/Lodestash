@@ -37,7 +37,8 @@ tracing            = { workspace = true }
 lodestash-log      = { workspace = true }
 # Image content blocks and resource blobs.
 base64             = { workspace = true }
-# The platform location of `engine.json`.
+# The home directory, so a path shown to a model does not spell it out (`launch::shown`). Where
+# `engine.json` is comes from `lodestash-protocol`.
 dirs               = { workspace = true }
 
 [dev-dependencies]

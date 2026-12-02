@@ -3,13 +3,6 @@
 
 import type { ExportResult, JobRow, Jobs } from "../../api/generated";
 
-/**
- * AI work is arcane; ingest, I/O and import are gold (DESIGN-GUIDELINES §7). The tray's own bars
- * do not use it: the head's meter is the gold aggregate and each row's bar is arcane — two
- * measures, two colours (designs 2 §13).
- */
-export const jobTone = (job: Pick<JobRow, "kind">): "arcane" | "gold" => (["identify", "appraise", "write_tags", "add_tag", "embed"].includes(job.kind) ? "arcane" : "gold");
-
 export const isActive = (job: Pick<JobRow, "state">): boolean => ["awaiting_approval", "queued", "running"].includes(job.state);
 
 /** Whether the job's amount of work is known: `total: 0` is "not yet" — a spinner, never an empty bar. */

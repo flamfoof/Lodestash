@@ -21,11 +21,8 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use lodestash_protocol::Handshake;
+use lodestash_protocol::{Handshake, HANDSHAKE_ENV};
 
-/// The handshake file to use instead of the platform one. A launched app is handed the same
-/// variable, naming the file this server waits on.
-pub const HANDSHAKE_ENV: &str = "LODESTASH_ENGINE_JSON";
 /// The app binary to launch, ahead of the sibling binary and the handshake's `exe`.
 pub const APP_ENV: &str = "LODESTASH_APP";
 /// The API version this server speaks; a running app that serves another is refused.
@@ -43,32 +40,6 @@ const APP_BINARY: &str = if cfg!(windows) {
 };
 /// The only file names a handshake's `exe` may carry.
 const APP_BINARY_NAMES: [&str; 2] = ["lodestash-desktop", "lodestash-desktop.exe"];
-
-/// `LODESTASH_ENGINE_JSON` when set, otherwise the platform location.
-pub fn handshake_path() -> Option<PathBuf> {
-    match std::env::var_os(HANDSHAKE_ENV) {
-        Some(path) if !path.is_empty() => Some(PathBuf::from(path)),
-        _ => platform_handshake_path(),
-    }
-}
-
-/// `%LOCALAPPDATA%\Lodestash\engine.json`, `~/Library/Application Support/Lodestash/engine.json`,
-/// `~/.local/share/lodestash/engine.json` — the rule the app writes by (ENGINE-API §1,
-/// `lodestash-api`'s `handshake_path`), restated because this binary does not link the server. A
-/// test holds the two to the same answer.
-pub fn platform_handshake_path() -> Option<PathBuf> {
-    let dir = if cfg!(target_os = "macos") {
-        dirs::data_dir()?
-    } else {
-        dirs::data_local_dir()?
-    };
-    let app = if cfg!(target_os = "linux") {
-        "lodestash"
-    } else {
-        "Lodestash"
-    };
-    Some(dir.join(app).join("engine.json"))
-}
 
 /// The handshake at `path`, if there is a readable one. A file being written right now reads as
 /// none and is read again on the next look.
@@ -1054,24 +1025,16 @@ mod tests {
         assert!(began.elapsed() < Duration::from_secs(3));
     }
 
-    /// `engine.json` under `Lodestash` (`lodestash` on Linux) in the platform data directory —
-    /// the very path the app writes (`lodestash-api`), which this binary restates instead of
-    /// linking.
+    /// The app writes `engine.json` where this server looks for it. Neither restates the rule:
+    /// both take it from `lodestash-protocol`, which tests the path itself. Today the app's name
+    /// for it is a re-export, so this cannot fail; it is here for the day a second copy of the
+    /// rule is written on the server's side and gives another answer.
     #[test]
-    fn the_platform_handshake_path_is_the_one_the_app_writes() {
-        // `handshake_path` reads the process environment, which tests share; the platform rule is
-        // checked directly instead.
-        let p = platform_handshake_path().expect("a data directory");
-        assert_eq!(Some(&p), lodestash_api::handshake_path().as_ref());
-        assert!(p.ends_with("engine.json"), "{}", p.display());
-        assert!(
-            p.parent()
-                .unwrap()
-                .file_name()
-                .unwrap()
-                .eq_ignore_ascii_case("lodestash"),
-            "{}",
-            p.display()
+    fn the_app_writes_the_handshake_where_this_server_reads_it() {
+        let read_from = lodestash_protocol::platform_handshake_path().expect("a data directory");
+        assert_eq!(
+            Some(&read_from),
+            lodestash_api::platform_handshake_path().as_ref()
         );
     }
 

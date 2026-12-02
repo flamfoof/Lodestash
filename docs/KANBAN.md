@@ -1026,9 +1026,25 @@ agent ticks its own card, and no two batches in a wave share a file.
   the uncalled functions and test-only `Op` variants; stale symbol references and egui-era
   comments; lock handling in `changes.rs` / `snapshots.rs`; one test kit for the helpers copied
   across test files
-- [ ] **R25** Code quality, the shell side (the review, Agent B's batch): F1 — the release exe
+- [x] **R25** Code quality, the shell side (the review, Agent B's batch): F1 — the release exe
   embeds the gallery and 3.3 MB of source maps; F4, F5 — root strays and six unused workspace
   dependencies; manifests; the duplicated handshake path and struct; web dead code; TECH-STACK gaps
+  *(as built 2026-12-01, [plan](superpowers/plans/2026-12-01-r25-quality-shell.md)): a release
+  embeds the app only — `lodestash-api`'s `embed.rs` (`is_shipped`, the walk `build.rs` compiles
+  in) leaves out `gallery.html`, `assets/gallery-*` and `*.map`: 14 files where there were 21,
+  `lodestash-desktop.exe` 37,369,856 bytes where it was 40,814,592, and the release gate asks the
+  exe for both and gets 404. `rayon`, `eframe`, `egui`, `rfd` 0.15, `three-d` and `egui_extras` are
+  out of the root manifest; the lock file moved no package, and `cargo about --fail` passes on the
+  same 448. `.gitignore`'s repeated block and a stray line of hook output are gone. One MSRV, 1.89
+  (`[workspace.package]`; the engine's own number and its empty `clippy.toml` are gone, the root
+  `.clippy.toml` sets nothing); `serde` out of `lodestash-ai`. Where `engine.json` is and what it
+  holds live once, in `lodestash-protocol` (`handshake_file`, `platform_handshake_path`,
+  `Handshake`), and `lodestash-mcp`'s tree is the same 149 packages (`tests/deps.rs` passes).
+  `ReviewCard.svelte`, `isTopModal`, `kbToMb`, `mbToKb` and `jobTone` deleted. TECH-STACK names
+  `walkdir`, `typescript`, the Svelte Vite plugin and `svelte-check`. Not done: nine one-line
+  clippy changes the 1.89 floor asks of R24's files are allowed by a marked, temporary
+  `[lints.clippy]` table in the core, ingest and AI manifests until they are made; the engine's
+  uncalled `parse_range` (R24's) is still a second copy of the live parser in `routes.rs`.*
 - [ ] **R7** The owner's: the clean-VM run (M10), the real-profile rehearsal (M13), the Codex pilot
   (S8), then publishing
 

@@ -2,7 +2,8 @@
 //!
 //! Spec: `docs/superpowers/specs/2026-11-16-v2-architecture-design.md` §5 (the catalog) and §7
 //! (the MCP server that forwards through it); paths and shapes: `docs/ENGINE-API.md` §2–§8. Wire
-//! types only — no I/O, no catalog, no runtime.
+//! types only — no I/O, no catalog, no runtime. The one thing here that is not a type is where
+//! `engine.json` is ([`handshake_file`]): a path this crate names for both ends and never opens.
 //!
 //! # The rules
 //!
@@ -71,7 +72,7 @@ mod wire;
 pub use schemars;
 
 pub use error::{codes, ApiError, ErrorEnvelope};
-pub use handshake::Handshake;
+pub use handshake::{handshake_file, platform_handshake_path, Handshake, HANDSHAKE_ENV};
 pub use ops::{
     dispatch, find_op, Answer, Audience, Caller, DestinationId, Effect, HttpMethod, OpSpec,
     Operations, OPERATIONS,
