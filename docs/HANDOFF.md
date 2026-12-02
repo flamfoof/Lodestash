@@ -56,9 +56,9 @@ branches off `main` and merges back locally.
   `cargo install cargo-about --locked --version 0.9.3 --features cli`. The version is Cargo's
   `[workspace.package]` (1.0.0; `web/package.json` must agree). Unsigned unless
   `LODESTASH_SIGN_COMMAND` is set (ADR-0039). A bare `cargo build --release` skips the UI and
-  the window says "This build has no interface". **The current build** (card R23, from `64277d9`)
-  is kept outside the repo in `G:\GameDev\lodestash-release-artifacts\1.0.0-64277d9\`: the
-  installer, the portable zip and a `.sha256` of each (R19's `1.0.0-86184d2\`, R12's
+  the window says "This build has no interface". **The current build** (2026-12-02, from `6546714b`)
+  is kept outside the repo in `G:\GameDev\lodestash-release-artifacts\1.0.0-6546714\`: the
+  installer, the portable zip and a `.sha256` of each (R23's `1.0.0-64277d9\`, R19's `1.0.0-86184d2\`, R12's
   `1.0.0-a946a71\` and the older `lodestash-r1-artifacts` are superseded). A release is smoke-tested without installing it by the app gate on the portable
   zip's exe (`LS_APP_BIN`; the desktop README's "Smoke-testing a release"). What it does, what install and uninstall leave
   behind, and where the notices are: the desktop README's "Running it" and "Install and
@@ -109,7 +109,7 @@ failure.
 **CI is on again (2026-12-02, the owner's word).** It was paused from 2026-12-01 until a full
 local check of every gate and a code quality review
 ([`reviews/2026-12-01-code-quality-review.md`](reviews/2026-12-01-code-quality-review.md)) were
-done; all five legs are green at `d8765690` (run 46855570084). A commit message ending in the
+done; all five legs are green at `6546714b` (run 46915730643). A commit message ending in the
 skip marker still starts no run.
 
 **CI** ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml); runs on pushes and pull
@@ -221,17 +221,17 @@ and MCP over HTTP ([transport](superpowers/plans/2026-11-22-v2-p8-mcp-http.md),
 - **The contract gate's steps 2 and 3** — a screenshot baseline and a side-by-side report — are
   not built (spec §10.4 *As built*).
 - **Release 1.0** — the board's Release lane in [`KANBAN.md`](KANBAN.md). Every agent card is
-  done (R1–R6, R8–R23, 2026-11-30 → 2026-12-01): the installer and notices, Level 1 with GUIDs,
+  done (R1–R6, R8–R27, 2026-11-30 → 2026-12-02): the installer and notices, Level 1 with GUIDs,
   logs and ABOUT, the runtime after download, scale and daily backups, the user words, the spec
   gaps, approvals, appraisal pace, one encode, agent safety, the model-change re-index, the load
   flakes, the model docs, the AI bugs, and the pre-release review's fixes — undo and Overwrite
   keep changed files (R20, M44), an agent's `add_tag` gated and its identify never billed (R21),
-  export never replaces a file (R22). The current build is §3's `1.0.0-64277d9` (R23), smoke-tested
-  on its own binaries, and its exe proven to upgrade a catalog v1-final wrote (v31 → v44, the
+  export never replaces a file (R22) — then code quality (R24, R25), a named re-identify that clears
+  failures (R26) and an overwrite that outwaits a held file (R27). The current build is §3's
+  `1.0.0-6546714`, its release exe through the app gate (1,431 checks, 0 failed). R23's exe was proven to upgrade a catalog v1-final wrote (v31 → v44, the
   `.v31.bak` beside it, tags, collections and favourites read back unchanged). **Left: R7, the owner's** — install, launch and uninstall on a clean
   Windows VM; the first launch on the real profile after the backups in §6; confirm the MIT
-  licence (ADR-0039); then publish. The build in §3 predates R24–R25: rebuild with
-  `bun run release` before the rehearsal.
+  licence (ADR-0039); then publish.
 - **The owner's**: Codex registration and the ten-model pilot
   ([MCP-ASSET-ANALYSIS](MCP-ASSET-ANALYSIS.md)); the first launch on the real profile (§6); the
   open questions in §6.
