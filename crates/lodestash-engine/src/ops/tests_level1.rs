@@ -14,7 +14,6 @@ use lodestash_protocol::{Caller, Operations};
 use serde_json::Value;
 
 use crate::appraise::Models;
-use crate::testkit::SETTLE;
 use crate::{Engine, EngineConfig, EngineStatus};
 
 const UI: Caller = Caller::Ui;
@@ -110,7 +109,7 @@ fn tree(root: &Path) -> Vec<String> {
 }
 
 fn ended(engine: &Engine, job_id: &str) -> Value {
-    let deadline = Instant::now() + SETTLE;
+    let deadline = Instant::now() + crate::testkit::FILE_JOB_BOUND;
     loop {
         let job = engine.jobs().get(job_id).expect("the job").to_wire();
         if !matches!(

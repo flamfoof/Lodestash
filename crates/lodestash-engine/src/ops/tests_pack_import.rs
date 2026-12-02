@@ -517,7 +517,7 @@ fn add(b: &Barrel, guids: &[char], with_dependencies: bool) -> Result<JobStatus,
 }
 
 fn ended(engine: &Engine, job_id: &str) -> JobStatus {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + crate::testkit::FILE_JOB_BOUND;
     loop {
         let job = Operations::get_job_status(
             engine,
