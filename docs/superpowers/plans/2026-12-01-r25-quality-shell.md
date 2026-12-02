@@ -1,6 +1,7 @@
 # R25 — Code quality, the shell side
 
-> 2026-12-01 · board card **R25** (from `main` at `b1b3566a`): Agent B's batch of the
+> 2026-12-01 · board card **R25** (from `main` at `b1b3566a`; `main` at `0f24c521`, with R24, merged
+> in before the final gates): Agent B's batch of the
 > [code quality review](../../reviews/2026-12-01-code-quality-review.md). R24 is Agent A's, in
 > `crates/lodestash-core` and the `src/` of the engine, ingest and AI crates; this card touched
 > none of those files. The owner was away and said to take the recommended option; each choice is
@@ -177,18 +178,20 @@ Each searched for across `web/`, `scripts/` and `docs/` before it went.
 ## Left, and why
 
 1. **Nine one-line changes in R24's files, allowed for now instead of made.** At 1.89 clippy asks
-   for `is_none_or` (`lodestash-core/src/catalog/mod.rs:7877`,
+   for `is_none_or` (`lodestash-core/src/catalog/mod.rs:7789`,
    `lodestash-ingest/src/unitypackage.rs:319`, `lodestash-ai/src/tagger.rs:36`), `is_multiple_of`
-   (`lodestash-ai/src/clap.rs:89`; `lodestash-ingest/src/mesh.rs:1405`, `:1417`, `:1476`, `:1506`,
-   tests) and `repeat_n` (`lodestash-ai/src/zeroshot.rs:167`, a test). Those files were R24's, so
-   each of the three manifests carries a `[lints.clippy]` table allowing exactly its lints, with
-   the sites and the removal step written in it. **After R24 and R25 are both in:** `cargo clippy
-   --fix --all-targets -p lodestash-core -p lodestash-ingest -p lodestash-ai`, delete the three
-   tables, and drop the `ponytail:` note at `unitypackage.rs:318` (it cites the 1.80 floor).
+   (`lodestash-ai/src/clap.rs:89`; `lodestash-ingest/src/mesh.rs:1397`, `:1409`, `:1468`, `:1498`,
+   tests) and `repeat_n` (`lodestash-ai/src/zeroshot.rs:167`, a test) — line numbers on `main`
+   with R24 merged. Those files were R24's while this card ran, and the card's rule was not to
+   edit them, so each of the three manifests carries a `[lints.clippy]` table allowing exactly its
+   lints, with the sites and the removal step written in it. R24 has since merged, so nothing
+   blocks the follow-up: `cargo clippy --fix --all-targets -p lodestash-core -p lodestash-ingest
+   -p lodestash-ai`, delete the three tables, and drop the `ponytail:` note at
+   `unitypackage.rs:318` (it cites the 1.80 floor).
 2. **The second `Range` parser.** `lodestash-engine/src/media.rs:555 parse_range` is tested and
-   uncalled; the live one is `lodestash-api/src/routes.rs:639`. The engine's copy is R24's to
-   delete; its 13 test cases are worth moving onto the live parser when it goes (the review's
-   cross-boundary item).
+   uncalled; the live one is `ByteRange::parse` in `lodestash-api/src/routes.rs`. R24 merged
+   with the engine's copy still there. It is the engine's to delete; its 13 test cases are worth
+   moving onto the live parser when it goes (the review's cross-boundary item).
 3. **`rodio` as a decoder that links an audio-output stack** (the review, §6): a dependency
    change inside the engine and its `src/`, size M. Not in this card.
 4. **`tests/corpus/README.md`** lists planned samples that never arrived; ARCHITECTURE and
@@ -219,4 +222,30 @@ Each searched for across `web/`, `scripts/` and `docs/` before it went.
 
 ## Gates
 
-GATES_PLACEHOLDER
+Run 2026-12-02 in the R25 worktree **with `main` at `0f24c521` (R24) merged in**,
+`CARGO_TARGET_DIR=G:/GameDev/lodestash-r25-target` (deleted after), Rust 1.96.0. Every gate was
+also green before the merge, on R25 alone.
+
+- `cargo fmt --all --check`: clean.
+- `cargo clippy --workspace --all-targets --all-features`, `RUSTFLAGS=-D warnings`: 0 warnings
+  (with the three temporary tables of *Left* 1; without them, the nine sites listed there).
+- `cargo test --workspace`: 1,220 passed, 0 failed, 26 ignored, in 68 test binaries and 8 doc-test
+  runs (R24's 1,215 and five new; before the merge, 1,223). `lodestash-mcp/tests/deps.rs` and the
+  protocol's `tests/deps.rs` pass. `cargo test --release -p lodestash-api --lib` on the embed and
+  static-UI tests, where the embedded list is the shipped one: 5 passed (before the merge).
+- `bun run web:check`: svelte-check 495 files, 0 errors, 0 warnings; styles, imports, icons and
+  API types clean. vitest: 910 of 910 in 81 files. `bun run scripts:test`: 57 of 57.
+- `node web/e2e/gate.mjs --gallery`: 1,711 checks, 0 failed.
+- `node web/e2e/gate.mjs --app` on the debug build: 1,428 checks, 0 failed.
+- `node web/e2e/gate.mjs --app` on the release exe (`LS_APP_BIN`, built as above, the notices
+  assembled beside it by `scripts/notices.mjs`'s `writeNotices`): 1,431 checks, 0 failed — the
+  new check among them: `/gallery.html 404 · /assets/main-BrRzdZwe.js.map 404`. The merged
+  tree's exe is 37,383,168 bytes (R24's code changes; the table above compares like with like).
+- `cargo about generate --workspace --locked --fail`: exit 0, 448 third-party crate versions.
+- `node scripts/check-docs.mjs`: 0 dead references (206 warnings, none new).
+  `node scripts/check-board.mjs`: 0 stale citations.
+- `git grep -n "^<<<<<<< "`: empty.
+
+One run to discount: the first release gate failed its ABOUT check (1,431 checks, 1 failed)
+because a bare `target/release` has no `THIRD-PARTY-NOTICES.txt` beside the exe, which
+`bun run release` puts there. With the file assembled the same way, it passes.

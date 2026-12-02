@@ -32,7 +32,7 @@ lodestash-ingest = { workspace = true }
 # The workspace floor rose from 1.80 to 1.89 (root `Cargo.toml`), and clippy, which takes its
 # `msrv` from it, now asks this crate for the newer spelling at the places listed below. They are
 # one-line changes in `src/`, which was another card's (R24) while R25 ran, so they are allowed
-# here instead of made. `cargo clippy --fix -p lodestash-ai --all-targets` makes them; then delete
+# here instead of made (line numbers as of `main` with R24 in). `cargo clippy --fix -p lodestash-ai --all-targets` makes them; then delete
 # this table. Nothing else should ever be added to it.
 [lints.clippy]
 # tagger.rs:36 (`is_none_or`, 1.82)
