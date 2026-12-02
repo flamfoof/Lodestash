@@ -16,7 +16,7 @@ use lodestash_core::catalog::AppraiseFocus;
 use crate::appraise::Models;
 use crate::changes::{ChangedEvent, PUBLISH_WINDOW};
 use crate::config_store::ConfigStore;
-use crate::jobs::{JobProgress, JobRegistry};
+use crate::jobs::JobRegistry;
 use crate::writer::{WriterHandle, WriterSetup};
 
 /// Every path one engine uses. The engine reads no process-wide location itself: the desktop
@@ -610,11 +610,6 @@ impl Engine {
     /// True while the writer runs an appraise pass (B11d).
     pub fn pump_active(&self) -> bool {
         self.inner.pump.load(Ordering::Relaxed)
-    }
-
-    /// The running appraise pass's counters (B11d).
-    pub fn appraise_progress(&self) -> &JobProgress {
-        &self.inner.appraise
     }
 
     /// What identification shares besides the catalog: the pass's counters, the person's pause

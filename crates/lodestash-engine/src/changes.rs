@@ -96,10 +96,17 @@ pub struct Changes {
     inner: Arc<(Mutex<Pending>, Condvar)>,
 }
 
+/// The marks, whoever held them last. They are flags and counters, each set in one statement, so
+/// a holder that panicked left nothing half-written — and a poisoned lock that panicked here
+/// would take every later write's announcement, and the reads' generation, down with it.
+fn marks(lock: &Mutex<Pending>) -> std::sync::MutexGuard<'_, Pending> {
+    lock.lock().unwrap_or_else(|p| p.into_inner())
+}
+
 impl Changes {
     pub fn catalog(&self, origin: Origin) {
         let (lock, cv) = &*self.inner;
-        let mut p = lock.lock().expect("changes lock");
+        let mut p = marks(lock);
         p.catalog = true;
         p.catalog_gen += 1;
         match origin {
@@ -112,7 +119,7 @@ impl Changes {
 
     pub fn jobs(&self) {
         let (lock, cv) = &*self.inner;
-        let mut p = lock.lock().expect("changes lock");
+        let mut p = marks(lock);
         p.jobs = true;
         p.jobs_gen += 1;
         cv.notify_one();
@@ -121,7 +128,7 @@ impl Changes {
     /// The settings were saved. No origin: a settings edit is the person's, or nobody's.
     pub fn config(&self) {
         let (lock, cv) = &*self.inner;
-        let mut p = lock.lock().expect("changes lock");
+        let mut p = marks(lock);
         p.config = true;
         p.config_gen += 1;
         cv.notify_one();
@@ -130,7 +137,7 @@ impl Changes {
     /// The catalog generation now: it climbs once per committed change, whoever made it. A reader
     /// that built its view at generation G is stale exactly when this is no longer G.
     pub fn catalog_generation(&self) -> u64 {
-        self.inner.0.lock().expect("changes lock").catalog_gen
+        marks(&self.inner.0).catalog_gen
     }
 
     /// Drain the marks into `sink`, at most once per `window`, on a thread of its own. Started
@@ -146,14 +153,14 @@ impl Changes {
             .spawn(move || {
                 let (lock, cv) = &*inner;
                 loop {
-                    let mut p = lock.lock().expect("changes lock");
+                    let mut p = marks(lock);
                     while !p.dirty() {
-                        p = cv.wait(p).expect("changes lock");
+                        p = cv.wait(p).unwrap_or_else(|p| p.into_inner());
                     }
                     drop(p);
                     // The window opens at the first mark; everything landing inside it rides along.
                     std::thread::sleep(window);
-                    let event = lock.lock().expect("changes lock").take();
+                    let event = marks(lock).take();
                     sink(event);
                 }
             })
@@ -163,7 +170,7 @@ impl Changes {
     /// Drain whatever is pending right now, as the publisher would at the end of a window.
     #[cfg(test)]
     pub(crate) fn take_pending(&self) -> ChangedEvent {
-        self.inner.0.lock().expect("changes lock").take()
+        marks(&self.inner.0).take()
     }
 }
 
@@ -204,6 +211,44 @@ pub(crate) fn mark_committed(changes: &Changes, catalog: &Catalog, before: Stamp
 mod tests {
     use super::*;
     use std::sync::mpsc;
+
+    /// KANBAN R24: every use of the marks panicked on a poisoned lock, so one panic while it was
+    /// held would have made each later write panic as it announced itself, and each read as it
+    /// asked for the generation. The marks are plain flags: they are read through the poison.
+    #[test]
+    fn a_panic_while_the_marks_are_held_does_not_stop_the_feed() {
+        let changes = Changes::default();
+        changes.catalog(Origin::User);
+        let held = changes.clone();
+        let panicked = std::thread::spawn(move || {
+            let _marks = held.inner.0.lock().unwrap();
+            panic!("a holder of the marks panics");
+        })
+        .join();
+        assert!(panicked.is_err());
+        assert!(changes.inner.0.is_poisoned(), "the lock is poisoned");
+
+        assert_eq!(
+            changes.catalog_generation(),
+            1,
+            "the generation is still read"
+        );
+        changes.catalog(Origin::Agent);
+        changes.jobs();
+        changes.config();
+        let (tx, rx) = mpsc::channel();
+        changes.spawn_publisher(std::time::Duration::from_millis(20), move |e| {
+            let _ = tx.send(e);
+        });
+        let event = rx
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .expect("the publisher still publishes");
+        assert_eq!(
+            (event.catalog, event.jobs, event.config, event.catalog_gen),
+            (true, true, true, 2)
+        );
+        assert_eq!(event.origins, vec!["user", "agent"]);
+    }
 
     /// ADR-0016's headline: fifty writes landing inside one window reach a listener as one event.
     /// Before, every op emitted `catalog` *and* `jobs` — a hundred IPC events and fifty status

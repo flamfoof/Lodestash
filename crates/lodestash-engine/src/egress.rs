@@ -229,14 +229,10 @@ pub fn agent_may_receive_as(
     }
 }
 
-/// May an agent receive the bytes of *any* asset now? Asked before an asset is even looked up, so
-/// with nothing released an agent learns nothing from a byte route but the refusal: the master
-/// switch, then a destination, then — when no modality is released — the visual refusal.
-pub fn agent_may_receive_any(cfg: &AppConfig) -> Result<(), Denied> {
-    agent_may_receive_any_as(cfg, None)
-}
-
-/// [`agent_may_receive_any`] for the destination `destination` ([`agent_may_receive_as`]).
+/// May an agent — the destination `destination`, when it is one ([`agent_may_receive_as`]) —
+/// receive the bytes of *any* asset now? Asked before an asset is even looked up, so with nothing
+/// released an agent learns nothing from a byte route but the refusal: the master switch, then a
+/// destination, then — when no modality is released — the visual refusal.
 pub fn agent_may_receive_any_as(cfg: &AppConfig, destination: Option<&str>) -> Result<(), Denied> {
     match agent_may_receive_as(cfg, destination, "image") {
         Ok(()) => Ok(()),

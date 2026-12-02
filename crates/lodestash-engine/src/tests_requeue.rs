@@ -361,7 +361,7 @@ fn a_first_siglip_install_retags_pictures_tagged_by_name() {
         &[("wall.png", "image"), ("crate.png", "image")],
     );
     // ✦ Identify with no model: the file name's tags, and no vector.
-    engine.writer().run(Op::IdentifyAll).expect("identify all");
+    crate::testkit::identify_all(&engine).expect("identify all");
     let wall = id_of(&cfg, "wall.png");
     assert!(tags(&cfg, wall).contains(&("ai:filename".to_string(), "wall".to_string())));
     Operations::tag_assets(
@@ -447,7 +447,7 @@ fn old_library(cfg: &EngineConfig, root: &Path, pictures: usize) {
 
 /// With auto-identify off the lane re-queues nothing — the person keeps identification in their
 /// hands — and the next ✦ does it: the kick walks the library for its model before its pass, so
-/// a model update is picked up by the first identify the person asks for, whatever its scope.
+/// a model update is picked up by the first identify the person asks for.
 #[test]
 fn with_auto_identify_off_the_next_kick_requeues_for_the_new_model() {
     let dir = tempfile::tempdir().expect("tmp");
@@ -468,13 +468,9 @@ fn with_auto_identify_off_the_next_kick_requeues_for_the_new_model() {
         "the lane re-queued with auto-identify off"
     );
 
-    // A per-card ✦ is a pass over the whole backlog, its card first (AI-PIPELINE §2.2): with the
-    // walk before it, that backlog is the library the new model must re-do.
-    let one = id_of(&cfg, "p_000.png");
-    engine
-        .writer()
-        .run(Op::IdentifyOne { asset_id: one })
-        .expect("a per-card ✦");
+    // ✦ Identify all is a pass over the whole backlog (AI-PIPELINE §2.2): with the walk before
+    // it, that backlog is the library the new model must re-do.
+    crate::testkit::identify_all(&engine).expect("the next ✦");
     assert_eq!(requeued_for(&cfg).as_deref(), Some("siglip-new"));
     assert_eq!(
         count(

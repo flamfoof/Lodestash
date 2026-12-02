@@ -33,9 +33,9 @@ pub struct ReclaimPlan {
 
 /// Every path segment any live asset resolves through.
 ///
-/// Segments, not whole paths, because `workspace_rel` is written in **two formats**: the extract
-/// path stores the absolute `workspace_path` verbatim, while `crawl_records_in_workspace` stores
-/// a workspace-relative path (which is what the column's own doc comment promises). Both contain
+/// Segments, not whole paths, because `workspace_rel` has been written in **two formats**: the
+/// extract path used to store the absolute `workspace_path` verbatim, and stores a
+/// workspace-relative path now (which is what the column's own doc comment promises). Both contain
 /// the content-hash directory as a segment, and that is the unit the workspace is organised in,
 /// so keying on segments is correct under either — and over-protective rather than under- if a
 /// third format ever appears.

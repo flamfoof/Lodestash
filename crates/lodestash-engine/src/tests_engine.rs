@@ -7,11 +7,10 @@ use std::time::Duration;
 
 use lodestash_core::catalog::{Catalog, CrawlRecord};
 
+use crate::testkit::SETTLE;
 use crate::types::PersistBatch;
 use crate::writer::{Op, Probe, ProbeEnd, WriteError};
 use crate::{Engine, EngineConfig, EngineStatus, Origin};
-
-const SETTLE: Duration = Duration::from_secs(5);
 
 /// An engine config under `root` whose config file turns off the work a test does not want on
 /// the writer's idle ticks: auto-identify (it would load whatever models the machine has
@@ -457,91 +456,6 @@ fn an_agent_write_moves_the_read_model_without_a_reload() {
     );
 }
 
-/// Review S3: Remove from Library trashed the rows, then failed for want of an open project — so
-/// the error path skipped the reload and the asset stayed on screen. Without a project it now
-/// succeeds: the row is trashed and the exclusion is on the source's own blacklist, read back
-/// through a connection of its own.
-#[test]
-fn remove_from_library_needs_no_open_project() {
-    let dir = tempfile::tempdir().expect("tmp");
-    let (engine, cfg) = started(dir.path());
-    let (lib, ids) = seed(&engine, dir.path(), &["keep.png", "drop.png"]);
-    let drop_id = ids[0]; // "drop.png" sorts first
-    let targets = targets_of(&engine, &[drop_id]);
-    assert_eq!(targets.len(), 1);
-
-    let out = engine
-        .writer()
-        .run(Op::RemoveFromLibrary { targets })
-        .expect("Remove from Library succeeds without a project");
-    assert_eq!(out.changed, 1);
-    assert_eq!(
-        counts(&engine).total,
-        1,
-        "the removed asset left the library view"
-    );
-
-    let reader = Catalog::open_reader(&cfg.catalog).expect("separate read");
-    let source = reader
-        .source_info_by_root(&lib)
-        .expect("query")
-        .expect("source");
-    let trashed: Vec<(String, bool)> = reader
-        .entries_for_source(source.id)
-        .expect("rows")
-        .into_iter()
-        .map(|a| (a.rel_path, a.trashed))
-        .collect();
-    assert!(trashed.contains(&("drop.png".into(), true)), "{trashed:?}");
-    assert!(trashed.contains(&("keep.png".into(), false)), "{trashed:?}");
-    let excludes = reader.list_source_excludes(source.id).expect("excludes");
-    assert!(
-        excludes
-            .iter()
-            .any(|e| e.kind == "asset" && e.value == "/drop.png"),
-        "the next scan would bring it back: {excludes:?}"
-    );
-}
-
-/// With a project open, Remove from Library also mirrors the exclusion into that project's config —
-/// the list the crawl is handed — and into **this engine's** config file: the helper used to save
-/// the OS-default config whichever file the edit had loaded.
-#[test]
-fn remove_from_library_mirrors_into_the_open_projects_config() {
-    let dir = tempfile::tempdir().expect("tmp");
-    let cfg = quiet(dir.path());
-    let lib = dir.path().join("lib");
-    cfg.open_config()
-        .update(|c| {
-            c.projects.push(crate::config::LibraryProject {
-                name: "Game".into(),
-                paths: vec![lib.clone()],
-                blacklist: Default::default(),
-                pack_only: Default::default(),
-            });
-            c.last_project_name = Some("Game".into());
-        })
-        .expect("project");
-    let engine = Engine::start(cfg.clone());
-    assert_eq!(
-        engine.wait_settled(crate::START_UP_BOUND),
-        EngineStatus::Ready
-    );
-    let (_, ids) = seed(&engine, dir.path(), &["drop.png"]);
-    let targets = targets_of(&engine, &ids);
-    engine
-        .writer()
-        .run(Op::RemoveFromLibrary { targets })
-        .expect("remove");
-
-    // Read back from the file, through a store of its own: the engine's update reached the disk.
-    let excludes = cfg.open_config().get().source_excludes("Game", &lib);
-    assert!(
-        excludes.iter().any(|e| e.value == "/drop.png"),
-        "the crawl's list did not get the exclusion: {excludes:?}"
-    );
-}
-
 /// Review B12, at the engine: a config that does not parse is quarantined, the engine starts on
 /// defaults, and its report carries `config_recovered` until the user dismisses it. Changing a
 /// setting then writes a valid file.
@@ -745,85 +659,6 @@ fn workspace_reclaim_waits_for_a_running_extraction() {
     assert!(!landed.exists());
 }
 
-/// Review finding 5: removing a file at the source root wrote its bare name as the exclusion, and
-/// a bare name matches every file of that name in every folder of the source — so the next scan
-/// dropped them all. The exclusion names exactly the file removed, and a whole selection is one
-/// config write, not one per file.
-#[test]
-fn removing_a_root_level_file_excludes_only_that_file() {
-    use lodestash_core::types::is_excluded;
-    let dir = tempfile::tempdir().expect("tmp");
-    let cfg = quiet(dir.path());
-    let lib = dir.path().join("lib");
-    cfg.open_config()
-        .update(|c| {
-            c.projects.push(crate::config::LibraryProject {
-                name: "Game".into(),
-                paths: vec![lib.clone()],
-                blacklist: Default::default(),
-                pack_only: Default::default(),
-            });
-            c.last_project_name = Some("Game".into());
-        })
-        .expect("project");
-    let engine = Engine::start(cfg.clone());
-    assert_eq!(
-        engine.wait_settled(crate::START_UP_BOUND),
-        EngineStatus::Ready
-    );
-    // In path order: Models/rock.png, other.png, rock.png.
-    let (lib_root, ids) = seed(
-        &engine,
-        dir.path(),
-        &["rock.png", "Models/rock.png", "other.png"],
-    );
-    let (nested, other, root_level) = (ids[0], ids[1], ids[2]);
-
-    let writes = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let seen = writes.clone();
-    engine.config_store().on_change(move |_| {
-        seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    });
-    let targets = targets_of(&engine, &[root_level, other]);
-    engine
-        .writer()
-        .run(Op::RemoveFromLibrary { targets })
-        .expect("remove");
-    assert_eq!(
-        writes.load(std::sync::atomic::Ordering::SeqCst),
-        1,
-        "one config write for the whole selection"
-    );
-
-    // The list the crawl is handed, read back from the file through a store of its own.
-    let excludes = cfg.open_config().get().source_excludes("Game", &lib);
-    assert!(is_excluded(Path::new("rock.png"), &excludes));
-    assert!(is_excluded(Path::new("other.png"), &excludes));
-    assert!(
-        !is_excluded(Path::new("Models/rock.png"), &excludes),
-        "a same-named file in a folder was excluded with it: {excludes:?}"
-    );
-    // The catalog's own list says the same.
-    let reader = Catalog::open_reader(&cfg.catalog).expect("separate read");
-    let source = reader.source_info_by_root(&lib_root).unwrap().unwrap();
-    let stored: Vec<lodestash_core::types::Exclude> = reader
-        .list_source_excludes(source.id)
-        .expect("excludes")
-        .into_iter()
-        .map(|e| lodestash_core::types::Exclude {
-            kind: lodestash_core::types::ExcludeKind::Asset,
-            value: e.value,
-        })
-        .collect();
-    assert_eq!(stored.len(), 2);
-    assert!(is_excluded(Path::new("rock.png"), &stored));
-    assert!(!is_excluded(Path::new("Models/rock.png"), &stored));
-    assert!(
-        !trashed_on_disk(&cfg, &lib_root, nested),
-        "the nested file is untouched"
-    );
-}
-
 /// Is `asset_id` in the Trash, read through a connection of its own?
 fn trashed_on_disk(cfg: &EngineConfig, lib: &str, asset_id: i64) -> bool {
     let reader = Catalog::open_reader(&cfg.catalog).expect("separate read");
@@ -837,16 +672,16 @@ fn trashed_on_disk(cfg: &EngineConfig, lib: &str, asset_id: i64) -> bool {
         .trashed
 }
 
-/// Review finding 6: Delete from disk and Remove from library trashed through an unlogged write,
-/// so the undo of an *earlier* "move to Trash" flipped the row back — resurrecting an asset whose
-/// file the app had just deleted, or one the user had removed from the library. Driven through
-/// the writer, read back through a separate connection.
+/// Review finding 6: Delete from disk trashed through an unlogged write, so the undo of an
+/// *earlier* "move to Trash" flipped the row back — resurrecting an asset whose file the app had
+/// just deleted. Driven through the writer, read back through a separate connection. (The
+/// non-undoable "Remove from library" the finding also named is gone — ADR-0027, KANBAN R24.)
 #[test]
-fn undo_never_restores_a_deleted_or_removed_asset() {
+fn undo_never_restores_a_deleted_asset() {
     let dir = tempfile::tempdir().expect("tmp");
     let (engine, cfg) = started(dir.path());
     let (lib, ids) = seed(&engine, dir.path(), &["a.png", "b.png", "c.png"]);
-    let (a, b, c) = (ids[0], ids[1], ids[2]);
+    let a = ids[0];
     std::fs::create_dir_all(&lib).expect("lib");
     let file_a = Path::new(&lib).join("a.png");
     std::fs::write(&file_a, b"bytes").expect("a on disk");
@@ -888,26 +723,6 @@ fn undo_never_restores_a_deleted_or_removed_asset() {
             .iter()
             .all(|r| r.asset_id != a),
         "undo un-trashed an asset whose file was deleted"
-    );
-
-    // Trash {b, c} (undoable), then remove b from the library: undo restores c only.
-    w.run(Op::SetTrashed {
-        ids: vec![b, c],
-        trashed: true,
-    })
-    .expect("trash b and c");
-    let trash_bc = last_op(&engine);
-    let targets = targets_of(&engine, &[b]);
-    w.run(Op::RemoveFromLibrary { targets })
-        .expect("remove b from the library");
-    w.run(Op::RevertOp { op_id: trash_bc }).expect("undo");
-    assert!(
-        trashed_on_disk(&cfg, &lib, b),
-        "undo brought back an asset the user removed from the library"
-    );
-    assert!(
-        !trashed_on_disk(&cfg, &lib, c),
-        "the rest of that trash still undoes"
     );
 }
 

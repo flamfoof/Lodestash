@@ -150,11 +150,6 @@ pub enum Op {
         ids: Vec<i64>,
         trashed: bool,
     },
-    /// **Remove from library** — the safe removal. Soft-deletes the row *and* blacklists the
-    /// asset in its source, so the next scan does not bring it back. No file is touched.
-    RemoveFromLibrary {
-        targets: Vec<Target>,
-    },
     /// **Delete** (ADR-0027): the files to the recycle bin `bin` — never unlinked.
     DeleteFromDisk {
         targets: Vec<Target>,
@@ -303,11 +298,10 @@ pub enum Op {
         taxonomy_id: i64,
     },
     /// ✦ Identify all — one bounded appraise pass (embeddings → tags → promote) on the
-    /// persist thread, so the catalog stays single-writer. Manual, like the egui build's
-    /// Identify button (AI-PIPELINE §2); auto-identify stays a config opt-in.
-    IdentifyAll,
-    /// The same pass under a job its caller registered (`identify_backlog`): the pass reports
-    /// through it, so the work has one record and the request did not wait for it.
+    /// persist thread, so the catalog stays single-writer. Asked for, never automatic
+    /// (AI-PIPELINE §2); auto-identify stays a config opt-in. It runs under the job its caller
+    /// registered (`identify_backlog`): the pass reports through it, so the work has one record
+    /// and the request did not wait for it.
     IdentifyBacklog {
         job: Arc<crate::jobs::Job>,
     },
@@ -317,11 +311,6 @@ pub enum Op {
     },
     DeleteCategory {
         id: i64,
-    },
-    /// Manual appraise kick for one asset (per-card ✦, KANBAN B11b): flags the asset for
-    /// re-embed + re-tag, then runs one bounded pass so it actually happens now.
-    IdentifyOne {
-        asset_id: i64,
     },
     /// Targeted appraise kick for an explicit set (ENGINE-API §2 `identify_asset`): flags
     /// each, then ONE bounded pass so a bulk agent call is a single pass, not N.
@@ -1606,13 +1595,7 @@ fn writer_main(
                 }
                 // Only the appraise kicks are slow enough to count as "the pump is running" —
                 // everything else is a quick write the frontend already waits on synchronously.
-                let appraising = matches!(
-                    op,
-                    Op::IdentifyAll
-                        | Op::IdentifyBacklog { .. }
-                        | Op::IdentifyOne { .. }
-                        | Op::IdentifyIds { .. }
-                );
+                let appraising = matches!(op, Op::IdentifyBacklog { .. } | Op::IdentifyIds { .. });
                 if appraising {
                     pump.store(true, Ordering::Relaxed);
                 }
@@ -2176,8 +2159,6 @@ fn run(
             })
             .map_err(|e| e.to_string()),
 
-        Op::RemoveFromLibrary { targets } => remove_from_library(catalog, ctx, targets),
-
         // The one command with a typed refusal so far: a conflict, when an asset has moved since
         // the delete was confirmed.
         Op::DeleteFromDisk {
@@ -2520,24 +2501,9 @@ fn run(
 
         // The kicks. Each builds a plan and runs it inline, bounded so a long pass never holds
         // every other write; what is left stays queued for the next kick or the idle lane.
-        Op::IdentifyAll => {
-            // ✦ Identify all: the whole library.
-            let (_, job) = jobs.open("Identify all".into(), "appraise", true);
-            kick_under(catalog, ctx, &AppraisePlan::kick(Scope::All, origin), job)
-        }
-
         Op::IdentifyBacklog { job } => {
+            // ✦ Identify all: the whole library.
             let (_, job) = jobs.adopt(job);
-            kick_under(catalog, ctx, &AppraisePlan::kick(Scope::All, origin), job)
-        }
-
-        Op::IdentifyOne { asset_id } => {
-            // Per-card ✦ (B11b): the asset is flagged, and the pass reconciles the whole backlog
-            // — the card the user clicked is on screen, so the focus order puts it first.
-            catalog
-                .mark_for_identify(asset_id)
-                .map_err(|e| e.to_string())?;
-            let (_, job) = jobs.open(format!("Identify asset {asset_id}"), "appraise", true);
             kick_under(catalog, ctx, &AppraisePlan::kick(Scope::All, origin), job)
         }
 
@@ -2945,11 +2911,10 @@ fn run(
             })
             .map_err(|e| e.to_string()),
 
-        // Bulk-bar tag edit (KANBAN B9d). Tag writes replace per **source** (`set_tags`
-        // re-writes everything that source contributed), so this adds/removes the tag under
-        // the `manual` source — the established source for user-set tags (set_tags docs). Each
-        // asset's prior `manual` set is snapshotted into its own undo-log entry first, which
-        // is exactly the payload `revert_set_tags` restores on undo.
+        // Bulk-bar tag edit (KANBAN B9d): one tag batch under the `manual` source — the
+        // established source for user-set tags — recorded as one `tag_batch` op with the
+        // before-state of every association it touched, which is what `revert_tag_batch` puts
+        // back on undo.
         Op::BulkTag {
             asset_ids,
             namespace,
@@ -3605,11 +3570,12 @@ fn materialize_extract(
 ) -> Result<WriteResult, String> {
     let extracted = outcome?;
     // `workspace_rel` is **relative to the workspace dir** — that is what the column's own doc
-    // promises and what `crawl_records_in_workspace` writes. This path stored the extractor's
-    // absolute `workspace_path` verbatim, so the column held two different formats depending on
-    // which pass wrote the row. It survived only because `Path::join` with an absolute path
-    // *replaces* on Windows, making the wrong form accidentally resolve — until the cache dir
-    // moves, at which point every extracted row points at a directory that no longer exists.
+    // promises. This path stored the extractor's absolute `workspace_path` verbatim, so the
+    // column held two different formats depending on which build wrote the row
+    // (`storage::protected_segments` still reads both). It survived only because `Path::join`
+    // with an absolute path *replaces* on Windows, making the wrong form accidentally resolve —
+    // until the cache dir moves, at which point every extracted row points at a directory that
+    // no longer exists.
     let workspace = ctx.workspace_dir.clone();
     let pairs: Vec<(String, String)> = extracted
         .iter()
@@ -3646,80 +3612,6 @@ fn materialize_extract(
             false,
         );
     }
-    Ok(WriteResult {
-        changed,
-        ..Default::default()
-    })
-}
-
-/// Soft-delete the rows **and** blacklist each asset in its source.
-///
-/// The blacklist is what makes this different from Trash: the crawl takes the per-source
-/// `Exclude` list, so an excluded asset is never re-offered by a scan. Without it a "removed"
-/// asset reappears the next time the user indexes that folder, which reads as the app ignoring
-/// them.
-///
-/// The exclude goes where the Settings blacklist editor writes one ([`Op::AddSourceExclude`]): the
-/// source's own list in the catalog, mirrored into the open project's config, which is what the
-/// crawl is handed today. It used to require an open project and fail without one — after the
-/// rows were already trashed, so the error path skipped the reload and the asset stayed on screen
-/// (review S3). Without a project the catalog list is written and the mirror has nothing to do.
-fn remove_from_library(
-    catalog: &Catalog,
-    ctx: &WriterCtx,
-    targets: Vec<Target>,
-) -> Result<WriteResult, String> {
-    let ids: Vec<i64> = targets.iter().map(|t| t.asset_id).collect();
-    // Retired, not merely trashed: removing is not undoable, so the undo of an earlier trash
-    // must not bring the asset back either (DATA-MODEL §9).
-    let changed = catalog.retire_assets(&ids).map_err(|e| e.to_string())?;
-
-    // What the open project's config is handed: `(source root, exclusion)` per removed file.
-    let mut mirror: Vec<(String, Exclude)> = Vec::new();
-    for t in &targets {
-        let Some(root) = t.source_root.as_deref() else {
-            continue; // in-pack asset: no source-relative file for the crawler to skip
-        };
-        let Some(source) = catalog
-            .source_info_by_root(&root.to_string_lossy())
-            .map_err(|e| e.to_string())?
-        else {
-            continue;
-        };
-        // Anchored, so it names this one path. A bare `rock.png` — what a file at the source
-        // root used to be written as — also matches every `rock.png` in every folder
-        // (`Exclude::matches`), and the next scan dropped them all (review finding 5).
-        let value = Exclude::anchored(&t.rel_path);
-        catalog
-            .add_source_exclude(source.id, "asset", &value)
-            .map_err(|e| e.to_string())?;
-        mirror.push((
-            source.root_path,
-            Exclude {
-                kind: ExcludeKind::Asset,
-                value,
-            },
-        ));
-    }
-    // One config write for the whole selection (it is a whole-file save and a round of change
-    // observers each time), and none when no project is open to mirror into.
-    if !mirror.is_empty() && ctx.config.read(|c| c.last_project_name.is_some()) {
-        ctx.config
-            .update(|config| {
-                let Some(project) = config.last_project_name.clone() else {
-                    return;
-                };
-                for (root, exclude) in &mirror {
-                    config.add_source_exclude(&project, Path::new(root), exclude.clone());
-                }
-            })
-            .map_err(|e| e.to_string())?;
-    }
-    tracing::info!(
-        rows = changed,
-        excluded = mirror.len(),
-        "removed from library"
-    );
     Ok(WriteResult {
         changed,
         ..Default::default()

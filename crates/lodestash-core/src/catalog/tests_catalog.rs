@@ -10,6 +10,7 @@
 //! the crate-private helpers resolve exactly as they did when this was one file.
 
 use super::*;
+use crate::testkit::Record;
 
 #[test]
 fn open_in_memory_applies_migrations() {
@@ -460,26 +461,11 @@ fn identify_flags_keep_a_good_vector_and_still_queue_a_missing_one() {
     assert_eq!(dirty(&c, embedded), 0, "a good vector survives the kick");
     assert_eq!(dirty(&c, bare), 1, "a missing vector still gets queued");
 
-    // Every flag entry point shares the rule — the bulk ones are how a library-wide re-identify
-    // would have dirtied thousands of usable vectors at once.
+    // The set form shares the rule.
     c.conn
         .execute("UPDATE asset SET embedding_dirty = 0", [])
         .expect("settle");
     c.flag_identify_assets(&[embedded, bare]).expect("flag set");
-    assert_eq!(dirty(&c, embedded), 0);
-    assert_eq!(dirty(&c, bare), 1);
-
-    c.conn
-        .execute("UPDATE asset SET embedding_dirty = 0", [])
-        .expect("settle");
-    c.flag_identify_all().expect("flag all");
-    assert_eq!(dirty(&c, embedded), 0);
-    assert_eq!(dirty(&c, bare), 1);
-
-    c.conn
-        .execute("UPDATE asset SET embedding_dirty = 0", [])
-        .expect("settle");
-    c.flag_identify_untagged().expect("flag untagged");
     assert_eq!(dirty(&c, embedded), 0);
     assert_eq!(dirty(&c, bare), 1);
 }
@@ -1439,28 +1425,14 @@ fn adopt_config_blacklists_fills_only_empty_matching_sources() {
     assert!(b.contains("Editor"), "existing catalog blacklist untouched");
 }
 
+/// An image of `size` bytes last written at `mtime`, not hashed.
 fn rec(rel: &str, size: i64, mtime: i64) -> CrawlRecord {
-    CrawlRecord {
-        workspace_rel: None,
-        content_hash: None,
-        rel_path: rel.to_string(),
-        name: rel.rsplit('/').next().unwrap_or(rel).to_string(),
-        media_type: "image".to_string(),
-        size_bytes: size,
-        mtime,
-    }
+    crate::testkit::rec(rel, "image").sized(size).at(mtime)
 }
 
+/// [`rec`] with content `hash`.
 fn rec_h(rel: &str, size: i64, mtime: i64, hash: &str) -> CrawlRecord {
-    CrawlRecord {
-        workspace_rel: None,
-        content_hash: Some(hash.to_string()),
-        rel_path: rel.to_string(),
-        name: rel.rsplit('/').next().unwrap_or(rel).to_string(),
-        media_type: "image".to_string(),
-        size_bytes: size,
-        mtime,
-    }
+    rec(rel, size, mtime).hashed(Some(hash))
 }
 
 /// `apply_mapping` is deterministic: rules run in priority order, the lowest-priority match wins,
@@ -2360,7 +2332,7 @@ fn mint_in_pack_assets_links_locators_and_skips_unclassified() {
 }
 
 #[test]
-fn flag_identify_scopes_untagged_and_selected() {
+fn flag_identify_assets_flags_exactly_the_given_ids() {
     let mut c = Catalog::open_in_memory().expect("open");
     c.seed_media_types().expect("seed");
     let sid = c.upsert_import_source("s", "G:/s", "folder").expect("sid");
@@ -2400,25 +2372,7 @@ fn flag_identify_scopes_untagged_and_selected() {
     )
     .unwrap();
 
-    // Unidentified scope: b + c (no tags) re-flagged; a (tagged) left clean.
-    assert_eq!(c.flag_identify_untagged().unwrap(), 2);
-    let a_dirty: i64 = c
-        .conn
-        .query_row(
-            "SELECT tags_dirty FROM asset WHERE id = ?1",
-            params![a_id],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(
-        a_dirty, 0,
-        "a tagged asset is not re-flagged by Unidentified"
-    );
-
-    // Selected scope: exactly the given ids.
-    c.conn
-        .execute("UPDATE asset SET embedding_dirty = 0, tags_dirty = 0", [])
-        .unwrap();
+    // Exactly the given ids — a tagged asset included.
     assert_eq!(c.flag_identify_assets(&[a_id]).unwrap(), 1);
     let total_dirty: i64 = c
         .conn
@@ -2626,7 +2580,7 @@ fn trait_style_rejects_anything_but_the_palette_or_strict_hex() {
     ] {
         c.set_trait_style(tid, Some(tok), None).expect("token ok");
     }
-    // Strict hex passes (the legacy egui build sends it).
+    // Strict hex passes (v1 sent it, and a client of the API still may).
     c.set_trait_style(tid, Some("#AABBCC"), None)
         .expect("hex ok");
     // Clearing passes.
@@ -3207,8 +3161,8 @@ fn reconcile_moves_repoints_vanished_path_keeping_asset_id() {
 
 // ---- moves keep identity, one row per path (v2 plan Task 1.5, review B2) ---------------------
 
-/// One full-source crawl in the order `persist_to_catalog` runs it: moves, then the rest, then
-/// the missing flags — over every path the crawl saw.
+/// One full-source crawl in the order the engine's `persist_scan` runs it: moves, then the rest,
+/// then the missing flags — over every path the crawl saw.
 fn full_crawl(c: &mut Catalog, src: i64, records: &[CrawlRecord]) {
     let moved = c.reconcile_moves(src, records).expect("moves");
     let rest: Vec<CrawlRecord> = records

@@ -6,35 +6,13 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use lodestash_core::catalog::{Catalog, ImportSpec};
+use lodestash_core::catalog::ImportSpec;
 use lodestash_protocol::dto::*;
 use lodestash_protocol::{Caller, Operations};
 
-use crate::appraise::Models;
-use crate::{Engine, EngineConfig, EngineStatus};
+use crate::testkit::engine_in_profile;
 
 const UI: Caller = Caller::Ui;
-
-fn engine_over(root: &Path, seed: impl FnOnce(&mut Catalog)) -> Engine {
-    let cfg = EngineConfig::under(&root.join("profile"));
-    cfg.open_config()
-        .update(|c| {
-            c.auto_identify = false;
-            c.watch_sources = false;
-        })
-        .expect("seed the config");
-    {
-        let mut c = Catalog::open(&cfg.catalog).expect("catalog");
-        c.seed_media_types().expect("media types");
-        seed(&mut c);
-    }
-    let engine = Engine::start_with(cfg, Models::fixed(None, None));
-    assert_eq!(
-        engine.wait_settled(crate::START_UP_BOUND),
-        EngineStatus::Ready
-    );
-    engine
-}
 
 fn register(path: &str, color: Option<&str>, dest: Option<&str>) -> RegisterProjectArgs {
     RegisterProjectArgs {
@@ -71,7 +49,7 @@ fn unity_project(at: &Path, version: &str, pipeline_package: Option<&str>) -> Pa
 #[test]
 fn registering_sets_the_colour_and_destination_in_the_same_write() {
     let dir = tempfile::tempdir().unwrap();
-    let engine = engine_over(dir.path(), |_| {});
+    let (engine, _) = engine_in_profile(dir.path(), |_| {});
     let answer = engine
         .register_project(
             &UI,
@@ -100,7 +78,7 @@ fn registering_sets_the_colour_and_destination_in_the_same_write() {
 #[test]
 fn a_bad_destination_refuses_the_registration_and_writes_nothing() {
     let dir = tempfile::tempdir().unwrap();
-    let engine = engine_over(dir.path(), |_| {});
+    let (engine, _) = engine_in_profile(dir.path(), |_| {});
     for dest in ["../Outside", "C:/abs"] {
         let err = engine
             .register_project(&UI, register("C:/dev/Bad", None, Some(dest)))
@@ -124,7 +102,7 @@ fn a_bad_destination_refuses_the_registration_and_writes_nothing() {
 fn recent_imports_keeps_to_one_project_when_asked() {
     let dir = tempfile::tempdir().unwrap();
     let mut pids = (0, 0);
-    let engine = engine_over(dir.path(), |c| {
+    let (engine, _) = engine_in_profile(dir.path(), |c| {
         let src = c.upsert_import_source("Lib", "C:/lib", "folder").unwrap();
         let records: Vec<_> = (0..3)
             .map(|i| lodestash_core::catalog::CrawlRecord {
@@ -181,7 +159,7 @@ fn recent_imports_keeps_to_one_project_when_asked() {
 #[test]
 fn an_engine_that_is_not_the_persons_does_not_look_for_projects() {
     let dir = tempfile::tempdir().unwrap();
-    let engine = engine_over(dir.path(), |_| {});
+    let (engine, _) = engine_in_profile(dir.path(), |_| {});
     let answer = engine.project_candidates(&UI, NoInput {}).unwrap();
     assert!(!answer.searched);
     assert!(answer.candidates.is_empty());
@@ -226,7 +204,7 @@ fn candidates_come_from_the_hub_beside_the_projects_and_in_the_libraries() {
 
     let reg_path = registered.to_string_lossy().into_owned();
     let lib_path = library.to_string_lossy().into_owned();
-    let engine = engine_over(&root, |c| {
+    let (engine, _) = engine_in_profile(&root, |c| {
         c.register_project(&reg_path, None, None).unwrap();
         c.upsert_import_source("Lib", &lib_path, "folder").unwrap();
     });
@@ -271,7 +249,7 @@ fn candidates_come_from_the_hub_beside_the_projects_and_in_the_libraries() {
 #[test]
 fn a_chosen_folder_is_read_for_its_editor_and_pipeline() {
     let dir = tempfile::tempdir().unwrap();
-    let engine = engine_over(dir.path(), |_| {});
+    let (engine, _) = engine_in_profile(dir.path(), |_| {});
     let project = unity_project(
         &dir.path().join("SpaceMiner"),
         "6000.0.23f1",

@@ -1,6 +1,5 @@
-//! Grid ordering rules shared by the reads (pure functions), split out of the egui `app.rs` (B1).
-//! The snapshot's folder and sort helpers went with it (v2 P8); what is left is the one rule the
-//! SQL reads still share.
+//! Grid ordering rules shared by the reads (pure functions). The read-model snapshot's folder
+//! and sort helpers are gone (v2 P8); what is left is the one rule the SQL reads still share.
 use lodestash_core::types::MediaType;
 
 /// Sort-by-Type ordering: **enum declaration order**, unclassified last.

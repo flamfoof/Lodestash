@@ -693,8 +693,9 @@ impl SecretStore for Vault {
         *self.0.lock().unwrap() = Some(secret.into());
         true
     }
-    fn clear(&self) {
+    fn clear(&self) -> bool {
         *self.0.lock().unwrap() = None;
+        true
     }
 }
 
@@ -743,8 +744,8 @@ impl SecretStore for JammedVault {
     fn store(&self, _: &str) -> bool {
         false
     }
-    fn clear(&self) {
-        self.0.clear();
+    fn clear(&self) -> bool {
+        self.0.clear()
     }
 }
 

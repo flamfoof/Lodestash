@@ -2,7 +2,7 @@
 //! Spec: INGESTION.md §1, DATA-MODEL.md §6.
 
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 use lodestash_core::types::{is_excluded, Exclude};
 use walkdir::WalkDir;
@@ -133,14 +133,6 @@ fn is_excluded_entry(entry: &walkdir::DirEntry, root: &Path, excludes: &[Exclude
         Ok(rel) => is_excluded(rel, excludes),
         Err(_) => false,
     }
-}
-
-/// Current time as seconds since UNIX epoch.
-pub fn now_unix() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
 }
 
 #[cfg(test)]

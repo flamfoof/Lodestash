@@ -1,12 +1,9 @@
 //! The source crawl: walk the scan roots, classify what turns up, and hand back the two lists the
 //! rest of the app works from — browsable assets and `.unitypackage`s awaiting a decision.
 //!
-//! **B1 extraction.** This is the first piece of the egui shell's `Engine` to move out, chosen
-//! because it is the piece with no UI in it at all: it takes paths and returns data, runs on a
-//! background thread in both frontends, and is what a Tauri "add this folder" command needs. The
-//! egui shell calls it from two places that had the same loop written out twice; the classify
-//! rules (what counts as browsable, what is a pack, what a pack's manifest says) now have exactly
-//! one home.
+//! It takes paths and returns data, and runs on the caller's background thread (`add_source`,
+//! `rescan_source`, the watcher). The classify rules (what counts as browsable, what is a pack,
+//! what a pack's manifest says) have exactly one home: here.
 //!
 //! Pure and synchronous on purpose. Threading, generations and progress rows are the caller's —
 //! they are how a *frontend* stays responsive, not part of what a crawl is.

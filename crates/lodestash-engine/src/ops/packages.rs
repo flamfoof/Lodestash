@@ -486,7 +486,7 @@ impl Engine {
     /// allocating it, and a model's parse is `mesh::load_untrusted`'s (memory, triangle and
     /// no-other-file bounds) — drawn the way an extracted model's thumbnail is. The work takes a
     /// heavy-work slot. Nothing is written but the thumbnail, in the preview cache. Anything else
-    /// — a prefab, a script — is `404` with the reason it has no picture ([`no_entry_preview`]).
+    /// — a prefab, a script — is `404` with the reason it has no picture ([`entry_drawn`]).
     pub(crate) fn package_entry_preview(
         &self,
         args: PackEntryArgs,

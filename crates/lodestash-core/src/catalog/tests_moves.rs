@@ -5,20 +5,14 @@
 
 use super::moves::pair_by_evidence;
 use super::*;
+use crate::testkit::Record;
 
+/// An image of `size` bytes with content `hash`.
 fn rec(rel: &str, size: i64, hash: Option<&str>) -> CrawlRecord {
-    CrawlRecord {
-        workspace_rel: None,
-        content_hash: hash.map(str::to_string),
-        rel_path: rel.to_string(),
-        name: rel.rsplit('/').next().unwrap_or(rel).to_string(),
-        media_type: "image".to_string(),
-        size_bytes: size,
-        mtime: 1,
-    }
+    crate::testkit::rec(rel, "image").sized(size).hashed(hash)
 }
 
-/// One full-source crawl in the order `persist_to_catalog` runs it.
+/// One full-source crawl in the order the engine's `persist_scan` runs it.
 fn scan(c: &mut Catalog, src: i64, records: &[CrawlRecord]) -> Reconciled {
     let matched = c.reconcile_moves(src, records).expect("moves");
     let rest: Vec<CrawlRecord> = records

@@ -761,7 +761,7 @@ appraisal pass (AI-PIPELINE §2.2) and runs on the writer connection, confined t
 **`embedding_dirty` means the asset has no current vector for the installed model — its bytes
 changed, or its vector is another model's and that model's replacement is loaded; nothing else may
 raise it.** An **Identify** kick
-(`mark_for_identify`, `flag_identify_all` / `_untagged` / `_assets`) re-tags; it does not alter a
+(`mark_for_identify`; `flag_identify_assets`, which nothing calls) re-tags; it does not alter a
 single byte, so it leaves an existing vector alone and flags only an asset that has **no**
 `asset_embedding` row — which the embed queue selects on, so a missing vector still gets built.
 Raising it on a good vector makes an asset *less* promotable for having been identified, and on a

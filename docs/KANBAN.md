@@ -1021,11 +1021,27 @@ agent ticks its own card, and no two batches in a wave share a file.
   temp dir, opened by the release `--serve` under every `LODESTASH_*` override: `ready` at schema
   44, `catalog.db.v31.bak` beside it with every table row-for-row the v1 file's, and tags,
   collections and favourites read back unchanged through `/v1`. Nothing to fix.*
-- [ ] **R24** Code quality, the engine side ([review](reviews/2026-12-01-code-quality-review.md),
+- [x] **R24** Code quality, the engine side ([review](reviews/2026-12-01-code-quality-review.md),
   Agent A's batch): F3 — clearing the API key reports it gone when the credential store refused;
   the uncalled functions and test-only `Op` variants; stale symbol references and egui-era
   comments; lock handling in `changes.rs` / `snapshots.rs`; one test kit for the helpers copied
   across test files
+  *(as built 2026-12-01, [plan](superpowers/plans/2026-12-01-r24-quality-engine.md)): **F3** —
+  `SecretStore::clear` answers whether the store let go, and a refused clear fails the whole save
+  as `ConfigError::KeyNotRemoved` before anything is written: the key stays in use, Settings still
+  says it is configured, and a restart agrees. **Deleted:** 26 uncalled functions across core,
+  engine, ingest and ai, seven more that only they or their own tests called, and three writer
+  commands only tests sent (the two test-only identify kicks and the withdrawn asset-level
+  remove). **Left, with the reason, in the plan:** `Op::PersistScan` (`lodestash-api`'s tests
+  send it), `Job::detail` (a documented `/v1` field an agent reads), `SecretVault::clear`'s
+  signature (implemented in `lodestash-api`'s tests), most of the review's test-only list, and
+  `flag_identify_assets` — the only code that does what ADR-0028 point 5 and DATA-MODEL §8.1 say
+  `identify_asset` does to an asset's stage failures; the product's kick never calls it, so that
+  rule is **not in the product** (plan, "Found, not fixed" — it wants a card). Stale references
+  and egui-era comments rewritten; `changes.rs` and `snapshots.rs` read through a poisoned lock;
+  `testkit` modules in `lodestash-engine` and `lodestash-core` in place of the copies of
+  `SETTLE`, `engine_over` and `rec`, no assertion changed. Tests 1,218 → 1,215 (8 deleted with
+  their code, 5 new); every gate in the plan.*
 - [x] **R25** Code quality, the shell side (the review, Agent B's batch): F1 — the release exe
   embeds the gallery and 3.3 MB of source maps; F4, F5 — root strays and six unused workspace
   dependencies; manifests; the duplicated handshake path and struct; web dead code; TECH-STACK gaps
@@ -1045,6 +1061,12 @@ agent ticks its own card, and no two batches in a wave share a file.
   clippy changes the 1.89 floor asks of R24's files are allowed by a marked, temporary
   `[lints.clippy]` table in the core, ingest and AI manifests until they are made; the engine's
   uncalled `parse_range` (R24's) is still a second copy of the live parser in `routes.rs`.*
+- [ ] **R26** Identifying an asset again clears its stage failures, as ADR-0028 point 5 and
+  DATA-MODEL §8.1 say (R24's report): `identify_asset` goes through `Op::IdentifyIds` and
+  `mark_for_identify`, which keeps the failure rows, so every stage queue still skips the asset — a
+  picture missing at first identify, restored, then identified again keeps its failures and gets
+  no vector. Only `flag_identify_assets` implements the rule and the product never calls it. A
+  whole-library kick must still not clear failures
 - [ ] **R7** The owner's: the clean-VM run (M10), the real-profile rehearsal (M13), the Codex pilot
   (S8), then publishing
 

@@ -1,8 +1,7 @@
 //! Domain types the engine's read model, crawl and persist share.
 //!
-//! Extracted from the egui `app.rs` (B1). The egui shell's own view-models (screens, tree state,
-//! scan/hydrate messages, dialogs) were deleted with it (v2 plan Task 2.2); what is left carries
-//! no rendering concern.
+//! None of them carries a rendering concern: the v1 shell's own view-models (screens, tree
+//! state, scan/hydrate messages, dialogs) were deleted with it (v2 plan Task 2.2).
 
 use std::path::PathBuf;
 
@@ -31,8 +30,8 @@ pub enum Category {
 }
 
 impl Category {
-    /// Tab order and label. The label carries no icon: egui drew a Unicode stand-in here, but the
-    /// real mark is an `ls-type-*` sprite id the frontend resolves (DESIGN-GUIDELINES §5).
+    /// Tab order and label. The label carries no icon: the mark is an `ls-type-*` sprite id the
+    /// frontend resolves (DESIGN-GUIDELINES §5).
     pub const TABS: &'static [(Category, &'static str)] = &[
         (Category::All, "All"),
         (Category::Models, "Models"),
@@ -60,8 +59,8 @@ impl Category {
     /// The CSS custom property naming this tab's colour (prototype `catColors`).
     ///
     /// Returning the token rather than a resolved colour is what lets this type live outside a
-    /// renderer: `docs/design/tokens.css` is the source of truth, the webview uses the name
-    /// directly, and the egui shell resolves it through `theme::token`.
+    /// renderer: `docs/design/tokens.css` is the source of truth, and the webview uses the name
+    /// directly.
     pub fn token(self) -> &'static str {
         match self {
             Category::All => "--ls-gold",
@@ -181,9 +180,9 @@ impl TriBucket {
 ///
 /// **This is also the wire type.** `query_assets` builds one of these from its facets
 /// rather than three parallel arrays the desktop crate re-assembles: the filter and its
-/// [`Self::passes`] predicate then have exactly one definition, shared by both frontends, and a
-/// facet that means one thing in egui cannot come to mean another in the webview. `#[serde(default)]`
-/// so a frontend that knows about fewer facets than this build still sends a valid filter.
+/// [`Self::passes`] predicate then have exactly one definition, so a facet cannot mean one thing
+/// to the engine and another to a client. `#[serde(default)]` so a frontend that knows about
+/// fewer facets than this build still sends a valid filter.
 #[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct ContentFilter {

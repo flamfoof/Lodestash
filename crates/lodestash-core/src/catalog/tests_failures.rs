@@ -2,18 +2,7 @@
 //! failure row goes.
 
 use super::*;
-
-fn rec(rel: &str, mt: &str, size: i64) -> CrawlRecord {
-    CrawlRecord {
-        workspace_rel: None,
-        content_hash: None,
-        rel_path: rel.to_string(),
-        name: rel.to_string(),
-        media_type: mt.to_string(),
-        size_bytes: size,
-        mtime: 1,
-    }
-}
+use crate::testkit::{rec, Record};
 
 /// A catalog with one library holding `files`, and their asset ids in order.
 fn library(files: &[(&str, &str)]) -> (Catalog, i64, Vec<i64>) {
@@ -22,7 +11,7 @@ fn library(files: &[(&str, &str)]) -> (Catalog, i64, Vec<i64>) {
     let src = c
         .upsert_import_source("Lib", "C:/lib", "folder")
         .expect("src");
-    let records: Vec<CrawlRecord> = files.iter().map(|(r, m)| rec(r, m, 1)).collect();
+    let records: Vec<CrawlRecord> = files.iter().map(|(r, m)| rec(r, m)).collect();
     c.record_crawl(src, None, &records).expect("crawl");
     let ids = files
         .iter()
@@ -229,7 +218,7 @@ fn a_changed_file_clears_its_failures_and_an_unchanged_one_keeps_them() {
     c.record_crawl(
         src,
         None,
-        &[rec("a.png", "image", 2), rec("b.png", "image", 1)],
+        &[rec("a.png", "image").sized(2), rec("b.png", "image")],
     )
     .expect("rescan");
     assert!(c.stage_failures_of(ids[0]).expect("a").is_empty());
@@ -248,12 +237,8 @@ fn seeing_the_library_again_clears_unreachable_failures_only() {
     let src = c
         .upsert_import_source("Lib", &root.to_string_lossy(), "folder")
         .expect("src");
-    c.record_crawl(
-        src,
-        None,
-        &[rec("a.png", "image", 1), rec("b.png", "image", 1)],
-    )
-    .expect("crawl");
+    c.record_crawl(src, None, &[rec("a.png", "image"), rec("b.png", "image")])
+        .expect("crawl");
     let ids = queued(&c, StageKey::Tags);
     let fail_both = |c: &Catalog| {
         c.record_stage_failure(ids[0], StageKey::Tags, FailureKind::Unreachable, "gone")
@@ -270,12 +255,8 @@ fn seeing_the_library_again_clears_unreachable_failures_only() {
 
     // A scan that found nothing changed still saw the library.
     fail_both(&c);
-    c.record_crawl(
-        src,
-        None,
-        &[rec("a.png", "image", 1), rec("b.png", "image", 1)],
-    )
-    .expect("rescan");
+    c.record_crawl(src, None, &[rec("a.png", "image"), rec("b.png", "image")])
+        .expect("rescan");
     assert_eq!(failed(&c), (0, 1), "after a scan");
 
     // The folder goes away and comes back.
@@ -294,15 +275,14 @@ fn seeing_the_library_again_clears_unreachable_failures_only() {
     assert_eq!(failed(&c), (0, 1), "after the library came back");
 }
 
-/// Asking for an asset again asks every stage again; flagging the whole library does not.
+/// Asking for an asset again asks every stage again — of that asset, and of no other.
 #[test]
-fn identifying_an_asset_again_clears_its_failures_and_identify_all_does_not() {
+fn identifying_an_asset_again_clears_its_failures_and_no_other_assets() {
     let (c, _, ids) = library(&[("a.png", "image"), ("b.png", "image")]);
     for id in &ids {
         c.record_stage_failure(*id, StageKey::VisualEmbed, FailureKind::Unreadable, "no")
             .expect("record");
     }
-    c.flag_identify_all().expect("all");
     assert_eq!(c.failed_asset_count().expect("count"), 2);
     c.flag_identify_assets(&ids[..1]).expect("one");
     assert!(c.stage_failures_of(ids[0]).expect("a").is_empty());
@@ -404,7 +384,7 @@ fn the_migration_deletes_zero_vectors_and_requeues_their_assets() {
     c.record_crawl(
         src,
         None,
-        &[rec("unread.png", "image", 1), rec("real.png", "image", 1)],
+        &[rec("unread.png", "image"), rec("real.png", "image")],
     )
     .expect("crawl");
     let ids = queued(&c, StageKey::VisualEmbed);

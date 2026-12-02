@@ -556,7 +556,10 @@ impl IdleLane {
                     )
                 });
             if !pictures {
-                let _ = catalog.stamp_entry_meta(package_id);
+                // Not stamped, the pack is looked at again next turn.
+                if let Err(e) = catalog.stamp_entry_meta(package_id) {
+                    tracing::debug!(package_id, error = %e, "a pack's entry meta was not stamped");
+                }
                 continue;
             }
             if reading {

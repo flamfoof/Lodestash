@@ -197,17 +197,14 @@ pub fn check_project_prefs(color: Option<&str>, dest_subfolder: Option<&str>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testkit::Record;
 
+    /// A ten-byte image last written at `mtime`, with content `hash`.
     fn rec(path: &str, hash: Option<&str>, mtime: i64) -> CrawlRecord {
-        CrawlRecord {
-            rel_path: path.into(),
-            name: path.into(),
-            media_type: "image".into(),
-            size_bytes: 10,
-            mtime,
-            workspace_rel: None,
-            content_hash: hash.map(str::to_string),
-        }
+        crate::testkit::rec(path, "image")
+            .sized(10)
+            .at(mtime)
+            .hashed(hash)
     }
 
     fn state(c: &Catalog, id: i64) -> (bool, bool) {

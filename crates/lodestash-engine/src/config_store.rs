@@ -65,6 +65,10 @@ pub enum ConfigError {
     Reloaded { path: PathBuf },
     /// This store never writes: another Lodestash owns the config.
     ReadOnly { reason: String },
+    /// The update removes the API key and the credential store refused to remove it. Nothing was
+    /// saved and the key is still configured: a file saved without it would have the store hand
+    /// the key back on the next start, with nothing to say so (KANBAN R24).
+    KeyNotRemoved,
 }
 
 impl std::fmt::Display for ConfigError {
@@ -87,6 +91,11 @@ impl std::fmt::Display for ConfigError {
                 path.display()
             ),
             ConfigError::ReadOnly { reason } => write!(f, "nothing was saved: {reason}"),
+            ConfigError::KeyNotRemoved => write!(
+                f,
+                "the API key was not removed: the credential store refused, so the key is still \
+                 stored and still in use. Nothing was saved — try again"
+            ),
         }
     }
 }
@@ -255,8 +264,10 @@ impl ConfigStore {
 
     /// Change the config and save it, atomically, under the store's one lock. `f` works on a copy:
     /// when the save fails the change is dropped and the error returned, so memory, disk and the
-    /// credential store never disagree. Observers ([`Self::on_change`]) are told after the lock is
-    /// released, in commit order.
+    /// credential store never disagree. The same holds when the change removes the API key and the
+    /// credential store will not let it go ([`ConfigError::KeyNotRemoved`]): the whole update is
+    /// refused, whatever else it carried. Observers ([`Self::on_change`]) are told after the lock
+    /// is released, in commit order.
     ///
     /// Refused without calling `f` by a read-only store, and by one whose file could not be
     /// loaded: that one tries the file again first, and if it loads now takes its config and
@@ -276,7 +287,7 @@ impl ConfigStore {
         let out = f(&mut next);
         let key_in_keychain = match &self.path {
             Some(path) => {
-                let placed = self.place_key(&current, &next);
+                let placed = self.place_key(&current, &next)?;
                 if let Err(e) = write_config(path, &next, placed.in_keychain) {
                     // The save did not happen, so neither did the key change.
                     if placed.changed {
@@ -337,32 +348,42 @@ impl ConfigStore {
     /// Put the API key where it belongs before a save, and say whether the credential store holds
     /// it (the file then keeps it blank) and whether this call changed that store. It is touched
     /// only when the key changed, or when a key still in the file can move into it.
-    fn place_key(&self, current: &Current, next: &AppConfig) -> Placed {
+    ///
+    /// Removing the key is the one step that can refuse: a credential store that will not delete
+    /// its entry still holds the key, and the next start would load it back. That is an error,
+    /// before anything is written, so the person is never told a live key is gone.
+    fn place_key(&self, current: &Current, next: &AppConfig) -> Result<Placed, ConfigError> {
         let Some(secrets) = &self.secrets else {
-            return Placed {
+            return Ok(Placed {
                 in_keychain: false,
                 changed: false,
-            };
+            });
         };
         let key = next.api_key.trim();
         if next.api_key == current.config.api_key && (current.key_in_keychain || key.is_empty()) {
-            return Placed {
+            return Ok(Placed {
                 in_keychain: current.key_in_keychain,
                 changed: false,
-            };
+            });
         }
         if key.is_empty() {
-            secrets.clear();
-            return Placed {
+            if !secrets.clear() {
+                tracing::error!(
+                    "the API key could not be removed from the credential store; it is still \
+                     configured and nothing was saved"
+                );
+                return Err(ConfigError::KeyNotRemoved);
+            }
+            return Ok(Placed {
                 in_keychain: false,
                 changed: true,
-            };
+            });
         }
         // The store unavailable: the key stays in the file so the app still works.
-        Placed {
+        Ok(Placed {
             in_keychain: secrets.store(&next.api_key),
             changed: true,
-        }
+        })
     }
 
     /// Undo [`Self::place_key`] after the save it was for failed: the credential store goes back
@@ -371,9 +392,12 @@ impl ConfigStore {
         let Some(secrets) = &self.secrets else {
             return;
         };
-        if !current.key_in_keychain {
-            secrets.clear();
-        } else if !secrets.store(&current.config.api_key) {
+        let put_back = if current.key_in_keychain {
+            secrets.store(&current.config.api_key)
+        } else {
+            secrets.clear()
+        };
+        if !put_back {
             tracing::error!(
                 "a save failed and the credential store could not be put back: the stored API \
                  key may not match the config until the next successful save"
@@ -1537,10 +1561,13 @@ mod tests {
         assert_eq!(store.get().volume, AppConfig::default().volume);
     }
 
-    /// A credential store a test owns: what it holds, and whether it may be written.
+    /// A credential store a test owns: what it holds, and whether it lets an entry go.
     #[derive(Clone, Default)]
     struct FakeSecrets {
         held: Arc<Mutex<Option<String>>>,
+        /// While set, every `clear` is refused — the entry stays, as in a store that is locked or
+        /// denies the delete.
+        keeps: Arc<std::sync::atomic::AtomicBool>,
     }
 
     impl FakeSecrets {
@@ -1552,6 +1579,12 @@ mod tests {
 
         fn held(&self) -> Option<String> {
             self.held.lock().unwrap().clone()
+        }
+
+        /// Refuse every delete from here on (`true`), or allow them again.
+        fn refuse_deletes(&self, refuse: bool) {
+            self.keeps
+                .store(refuse, std::sync::atomic::Ordering::Relaxed);
         }
     }
 
@@ -1565,8 +1598,12 @@ mod tests {
             true
         }
 
-        fn clear(&self) {
+        fn clear(&self) -> bool {
+            if self.keeps.load(std::sync::atomic::Ordering::Relaxed) {
+                return false;
+            }
             *self.held.lock().unwrap() = None;
+            true
         }
     }
 
@@ -1645,6 +1682,105 @@ mod tests {
         });
         assert_eq!(secrets.held(), None);
         assert!(store.get().api_key.is_empty());
+    }
+
+    /// KANBAN R24 (the code quality review's F3). Clearing the API key threw away the credential
+    /// store's answer: a delete it refused was reported as done, Settings said no key was
+    /// configured, and the next start loaded the key back and went on using it. A refused delete
+    /// now fails the save: nothing is written, the key is still configured — in memory, in
+    /// Settings and after a restart alike — and once the store lets go the same clear works.
+    #[test]
+    fn a_clear_the_credential_store_refuses_fails_and_the_key_stays_configured() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let secrets = FakeSecrets::holding("sk-live");
+        let (store, _) = store_with_secrets(dir.path(), &secrets);
+        let path = store.path().unwrap().to_path_buf();
+        store.update(|c| c.volume = 0.4).expect("a first save");
+        let saved = std::fs::read(&path).unwrap();
+        let heard = Arc::new(Mutex::new(0usize));
+        let count = heard.clone();
+        store.on_change(move |_| *count.lock().unwrap() += 1);
+
+        secrets.refuse_deletes(true);
+        // What Settings sends for "remove the key", with another change riding along.
+        let mut wire = serde_json::to_value(store.settings()).unwrap();
+        let o = wire.as_object_mut().unwrap();
+        o.insert("clear_api_key".into(), true.into());
+        o.insert("watch_sources".into(), false.into());
+        let asked: Settings = serde_json::from_value(wire).expect("the DTO reads it");
+        let err = store
+            .set_settings(asked)
+            .expect_err("the clear was refused");
+        assert!(matches!(err, ConfigError::KeyNotRemoved), "{err}");
+        assert!(
+            err.to_string().contains("was not removed"),
+            "the person is told the key is still there: {err}"
+        );
+
+        assert_eq!(secrets.held().as_deref(), Some("sk-live"));
+        assert_eq!(store.get().api_key, "sk-live", "the key is still in use");
+        assert!(
+            store.settings().cloud.api_key_configured,
+            "Settings said the key was gone"
+        );
+        assert!(
+            store.get().watch_sources,
+            "the change sent with the clear was saved without it"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), saved, "the file was written");
+        assert_eq!(*heard.lock().unwrap(), 0, "observers heard a refused save");
+        // A direct update that empties the key is the same refusal.
+        assert!(matches!(
+            store.update(|c| c.api_key.clear()),
+            Err(ConfigError::KeyNotRemoved)
+        ));
+
+        // A restart agrees with what Settings said: the key is loaded, as before.
+        let restarted = ConfigStore::open_with(path.clone(), Some(Box::new(secrets.clone())), None);
+        assert_eq!(restarted.get().api_key, "sk-live");
+        assert!(restarted.settings().cloud.api_key_configured);
+        drop(restarted);
+
+        // The store lets go: the same clear removes the key everywhere, and it stays removed.
+        secrets.refuse_deletes(false);
+        let stored = write_wire(&store, |o| {
+            o.insert("clear_api_key".into(), true.into());
+        });
+        assert!(!stored.cloud.api_key_configured);
+        assert_eq!(secrets.held(), None);
+        assert!(store.get().api_key.is_empty());
+        let restarted = ConfigStore::open_with(path, Some(Box::new(secrets.clone())), None);
+        assert!(restarted.get().api_key.is_empty(), "the key came back");
+    }
+
+    /// The same refusal where the key never reached the credential store's entry this run: the
+    /// file holds it (the store would not take it when it was saved) and an older entry is still
+    /// in the store. Removing the key must remove that entry too, or the next start — finding the
+    /// file blank — loads it; a refused delete is the same error.
+    #[test]
+    fn a_key_kept_in_the_file_is_not_cleared_past_an_entry_the_store_keeps() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let folder = dir.path().join("config");
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("config.json");
+        let seeded = AppConfig {
+            api_key: "sk-in-file".into(),
+            ..AppConfig::default()
+        };
+        write_config(&path, &seeded, false).expect("seed the file");
+        let secrets = FakeSecrets::holding("sk-older");
+        let store = ConfigStore::open_with(path.clone(), Some(Box::new(secrets.clone())), None);
+        assert_eq!(store.get().api_key, "sk-in-file", "the file's key wins");
+
+        secrets.refuse_deletes(true);
+        assert!(matches!(
+            store.update(|c| c.api_key.clear()),
+            Err(ConfigError::KeyNotRemoved)
+        ));
+        assert_eq!(store.get().api_key, "sk-in-file");
+        assert!(store.settings().cloud.api_key_configured);
+        let file = std::fs::read_to_string(&path).unwrap();
+        assert!(file.contains("sk-in-file"), "the file lost its key: {file}");
     }
 
     /// A read-only store — the one a Lodestash without the catalog gets — reads the file and

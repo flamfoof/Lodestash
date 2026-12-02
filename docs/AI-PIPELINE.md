@@ -109,11 +109,14 @@ is what raises a flag, which pass reads the queues, and what it reads first. Fou
   working turn while it identifies, a kick the whole walk first (§2.2).
 
 **What v1 had and v2 does not.** *Run on New*, *Run on Unidentified*, *Full Run* and right-click
-*Identify selected* re-flagged a subset before a manual pass (`flag_identify_untagged`,
-`flag_identify_all`, `flag_identify_assets`). Those functions remain in `lodestash-core` with no
-caller outside its tests, and the writer's `Op::IdentifyAll` / `Op::IdentifyOne` are sent only by
-tests. Nothing in v2 re-flags the whole library on request: a model change re-queues by itself, and
-an asset is re-done by picking it and choosing **Re-identify**.
+*Identify selected* re-flagged a subset before a manual pass. The library-wide flags
+(`flag_identify_untagged`, `flag_identify_all`) and the writer commands only tests sent
+(`Op::IdentifyAll`, `Op::IdentifyOne`) were deleted in KANBAN R24; `Catalog::flag_identify_assets`
+remains in `lodestash-core` with no caller outside its tests (it is the one function that forgets
+an asset's stage failures when the asset is asked for again — the kick flags through
+`Catalog::mark_for_identify`, which does not). Nothing in v2 re-flags the whole library on
+request: a model change re-queues by itself, and an asset is re-done by picking it and choosing
+**Re-identify**.
 
 AI tags are written `source='ai:<producer>'` ([ADR-0017](decisions/ADR-0017-producer-scoped-atomic-tag-batches.md)),
 so any re-run replaces only that producer's tags and never the user's own.

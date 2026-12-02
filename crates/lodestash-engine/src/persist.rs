@@ -1,5 +1,4 @@
-//! Crawl-record building + catalog persistence for scans, split out of the egui `app.rs` (B1);
-//! carries no renderer.
+//! Crawl-record building + catalog persistence for scans.
 use lodestash_core::catalog::{Catalog, CrawlRecord, InPackClass, PackageEntryRecord};
 use lodestash_ingest::crawler::CrawledFile;
 use lodestash_ingest::detect;
@@ -61,31 +60,6 @@ pub fn classify_in_pack_entries(
                     media_type: media_type.code().to_string(),
                 },
             ))
-        })
-        .collect()
-}
-
-/// [`crawl_records`] for package-extracted files, locating each payload inside the extraction
-/// workspace (M6 `asset_file.workspace_rel`) so the catalog can rehydrate it in a later session.
-///
-/// The location has to be resolved in the same pass that builds the record: `crawl_records` drops
-/// unclassified files, so a record list and the file list it came from are different lengths and
-/// pairing them positionally mis-assigns every path after the first dropped file.
-pub fn crawl_records_in_workspace<'a>(
-    files: impl Iterator<Item = &'a CrawledFile>,
-    workspace_dir: Option<&std::path::Path>,
-) -> Vec<CrawlRecord> {
-    files
-        .filter(|f| f.media_type.is_some())
-        .map(|f| {
-            let mut rec = crawl_record(f);
-            rec.workspace_rel = workspace_dir.and_then(|ws| {
-                f.abs_path
-                    .strip_prefix(ws)
-                    .ok()
-                    .map(|r| r.to_string_lossy().replace('\\', "/"))
-            });
-            rec
         })
         .collect()
 }

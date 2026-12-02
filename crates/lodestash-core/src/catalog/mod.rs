@@ -1284,21 +1284,6 @@ impl Catalog {
         Ok(self.conn.last_insert_rowid())
     }
 
-    /// The root path of the `import_source` a package belongs to — what the UI must track as a
-    /// (pack-only) scan root for the package's in-pack assets to hydrate into the grid (M14).
-    pub fn package_source_root(&self, package_id: i64) -> Result<Option<String>> {
-        self.conn
-            .query_row(
-                "SELECT s.root_path FROM package p
-                   JOIN import_source s ON s.id = p.source_id
-                  WHERE p.id = ?1",
-                params![package_id],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(|e| CoreError::Catalog(format!("package source root: {e}")))
-    }
-
     /// Stamp a package as unpacked with its ingested asset count (DATA-MODEL §7).
     pub fn mark_package_unpacked(&self, package_id: i64, asset_count: usize) -> Result<()> {
         self.conn
@@ -2072,7 +2057,6 @@ impl Catalog {
     pub fn promote_statuses_within(&self, scope: &AppraiseScope) -> Result<Vec<i64>> {
         let now = unix_now();
         let scope = scope.clause("asset");
-        let mut changed = 0usize;
         for sql in [
             // Demote first: a stale embedding means the asset is no longer identified.
             "UPDATE asset SET status = 'indexed', updated_at = ?1
@@ -2085,8 +2069,7 @@ impl Catalog {
              WHERE deleted_at IS NULL AND status = 'identified'
                AND NOT EXISTS (SELECT 1 FROM asset_tag t WHERE t.asset_id = asset.id)",
         ] {
-            changed += self
-                .conn
+            self.conn
                 .execute(&format!("{sql} {scope}"), params![now])
                 .map_err(|e| CoreError::Catalog(format!("promote_statuses: {e}")))?;
         }
@@ -2110,8 +2093,7 @@ impl Catalog {
             ids.collect::<std::result::Result<Vec<_>, _>>()
                 .map_err(|e| CoreError::Catalog(format!("promote candidates row: {e}")))?
         };
-        changed += self
-            .conn
+        self.conn
             .execute(
                 &format!(
                     "UPDATE asset SET status = 'identified', updated_at = ?1
@@ -2124,8 +2106,6 @@ impl Catalog {
                 params![now],
             )
             .map_err(|e| CoreError::Catalog(format!("promote_statuses: {e}")))?;
-        // Keep the old count contract for callers that only care about the delta.
-        let _ = changed;
         Ok(promoted)
     }
 }
@@ -4219,9 +4199,6 @@ impl Catalog {
         self.stage_queue(StageKey::VisualEmbed, &[], limit, scope)
     }
 
-    /// Dirty **audio** assets for the CLAP drain. Same shape and path rules as
-    /// [`Self::visual_assets_needing_embedding`]; separate because audio is encoded by a
-    /// different model into a different vector space.
     /// Audio assets awaiting **tags** (`tags_dirty`), for the CLAP zero-shot tagger (AI-PIPELINE §6,
     /// §110). Its own queue rather than a filter over `assets_needing_tags`, so the audio pass loops
     /// to completion instead of spinning on a batch of non-audio rows it can't clear.
@@ -4245,11 +4222,9 @@ impl Catalog {
         self.stage_queue(StageKey::AudioTags, &[], limit, scope)
     }
 
-    pub fn audio_assets_needing_embedding(&self, limit: usize) -> Result<Vec<VisualEmbedJob>> {
-        self.audio_assets_needing_embedding_within(limit, &AppraiseScope::All)
-    }
-
-    /// The audio embed queue within `scope`.
+    /// Dirty **audio** assets for the CLAP drain, within `scope`. Same shape and path rules as
+    /// [`Self::visual_assets_needing_embedding`]; separate because audio is encoded by a
+    /// different model into a different vector space.
     pub fn audio_assets_needing_embedding_within(
         &self,
         limit: usize,
@@ -5820,23 +5795,6 @@ impl Catalog {
         Ok(())
     }
 
-    /// Remove one asset↔category assignment (pinned or not).
-    pub fn remove_category_assignment(
-        &self,
-        asset_id: i64,
-        category_id: i64,
-        taxonomy_id: i64,
-    ) -> Result<()> {
-        self.conn
-            .execute(
-                "DELETE FROM asset_category
-                 WHERE asset_id = ?1 AND category_id = ?2 AND taxonomy_id = ?3",
-                params![asset_id, category_id, taxonomy_id],
-            )
-            .map_err(|e| CoreError::Catalog(format!("remove assignment: {e}")))?;
-        Ok(())
-    }
-
     /// Bump the taxonomy version — the marker a re-map records (DATA-MODEL §4 step 4). `apply_mapping`
     /// regenerates the non-pinned rows regardless; this is the durable "the library changed" signal.
     pub fn bump_taxonomy_version(&self, taxonomy_id: i64) -> Result<()> {
@@ -6158,37 +6116,15 @@ impl Catalog {
             .map_err(|e| CoreError::Catalog(format!("tag queue count: {e}")))
     }
 
-    /// Re-flag assets for a scoped **Identify** pass (embedding + tags, AI-PIPELINE §2). Setting the
-    /// dirty flags is all that is needed — the drains then re-embed and re-tag, and `drain_tags` only
-    /// touches `source='ai'` rows, so a re-run never clobbers the user's own tags. `Full` re-does the
-    /// whole live library; `Unidentified` re-does only assets that have **no tag at all** (never
-    /// tagged, or the tagger produced nothing); `New` needs no flag — a never-processed asset is still
-    /// dirty from its mint. Returns the number of rows flagged.
-    pub fn flag_identify_all(&self) -> Result<usize> {
-        self.conn
-            .execute(
-                &format!(
-                    "UPDATE asset SET {KEEP_GOOD_VECTOR}, tags_dirty = 1 WHERE deleted_at IS NULL"
-                ),
-                [],
-            )
-            .map_err(|e| CoreError::Catalog(format!("flag identify all: {e}")))
-    }
-
-    pub fn flag_identify_untagged(&self) -> Result<usize> {
-        self.conn
-            .execute(
-                &format!(
-                    "UPDATE asset SET {KEEP_GOOD_VECTOR}, tags_dirty = 1
-                     WHERE deleted_at IS NULL
-                       AND NOT EXISTS (SELECT 1 FROM asset_tag t WHERE t.asset_id = asset.id)"
-                ),
-                [],
-            )
-            .map_err(|e| CoreError::Catalog(format!("flag identify untagged: {e}")))
-    }
-
-    /// Flag a specific set of assets (right-click "Identify selected").
+    /// Re-flag a set of assets for an **Identify** pass and forget their stage failures: asking
+    /// for an asset again is asking every stage to try it again (ADR-0028 point 5). Setting
+    /// `tags_dirty` is all the re-tag needs; a good vector is left alone ([`KEEP_GOOD_VECTOR`]).
+    /// Returns the number of rows flagged.
+    ///
+    /// **No product caller** (KANBAN R24 left it for that reason, and deleted its library-wide
+    /// siblings): the writer's `Op::IdentifyIds` flags through [`Self::mark_for_identify`], which
+    /// keeps the failure rows — so what ADR-0028 and DATA-MODEL §8.1 say `identify_asset` does to
+    /// them is done only here, and only this function's test holds it.
     pub fn flag_identify_assets(&self, ids: &[i64]) -> Result<usize> {
         let mut n = 0;
         let tx_ids: Vec<String> = ids.iter().map(|i| i.to_string()).collect();
@@ -6744,8 +6680,8 @@ impl Catalog {
         // `tag.color` is later interpolated into a CSS `var()` on the card — a hand-edited
         // payload could smuggle arbitrary CSS through it, so the server accepts only the six
         // palette tokens the UI offers (TraitsScreen's swatches) or a strict `#RRGGBB` hex
-        // (the legacy egui build sends hex; it degrades to the default chip in the Svelte
-        // render, where `var(#rrggbb)` is inert). Anything else is a reject, not a storage.
+        // (v1 sent hex, and a catalog it wrote may hold one; it degrades to the default chip
+        // in the web UI, where `var(#rrggbb)` is inert). Anything else is a reject, not a storage.
         const TRAIT_COLOR_TOKENS: &[&str] = &[
             "--ls-type-model",
             "--ls-type-sound",
@@ -7004,30 +6940,6 @@ impl Catalog {
             self.resolve_pending_relationships()?;
         }
         Ok(changed > 0)
-    }
-
-    /// The two id sets behind the `has_dependencies` / `has_dependents` filter chips
-    /// (DATA-MODEL §10): assets with at least one outbound edge, and assets something points at.
-    /// Read once per catalog sync — cheaper than a per-row `EXISTS` while filtering the grid.
-    pub fn assets_with_edges(&self) -> Result<(Vec<i64>, Vec<i64>)> {
-        let collect = |sql: &str| -> Result<Vec<i64>> {
-            let mut stmt = self
-                .conn
-                .prepare(sql)
-                .map_err(|e| CoreError::Catalog(format!("edge set prep: {e}")))?;
-            let rows = stmt
-                .query_map([], |r| r.get(0))
-                .map_err(|e| CoreError::Catalog(format!("edge set query: {e}")))?;
-            rows.collect::<std::result::Result<Vec<_>, _>>()
-                .map_err(|e| CoreError::Catalog(format!("edge set row: {e}")))
-        };
-        let has_deps = collect(
-            "SELECT DISTINCT from_asset_id FROM asset_relationship WHERE to_asset_id IS NOT NULL",
-        )?;
-        let has_dependents = collect(
-            "SELECT DISTINCT to_asset_id FROM asset_relationship WHERE to_asset_id IS NOT NULL",
-        )?;
-        Ok((has_deps, has_dependents))
     }
 
     /// Every asset reachable from `seeds` over resolved dependency edges, seeds included

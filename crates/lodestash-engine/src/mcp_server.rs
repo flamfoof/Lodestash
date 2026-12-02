@@ -186,8 +186,10 @@ impl TokenSlot {
         let token = mint();
         let stored = self.store.store(&token);
         if !stored {
-            self.store.clear();
-            if self.store.load().is_some_and(|t| t != token) {
+            // Asked and then read back: a store that says the entry is gone and still answers
+            // with it is refused the same.
+            let cleared = self.store.clear();
+            if !cleared || self.store.load().is_some_and(|t| t != token) {
                 tracing::error!(
                     "the replaced MCP access token could not be cleared from the credential \
                      store; the next start would load it again"

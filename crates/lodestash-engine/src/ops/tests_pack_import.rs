@@ -13,31 +13,10 @@ use lodestash_core::catalog::{
 use lodestash_protocol::dto::*;
 use lodestash_protocol::{codes, ApiError, Caller, Operations};
 
-use crate::appraise::Models;
-use crate::{Engine, EngineConfig, EngineStatus};
+use crate::testkit::engine_in_profile;
+use crate::{Engine, EngineConfig};
 
 const UI: Caller = Caller::Ui;
-
-fn engine_over(root: &Path, seed: impl FnOnce(&mut Catalog)) -> (Engine, EngineConfig) {
-    let cfg = EngineConfig::under(&root.join("profile"));
-    cfg.open_config()
-        .update(|c| {
-            c.auto_identify = false;
-            c.watch_sources = false;
-        })
-        .expect("seed the config");
-    {
-        let mut c = Catalog::open(&cfg.catalog).expect("catalog");
-        c.seed_media_types().expect("media types");
-        seed(&mut c);
-    }
-    let engine = Engine::start_with(cfg.clone(), Models::fixed(None, None));
-    assert_eq!(
-        engine.wait_settled(crate::START_UP_BOUND),
-        EngineStatus::Ready
-    );
-    (engine, cfg)
-}
 
 fn g(c: char) -> String {
     c.to_string().repeat(32)
@@ -168,7 +147,7 @@ fn barrel(root: &Path) -> Barrel {
         })
         .collect();
     let mut package_id = 0;
-    let (engine, _) = engine_over(root, |c| {
+    let (engine, _) = engine_in_profile(root, |c| {
         let src = c
             .upsert_import_source("Packs", &root.to_string_lossy(), "folder")
             .unwrap();
@@ -746,7 +725,7 @@ type Measured<'a> = (&'a str, Option<i64>, Option<i64>, Option<i64>);
 fn an_entry_says_its_assets_recorded_size_and_length() {
     let dir = tempfile::tempdir().unwrap();
     let mut package_id = 0;
-    let (engine, _) = engine_over(dir.path(), |c| {
+    let (engine, _) = engine_in_profile(dir.path(), |c| {
         let src = c
             .upsert_import_source("Packs", "C:/packs", "folder")
             .unwrap();
@@ -845,7 +824,7 @@ fn an_entry_says_its_assets_recorded_size_and_length() {
 #[test]
 fn the_tag_graph_places_each_asset_with_its_type_and_its_tags() {
     let dir = tempfile::tempdir().unwrap();
-    let (engine, cfg) = engine_over(dir.path(), |c| {
+    let (engine, cfg) = engine_in_profile(dir.path(), |c| {
         let src = c.upsert_import_source("Lib", "C:/lib", "folder").unwrap();
         let rec = |name: &str, media: &str| CrawlRecord {
             workspace_rel: None,
@@ -932,7 +911,7 @@ fn steps(root: &Path, files: &[(char, &str)]) -> (Engine, i64, PathBuf) {
     write_steps(&archive, files);
     let entries = manifest(&archive);
     let mut package_id = 0;
-    let (engine, _) = engine_over(root, |c| {
+    let (engine, _) = engine_in_profile(root, |c| {
         let src = c
             .upsert_import_source("Packs", &root.to_string_lossy(), "folder")
             .unwrap();

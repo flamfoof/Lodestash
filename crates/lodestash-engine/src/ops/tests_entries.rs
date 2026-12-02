@@ -8,31 +8,10 @@ use lodestash_core::catalog::{Catalog, CrawlRecord, PackageEntryRecord, TagAssig
 use lodestash_protocol::dto::*;
 use lodestash_protocol::{codes, ApiError, Caller, Operations};
 
-use crate::appraise::Models;
-use crate::{Engine, EngineConfig, EngineStatus};
+use crate::testkit::engine_in_profile;
+use crate::Engine;
 
 const UI: Caller = Caller::Ui;
-
-fn engine_over(root: &Path, seed: impl FnOnce(&mut Catalog)) -> (Engine, EngineConfig) {
-    let cfg = EngineConfig::under(&root.join("profile"));
-    cfg.open_config()
-        .update(|c| {
-            c.auto_identify = false;
-            c.watch_sources = false;
-        })
-        .expect("seed the config");
-    {
-        let mut c = Catalog::open(&cfg.catalog).expect("catalog");
-        c.seed_media_types().expect("media types");
-        seed(&mut c);
-    }
-    let engine = Engine::start_with(cfg.clone(), Models::fixed(None, None));
-    assert_eq!(
-        engine.wait_settled(crate::START_UP_BOUND),
-        EngineStatus::Ready
-    );
-    (engine, cfg)
-}
 
 fn entry(guid: &str, path: Option<&str>) -> PackageEntryRecord {
     PackageEntryRecord {
@@ -50,7 +29,7 @@ fn entry(guid: &str, path: Option<&str>) -> PackageEntryRecord {
 /// archive's root and one the manifest did not name.
 fn rocks(root: &Path) -> (Engine, i64) {
     let mut package_id = 0;
-    let (engine, _) = engine_over(root, |c| {
+    let (engine, _) = engine_in_profile(root, |c| {
         let src = c
             .upsert_import_source("Packs", "C:/packs", "folder")
             .unwrap();
@@ -210,7 +189,7 @@ fn a_large_pack_is_paged_by_offset_and_later_pages_skip_the_folders() {
 fn a_bare_exact_tag_rule_is_stored_with_its_namespace_and_nothing_is_refused_late() {
     let dir = tempfile::tempdir().unwrap();
     let (mut tax, mut cat) = (0, 0);
-    let (engine, cfg) = engine_over(dir.path(), |c| {
+    let (engine, cfg) = engine_in_profile(dir.path(), |c| {
         let src = c.upsert_import_source("Lib", "C:/lib", "folder").unwrap();
         c.record_crawl(
             src,
@@ -311,7 +290,7 @@ fn cliffs(root: &Path) -> (Engine, i64, std::path::PathBuf, Vec<PackageEntryReco
     }
     let mut package_id = 0;
     let recorded = entries.clone();
-    let (engine, _) = engine_over(root, |c| {
+    let (engine, _) = engine_in_profile(root, |c| {
         let src = c
             .upsert_import_source("Packs", &root.to_string_lossy(), "folder")
             .unwrap();

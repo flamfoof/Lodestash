@@ -1,9 +1,7 @@
 //! Thumbnail selection and the in-pack scratch pull.
 //!
-//! Moved out of `lodestash-ui/src/app/thumbs.rs` (B1). The egui half — uploading decoded pixels
-//! to a `TextureHandle` — stayed behind; everything here is renderer-free.
+//! Renderer-free: what is decoded here is written to the preview cache and served as a file.
 
-use lodestash_core::types::MediaType;
 use lodestash_ingest::thumb;
 use std::path::PathBuf;
 
@@ -52,23 +50,6 @@ pub fn under_known_root(
 /// worth it and a big pack should be extracted for thumbnails. ponytail: a per-page batch pull lifts
 /// this; the cap is the cheap guard until then.
 pub const IN_PACK_THUMB_MAX_BYTES: u64 = 256 * 1024 * 1024;
-
-pub fn needs_thumbnail(mt: Option<MediaType>) -> bool {
-    matches!(
-        mt,
-        // Model3d thumbnails are rendered offscreen by the CPU rasteriser in `thumb::generate`
-        // (no GPU context needed, so it runs on the same worker threads as image decoding).
-        // Audio takes the waveform branch in `generate_texture`.
-        Some(
-            MediaType::Image
-                | MediaType::Texture
-                | MediaType::Sprite
-                | MediaType::Model3d
-                | MediaType::Audio
-                | MediaType::Material
-        )
-    )
-}
 
 /// Materialize an in-pack payload to a **stable** per-payload scratch file in the thumb cache
 /// (`inpack/<key>.<ext>`), pulling it once and reusing it across runs (DATA-MODEL §7 / M14 step 4).

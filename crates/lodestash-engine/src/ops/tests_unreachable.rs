@@ -8,27 +8,15 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use lodestash_core::catalog::{Catalog, CrawlRecord};
+use lodestash_core::catalog::Catalog;
 use lodestash_protocol::dto::*;
 use lodestash_protocol::{codes, Caller, Operations};
 
 use crate::appraise::Models;
+use crate::testkit::{rec_of, SETTLE};
 use crate::{Engine, EngineConfig, EngineStatus};
 
 const UI: Caller = Caller::Ui;
-const SETTLE: Duration = Duration::from_secs(5);
-
-fn rec(rel: &str, bytes: &[u8]) -> CrawlRecord {
-    CrawlRecord {
-        rel_path: rel.into(),
-        name: rel.rsplit('/').next().unwrap().into(),
-        media_type: "image".into(),
-        size_bytes: bytes.len() as i64,
-        mtime: 1,
-        workspace_rel: None,
-        content_hash: Some(blake3::hash(bytes).to_hex().to_string()),
-    }
-}
 
 /// "Lib" (on disk): `oak.png`, and `stone.png` a scan flagged missing — its bytes now in
 /// `moved/`, other bytes in `edited.png`; "Gone": `far.png` in a folder that is not there.
@@ -52,7 +40,7 @@ fn engine(root: &Path) -> Engine {
         c.record_crawl(
             src,
             None,
-            &[rec("stone.png", b"stone"), rec("oak.png", b"oak")],
+            &[rec_of("stone.png", b"stone"), rec_of("oak.png", b"oak")],
         )
         .unwrap();
         let present = ["oak.png".to_string()].into_iter().collect();
@@ -60,7 +48,7 @@ fn engine(root: &Path) -> Engine {
         let gone = c
             .upsert_import_source("Gone", &root.join("unplugged").to_string_lossy(), "folder")
             .unwrap();
-        c.record_crawl(gone, None, &[rec("far.png", b"far")])
+        c.record_crawl(gone, None, &[rec_of("far.png", b"far")])
             .unwrap();
         c.refresh_source_health().unwrap();
     }

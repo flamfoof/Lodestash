@@ -151,7 +151,7 @@ fn an_asset_measured_by_an_older_build_is_remeasured_by_the_idle_lane_and_not_by
     let none = vec![AssetFacts::default(); 3];
     assert_eq!(facts(&cfg, &ids), none);
 
-    engine.writer().run(Op::IdentifyAll).expect("a kick");
+    crate::testkit::identify_all(&engine).expect("a kick");
     assert_eq!(facts(&cfg, &ids), none, "a kick re-measured the library");
 
     engine.writer().run(Op::IdleTurn).expect("an idle turn");
@@ -189,7 +189,7 @@ fn an_asset_measured_for_m35_is_remeasured_for_bones_and_color_space_but_a_sound
     let meta = dir.path().join("lib").join("wall.png.meta");
     let meta_before = std::fs::read(&meta).expect("meta");
 
-    engine.writer().run(Op::IdentifyAll).expect("a kick");
+    crate::testkit::identify_all(&engine).expect("a kick");
     assert_eq!(
         facts(&cfg, &ids[1..])[0].color_space,
         None,
