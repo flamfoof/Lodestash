@@ -2934,7 +2934,6 @@ dependencies = [
  "lodestash-ingest",
  "ndarray",
  "ort",
- "serde",
  "serde_json",
  "tokenizers",
  "tracing",
@@ -2947,7 +2946,6 @@ version = "1.0.0"
 dependencies = [
  "axum",
  "blake3",
- "dirs 5.0.1",
  "flate2",
  "futures-util",
  "lodestash-core",
@@ -2955,7 +2953,6 @@ dependencies = [
  "lodestash-log",
  "lodestash-protocol",
  "rusqlite",
- "serde",
  "serde_json",
  "tar",
  "tempfile",
@@ -3091,6 +3088,7 @@ dependencies = [
 name = "lodestash-protocol"
 version = "1.0.0"
 dependencies = [
+ "dirs 5.0.1",
  "schemars 1.2.1",
  "serde",
  "serde_json",

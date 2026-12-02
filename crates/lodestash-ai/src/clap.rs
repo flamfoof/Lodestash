@@ -86,7 +86,7 @@ impl ClapEmbedder {
     }
 
     fn try_audio(&self, mel: &[f32], frames: usize) -> Result<Vec<f32>, String> {
-        if frames == 0 || mel.is_empty() || mel.len() % frames != 0 {
+        if frames == 0 || mel.is_empty() || !mel.len().is_multiple_of(frames) {
             return Err("malformed mel spectrogram".into());
         }
         let mels = mel.len() / frames;

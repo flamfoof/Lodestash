@@ -2,9 +2,9 @@
 //! or `/session` is a file of the built web UI (`web/dist`).
 //!
 //! - **Where the files come from** ([`UiSource`]). A release build embeds `web/dist`
-//!   (`build.rs`); a debug build reads it from disk, so the UI can be rebuilt without rebuilding
-//!   the app. `LODESTASH_WEB_DIST` names another directory in either — a test's fixture, the web
-//!   gate.
+//!   (`build.rs`) — the app's files, not the specimen gallery or the source maps (`embed.rs`); a
+//!   debug build reads it from disk, so the UI can be rebuilt without rebuilding the app.
+//!   `LODESTASH_WEB_DIST` names another directory in either — a test's fixture, the web gate.
 //! - **Outside `/v1` authentication, inside the request checks.** A page needs no credential to
 //!   load — the session cookie is what it then uses — but every request still passes the `Host`
 //!   and `Origin` checks (`auth::request_checks`), so a rebinding page cannot read the UI either.
@@ -230,6 +230,19 @@ mod tests {
         assert!(source.has_index());
         assert!(!UiSource::Embedded(&[("assets/app.js", b"")]).has_index());
         assert!(UiSource::Embedded(&[("index.html", b"")]).has_index());
+    }
+
+    /// What this binary carries is the app: no specimen gallery, no source map. A debug build
+    /// embeds nothing, so there this holds of an empty list; `cargo test --release` reads the
+    /// list a release ships, and `embed.rs`'s tests hold the walk that fills it in every profile.
+    #[test]
+    fn the_embedded_ui_holds_no_gallery_file_and_no_source_map() {
+        for (name, _) in embedded::FILES {
+            assert!(crate::embed::is_shipped(name), "embedded: {name}");
+        }
+        if !embedded::FILES.is_empty() {
+            assert!(UiSource::Embedded(embedded::FILES).has_index());
+        }
     }
 
     #[test]

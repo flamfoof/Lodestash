@@ -7801,7 +7801,7 @@ impl QuerySpace<'_> {
     pub fn close(&self, neighbours: Vec<(i64, f32)>) -> Vec<i64> {
         neighbours
             .into_iter()
-            .filter(|&(_, cosine)| self.floor.map_or(true, |floor| cosine >= floor))
+            .filter(|&(_, cosine)| self.floor.is_none_or(|floor| cosine >= floor))
             .map(|(id, _)| id)
             .collect()
     }

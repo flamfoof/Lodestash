@@ -1042,9 +1042,25 @@ agent ticks its own card, and no two batches in a wave share a file.
   `testkit` modules in `lodestash-engine` and `lodestash-core` in place of the copies of
   `SETTLE`, `engine_over` and `rec`, no assertion changed. Tests 1,218 → 1,215 (8 deleted with
   their code, 5 new); every gate in the plan.*
-- [ ] **R25** Code quality, the shell side (the review, Agent B's batch): F1 — the release exe
+- [x] **R25** Code quality, the shell side (the review, Agent B's batch): F1 — the release exe
   embeds the gallery and 3.3 MB of source maps; F4, F5 — root strays and six unused workspace
   dependencies; manifests; the duplicated handshake path and struct; web dead code; TECH-STACK gaps
+  *(as built 2026-12-01, [plan](superpowers/plans/2026-12-01-r25-quality-shell.md)): a release
+  embeds the app only — `lodestash-api`'s `embed.rs` (`is_shipped`, the walk `build.rs` compiles
+  in) leaves out `gallery.html`, `assets/gallery-*` and `*.map`: 14 files where there were 21,
+  `lodestash-desktop.exe` 37,369,856 bytes where it was 40,814,592, and the release gate asks the
+  exe for both and gets 404. `rayon`, `eframe`, `egui`, `rfd` 0.15, `three-d` and `egui_extras` are
+  out of the root manifest; the lock file moved no package, and `cargo about --fail` passes on the
+  same 448. `.gitignore`'s repeated block and a stray line of hook output are gone. One MSRV, 1.89
+  (`[workspace.package]`; the engine's own number and its empty `clippy.toml` are gone, the root
+  `.clippy.toml` sets nothing); `serde` out of `lodestash-ai`. Where `engine.json` is and what it
+  holds live once, in `lodestash-protocol` (`handshake_file`, `platform_handshake_path`,
+  `Handshake`), and `lodestash-mcp`'s tree is the same 149 packages (`tests/deps.rs` passes).
+  `ReviewCard.svelte`, `isTopModal`, `kbToMb`, `mbToKb` and `jobTone` deleted. TECH-STACK names
+  `walkdir`, `typescript`, the Svelte Vite plugin and `svelte-check`. Not done: nine one-line
+  clippy changes the 1.89 floor asks of R24's files are allowed by a marked, temporary
+  `[lints.clippy]` table in the core, ingest and AI manifests until they are made; the engine's
+  uncalled `parse_range` (R24's) is still a second copy of the live parser in `routes.rs`.*
 - [x] **R26** Identifying an asset again clears its stage failures, as ADR-0028 point 5 and
   DATA-MODEL §8.1 say (R24's report): `identify_asset` went through `Op::IdentifyIds` and
   `mark_for_identify`, which keeps the failure rows, so every stage queue still skipped the asset —
@@ -1058,11 +1074,16 @@ agent ticks its own card, and no two batches in a wave share a file.
   `Backlog` and flags through `mark_for_identify` as before; ✦ Identify all was not touched; Retry
   failed clears as before. An agent's `identify_asset` clears too and still sends the cloud
   endpoint nothing. No wire change. Four tests (two were run red against the old flagging);
-  DATA-MODEL §8.1 has the table of the three kicks. **Left open:** the app gate fails 2 of 1,428
-  — its own jobs check Identifies SM_Asset_0117, the asset carrying the fixture's one failure,
-  which that now forgets; the one-line change is in `web/e2e/lib/app.mjs` (R25's that session; the
-  plan has it). And one question for the owner in the plan: a selection of thousands,
-  re-identified, re-runs every broken file in it.*
+  DATA-MODEL §8.1 has the table of the three kicks. The app gate's
+  jobs check now identifies `mesh_export_final2`, so the fixture's one failure stays for the later
+  checks. **Open:** one question for the owner in the plan: a selection of thousands, re-identified,
+  re-runs every broken file in it.*
+- [ ] **R27** `tests_level1::skip_and_overwrite_hold_to_what_is_there` fails rarely in a full
+  workspace run (`crates/lodestash-engine/src/ops/tests_level1.rs:424`, the overwrite job's state is not `done`): once on
+  2026-12-02 in 1 of 5 full runs, 0 of 15 alone, 0 of 10 engine-suite runs; R16 saw 0 of 120.
+  Unproven guess: the test rewrites the project's copy and overwrites it at once, and on Windows a
+  rename over a file another process still has open (a scanner) is refused. Capture the job's error
+  first; if it is a sharing violation, the product's rename wants the usual short retry
 - [ ] **R7** The owner's: the clean-VM run (M10), the real-profile rehearsal (M13), the Codex pilot
   (S8), then publishing
 

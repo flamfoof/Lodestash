@@ -46,11 +46,6 @@ impl ApiError {
         self.detail = Some(detail);
         self
     }
-
-    /// This error as the body an HTTP response carries.
-    pub fn into_envelope(self) -> ErrorEnvelope {
-        ErrorEnvelope { error: self }
-    }
 }
 
 impl std::fmt::Display for ApiError {

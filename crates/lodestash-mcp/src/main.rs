@@ -23,7 +23,7 @@ fn main() -> ExitCode {
     lodestash_log::init(
         lodestash_log::Process::Mcp,
         "warn,lodestash_mcp=info",
-        lodestash_log::logs_dir(launch::platform_handshake_path().as_deref()),
+        lodestash_log::logs_dir(lodestash_protocol::platform_handshake_path().as_deref()),
     );
     #[cfg(windows)]
     launch::keep_stdio_out_of_children();

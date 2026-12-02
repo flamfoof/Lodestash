@@ -163,3 +163,5 @@ The fix is in `web/e2e/lib/app.mjs`, which is R25's this session, so it was **no
 in that jobs check, `card("SM_Asset_0117")` → `card("mesh_export_final2")` (another unidentified
 model of the fixture, so its menu still reads **Identify**). The other 1,426 checks pass,
 that jobs check among them ("✓ Identify 1 asset done · 1 changed").
+
+*Made 2026-12-02 on the owner's word, with `main` merged in.*

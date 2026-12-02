@@ -81,7 +81,6 @@ export { default as Rail } from "./Rail.svelte";
 export { default as RunLog } from "./RunLog.svelte";
 export { default as RecordRow } from "./RecordRow.svelte";
 export { default as RailHeading } from "./RailHeading.svelte";
-export { default as ReviewCard } from "./ReviewCard.svelte";
 export { default as ReviewHead } from "./ReviewHead.svelte";
 export { default as RowFrame } from "./RowFrame.svelte";
 export { default as ScreenHead } from "./ScreenHead.svelte";

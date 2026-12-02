@@ -2027,6 +2027,23 @@ export async function runApp({ ROOT, WEB }) {
         if (js.status !== 200) throw new Error(`${script} answered ${js.status}`);
         return `/ → ${script} (${(await js.arrayBuffer()).byteLength} bytes)`;
       });
+
+      // The release carries the app only (KANBAN R25): `web/dist` also holds the specimen gallery
+      // and a source map beside every script, and neither is compiled in (`lodestash-api`'s
+      // `embed.rs`). A name with an extension and no file is a 404, never the index page.
+      await binary("the release serves neither the specimen gallery nor a source map", async () => {
+        const html = await (await fetch(`${origin}/`)).text();
+        const script = /<script[^>]+type="module"[^>]+src="([^"]+)"/.exec(html)?.[1];
+        if (!script) throw new Error("/ has no module script to look for a map beside");
+        const tried = [];
+        for (const name of ["/gallery.html", `${new URL(script, origin).pathname}.map`]) {
+          const res = await fetch(`${origin}${name}`);
+          await res.arrayBuffer();
+          if (res.status !== 404) throw new Error(`${name} answered ${res.status}, not 404`);
+          tried.push(`${name} 404`);
+        }
+        return tried.join(" · ");
+      });
     }
 
     await binary(

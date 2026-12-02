@@ -201,7 +201,7 @@ impl Profile {
     pub fn from_env() -> Self {
         Self::from_with(
             |name| std::env::var_os(name),
-            lodestash_api::handshake_path().as_deref(),
+            lodestash_api::platform_handshake_path().as_deref(),
         )
     }
 

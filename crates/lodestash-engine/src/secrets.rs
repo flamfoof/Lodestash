@@ -129,8 +129,9 @@ impl OsVault {
         }
     }
 
-    /// Entries under another service — a test's own, which it removes, never the app's.
-    #[cfg(test)]
+    /// Entries under another service — a test's own, which it removes, never the app's. Windows
+    /// only, as its one caller is: the test of the name the Windows uninstaller enumerates.
+    #[cfg(all(test, windows))]
     pub(crate) fn under(service: &str) -> Self {
         Self {
             service: service.into(),

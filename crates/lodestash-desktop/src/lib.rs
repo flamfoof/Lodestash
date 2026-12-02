@@ -28,7 +28,7 @@ pub fn run() {
     // console: the daily file under the profile's logs folder is where a crash leaves its reason
     // (release review M8, `lodestash-log`). `stderr` is kept for a terminal (`--serve`, a debug
     // run).
-    let logs = lodestash_log::logs_dir(lodestash_api::handshake_path().as_deref());
+    let logs = lodestash_log::logs_dir(lodestash_api::platform_handshake_path().as_deref());
     boot::set_logging(lodestash_log::init(
         lodestash_log::Process::App,
         DEFAULT_LOG_FILTER,

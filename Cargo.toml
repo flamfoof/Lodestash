@@ -18,7 +18,12 @@ edition = "2021"
 authors = ["flamfoof"]
 license = "MIT"
 repository = "https://github.com/flamfoof/Lodestash"
-rust-version = "1.80"
+# The floor, stated once for every crate (TECH-STACK §5, Toolchain): the catalog lock is
+# `std::fs::File::try_lock`, stable since 1.89, and no dependency in `Cargo.lock` asks for more
+# (the highest is 1.88). It is also clippy's `msrv`: `.clippy.toml` sets none, so there is no
+# second number to disagree with it. What is built and tested is the pinned toolchain in
+# `rust-toolchain.toml`, not this.
+rust-version = "1.89"
 
 # Shared dependency versions — reference with `{ workspace = true }` in member crates.
 [workspace.dependencies]
@@ -33,9 +38,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 # The log file both binaries keep (lodestash-log, release review M8): a daily file, seven kept.
 tracing-appender   = "0.2"
 
-# Async / concurrency
+# Async
 tokio = { version = "1", features = ["full"] }
-rayon = "1"
 
 # Utilities
 uuid  = { version = "1", features = ["v4", "serde"] }
@@ -73,26 +77,18 @@ tower      = { version = "0.5", features = ["util"] }
 # The change feed's SSE body (lodestash-api). Already in the tree through axum.
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 
-# UI
-# eframe runs the Glow renderer (TECH-STACK §7) — the wgpu backend is not compiled.
-# `persistence` lets eframe remember the window size + position across restarts (persist_window).
-eframe = { version = "0.29", features = ["persistence"] }
-egui   = "0.29"
-rfd    = "0.15"
+# Platform directories: the config, the catalog, the logs, `engine.json`.
 dirs   = "5"
 
-# 3D viewport — three-d 0.18 shares eframe 0.29's GL context (both pin glow 0.14;
-# upgrade the two together — TECH-STACK §7). default-features off: no window/glutin.
-three-d       = { version = "0.18.2", default-features = false }
+# glTF/GLB/OBJ loading (the loader crate only; nothing here draws with three-d).
 # data-url: self-contained .gltf files embed their buffers as base64 data URIs — without this
-# feature they fail to load (in the viewer as well as the embedding renderer).
+# feature they fail to load (for the Quick Look mesh as well as the embedding renderer).
 three-d-asset = { version = "0.9", features = ["gltf", "obj", "png", "jpeg", "tga", "data-url"] }
-# Audio playback + decode (rodio bundles symphonia). `symphonia-all` widens codec coverage beyond
-# the default wav/flac/vorbis/mp3 to aiff/m4a/aac/alac/… — game-music packs ship these too, and
-# `detect` already classifies them as audio, so playback must keep up (TECH-STACK §1).
+# Audio decode only (rodio bundles symphonia); the webview plays sound. `symphonia-all` widens
+# codec coverage beyond the default wav/flac/vorbis/mp3 to aiff/m4a/aac/alac/… — game-music packs
+# ship these too, and `detect` already classifies them as audio, so the waveform and the sound
+# embedding must keep up (TECH-STACK §2).
 rodio = { version = "0.20", features = ["symphonia-all"] }
-# SVG nav-icon rendering (resvg via the svg feature); tinted per row state.
-egui_extras = { version = "0.29", default-features = false, features = ["svg"] }
 
 # Testing
 tempfile = "3"

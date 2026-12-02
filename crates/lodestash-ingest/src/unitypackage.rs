@@ -315,10 +315,7 @@ pub fn read_package_meta(path: &Path, entries: &[PackageEntry]) -> io::Result<Pa
         .filter_map(|e| {
             let p = e.pathname.as_deref()?;
             // Only real payloads; a folder entry has no `asset`.
-            // ponytail: map_or, not is_none_or — the workspace MSRV is 1.80.
-            if e.asset_size
-                .map_or(true, |n| n == 0 || n > META_PAYLOAD_CAP)
-            {
+            if e.asset_size.is_none_or(|n| n == 0 || n > META_PAYLOAD_CAP) {
                 return None;
             }
             if is_package_json(p) {

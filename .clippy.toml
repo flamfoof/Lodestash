@@ -1,1 +1,7 @@
-msrv = "1.80"
+# No settings, on purpose. Clippy's `msrv` is `rust-version` in the root `Cargo.toml`
+# (`[workspace.package]`, TECH-STACK §5): stating it here too would be a second number to keep
+# equal, and a per-crate `clippy.toml` to shadow it a third.
+#
+# The file stays because clippy looks for a config from the crate's directory upward and takes the
+# first it finds, past the repository's root. A git worktree nested under another checkout
+# (`.claude/worktrees/`) would otherwise be linted by that checkout's file.

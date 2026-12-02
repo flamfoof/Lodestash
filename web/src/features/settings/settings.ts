@@ -69,15 +69,6 @@ export function taggerAnswer(test: { ok: boolean; endpoint?: string | null; repl
   return `Answered${where ? ` from ${where}` : ""}: ${test.reply ?? ""}${local ? " — on this machine, so no permission is needed" : ""}`;
 }
 
-/** KB as the size fields show them: MB to one decimal. */
-export const kbToMb = (kb: number): string => (kb / 1024).toFixed(1);
-
-/** A typed MB back to KB, or null when it is not a number. */
-export function mbToKb(typed: string): number | null {
-  const n = Number(typed.trim());
-  return Number.isFinite(n) && n > 0 ? Math.round(n * 1024) : null;
-}
-
 /** UI-SPEC §11.4's defaults: 1 / 4 / 8 MB, cap 10 MB. */
 export const SIZE_DEFAULTS: Pick<Settings, "m_kb" | "l_kb" | "xl_kb" | "cap_kb"> = { m_kb: 1024, l_kb: 4096, xl_kb: 8192, cap_kb: 10240 };
 

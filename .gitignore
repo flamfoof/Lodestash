@@ -45,17 +45,11 @@ desktop.ini
 # thousands of dependency files onto main.
 node_modules/
 
-# Node deps: the UI has its own rule, but tooling run from the repo root (reasonix, MCP
-# helpers) installs here too — without a root rule a single `git add .` stages tens of
-# thousands of dependency files onto main.
-node_modules/
-
 # The root lockfile (bun.lock) is committed: the root package.json pins one dev tool, the Tauri
 # CLI that `bun run release` bundles with (TECH-STACK §5).
 
 # Per-run e2e reports (TECH-STACK §5.2) — local evidence, not source.
 /test-reports/
-[INFO] Recording command outcome: printf
 
 # reasonix's local state and pasted attachments: screenshots of the person's own library
 .reasonix/

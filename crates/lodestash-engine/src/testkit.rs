@@ -18,6 +18,17 @@ use crate::{Engine, EngineConfig, EngineStatus, Origin};
 /// publication. Start-up has its own bound ([`crate::START_UP_BOUND`]).
 pub(crate) const SETTLE: Duration = Duration::from_secs(5);
 
+/// How long a test waits for a job that writes files into a project to end (a Level 1 import).
+///
+/// **Declared over the 5 s rule, and why.** Each file such a job writes is hashed, written to a
+/// temp file, synced to disk and renamed, with its `.meta` the same way, after a scan of the
+/// project's GUIDs and — for a pack member — a read of its archive. On the workstation a run of
+/// four takes well under a second. On the shared Windows CI runner file-system work runs 6–31×
+/// slower ([`crate::START_UP_BOUND`]'s measurement), and a healthy four-asset import was still
+/// `running` at 0.5 after 5 s (CI run 46852793255, 2026-12-02). A healthy job returns as soon as
+/// it ends, so the bound only decides how long a hung one waits.
+pub(crate) const FILE_JOB_BOUND: Duration = Duration::from_secs(30);
+
 /// An engine whose profile is `root`, over a catalog `seed` filled before it started, with
 /// nothing on the idle lane the test did not ask for and no model loaded.
 pub(crate) fn engine_over(root: &Path, seed: impl FnOnce(&mut Catalog)) -> (Engine, EngineConfig) {
