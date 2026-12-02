@@ -106,10 +106,11 @@ Green before a phase or a slice is called done (spec §1 item 7; CLAUDE.md):
 A run writes `test-reports/MM-DD-HH-MM.csv`; a check over 5 s without a declared budget is a
 failure.
 
-**CI is paused (2026-12-01, the owner's word):** the workflow is disabled on GitHub
-(`gh workflow disable CI`) until there is a complete working build — the release rehearsal (card
-R7). Pushes start no runs meanwhile; the local gates below are the check. Turn it back on with
-`gh workflow enable CI`.
+**CI is on again (2026-12-02, the owner's word).** It was paused from 2026-12-01 until a full
+local check of every gate and a code quality review
+([`reviews/2026-12-01-code-quality-review.md`](reviews/2026-12-01-code-quality-review.md)) were
+done; all five legs are green at `d8765690` (run 46855570084). A commit message ending in the
+skip marker still starts no run.
 
 **CI** ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml); runs on pushes and pull
 requests to `main`) runs the Rust row on Windows,
@@ -229,7 +230,8 @@ and MCP over HTTP ([transport](superpowers/plans/2026-11-22-v2-p8-mcp-http.md),
   on its own binaries, and its exe proven to upgrade a catalog v1-final wrote (v31 → v44, the
   `.v31.bak` beside it, tags, collections and favourites read back unchanged). **Left: R7, the owner's** — install, launch and uninstall on a clean
   Windows VM; the first launch on the real profile after the backups in §6; confirm the MIT
-  licence (ADR-0039); then publish. CI is paused until then (§4).
+  licence (ADR-0039); then publish. The build in §3 predates R24–R25: rebuild with
+  `bun run release` before the rehearsal.
 - **The owner's**: Codex registration and the ten-model pilot
   ([MCP-ASSET-ANALYSIS](MCP-ASSET-ANALYSIS.md)); the first launch on the real profile (§6); the
   open questions in §6.
