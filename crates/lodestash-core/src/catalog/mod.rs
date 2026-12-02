@@ -1118,9 +1118,11 @@ impl Catalog {
         Ok(updated)
     }
 
-    /// Flag one live asset for re-identification — the per-card ✦ (KANBAN B11b). The next
-    /// appraise pass that sees it (a kicked Identify pass, or auto-identify) re-embeds and
-    /// re-tags it and promotes the result.
+    /// Flag one live asset for an Identify pass, its stage failures left standing — what a
+    /// library's **✦ Appraise** does to each asset of its backlog (ADR-0028 point 5: a
+    /// whole-library kick does not clear failures). The next appraise pass that sees it re-tags
+    /// it, embeds it if it has no vector, and promotes the result. An asset someone *named* is
+    /// flagged through [`Self::flag_identify_assets`], which forgets its failures too.
     pub fn mark_for_identify(&self, asset_id: i64) -> Result<()> {
         self.conn
             .execute(
@@ -6116,40 +6118,53 @@ impl Catalog {
             .map_err(|e| CoreError::Catalog(format!("tag queue count: {e}")))
     }
 
-    /// Re-flag a set of assets for an **Identify** pass and forget their stage failures: asking
-    /// for an asset again is asking every stage to try it again (ADR-0028 point 5). Setting
+    /// Someone named these assets and asked for them again — **Identify** / **Re-identify** on
+    /// picked assets, an agent's `identify_asset`: flag each live one for a pass and forget its
+    /// stage failures, because asking for an asset again is asking every stage to try it again
+    /// (ADR-0028 point 5; the writer's `Op::IdentifyIds` with `IdentifySet::Named`). Every kind
+    /// of failure goes, "nothing to draw" included, as on a retry that names the asset. Setting
     /// `tags_dirty` is all the re-tag needs; a good vector is left alone ([`KEEP_GOOD_VECTOR`]).
-    /// Returns the number of rows flagged.
     ///
-    /// **No product caller** (KANBAN R24 left it for that reason, and deleted its library-wide
-    /// siblings): the writer's `Op::IdentifyIds` flags through [`Self::mark_for_identify`], which
-    /// keeps the failure rows — so what ADR-0028 and DATA-MODEL §8.1 say `identify_asset` does to
-    /// them is done only here, and only this function's test holds it.
+    /// One transaction: an asset is never flagged with its failures still standing — which every
+    /// stage queue would skip — nor cleared without the flag that takes it up. A deleted asset is
+    /// neither flagged nor cleared. Returns the number of rows flagged.
+    ///
+    /// A whole-library kick must not come here: it would re-run every broken file on each press.
+    /// It flags through [`Self::mark_for_identify`], which keeps the rows.
     pub fn flag_identify_assets(&self, ids: &[i64]) -> Result<usize> {
-        let mut n = 0;
-        let tx_ids: Vec<String> = ids.iter().map(|i| i.to_string()).collect();
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| CoreError::Catalog(format!("flag identify assets begin: {e}")))?;
+        let (mut n, now) = (0, unix_now());
         // Chunked IN-lists keep the statement bounded for a huge multi-select.
-        for chunk in tx_ids.chunks(500) {
-            let placeholders = chunk.join(",");
-            n += self
-                .conn
+        for chunk in ids.chunks(500) {
+            let list = chunk
+                .iter()
+                .map(i64::to_string)
+                .collect::<Vec<_>>()
+                .join(",");
+            n += tx
                 .execute(
                     &format!(
-                        "UPDATE asset SET {KEEP_GOOD_VECTOR}, tags_dirty = 1
-                         WHERE deleted_at IS NULL AND id IN ({placeholders})"
+                        "UPDATE asset SET {KEEP_GOOD_VECTOR}, tags_dirty = 1, updated_at = ?1
+                         WHERE deleted_at IS NULL AND id IN ({list})"
                     ),
-                    [],
+                    params![now],
                 )
                 .map_err(|e| CoreError::Catalog(format!("flag identify assets: {e}")))?;
-            // Asking for an asset again is asking every stage to try it again (ADR-0028). The
-            // library-wide flag does not: it would re-run every broken file on each press.
-            self.conn
-                .execute(
-                    &format!("DELETE FROM asset_stage_failure WHERE asset_id IN ({placeholders})"),
-                    [],
-                )
-                .map_err(|e| CoreError::Catalog(format!("flag identify clears failures: {e}")))?;
+            tx.execute(
+                &format!(
+                    "DELETE FROM asset_stage_failure
+                      WHERE asset_id IN (SELECT id FROM asset
+                                          WHERE deleted_at IS NULL AND id IN ({list}))"
+                ),
+                [],
+            )
+            .map_err(|e| CoreError::Catalog(format!("flag identify clears failures: {e}")))?;
         }
+        tx.commit()
+            .map_err(|e| CoreError::Catalog(format!("flag identify assets commit: {e}")))?;
         Ok(n)
     }
 

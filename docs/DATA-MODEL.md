@@ -761,7 +761,8 @@ appraisal pass (AI-PIPELINE §2.2) and runs on the writer connection, confined t
 **`embedding_dirty` means the asset has no current vector for the installed model — its bytes
 changed, or its vector is another model's and that model's replacement is loaded; nothing else may
 raise it.** An **Identify** kick
-(`mark_for_identify`; `flag_identify_assets`, which nothing calls) re-tags; it does not alter a
+(`flag_identify_assets` for assets someone named, `mark_for_identify` for a library's backlog —
+§8.1 has the one difference between them) re-tags; it does not alter a
 single byte, so it leaves an existing vector alone and flags only an asset that has **no**
 `asset_embedding` row — which the embed queue selects on, so a missing vector still gets built.
 Raising it on a good vector makes an asset *less* promotable for having been identified, and on a
@@ -853,11 +854,24 @@ Now **a stage that cannot do its work records that, and writes nothing else**:
 | `failed` | The stage's own machinery failed: an embedder that answered no vector, a render that produced nothing, a cloud tagging endpoint that answered a hard error (a wrong key, a spent quota — AI-PIPELINE §5.1, KANBAN R18; a throttle is not recorded) | the file's bytes change |
 | `nothing_to_draw` | **Not an error** (M37): a model with no mesh — an animation clip, a skeleton, an empty scene — has nothing for the preview or visual-embed stage to draw. Recorded so the stage does not ask again; left out of `failed_assets`, the per-stage counts, the failure list, a card's `failed_stages`, the `failed` filter and a retry of *all* | the file's bytes change, or the person names the asset in a retry |
 
-Every kind also goes when the stage later succeeds, when the person identifies **that asset**
-again (the per-asset ✦, `identify_asset`), and on the person's retry (`retry_failed_stages`,
-ENGINE-API §2). ✦ Identify **all** does not clear failures — it would re-run every broken file on
-each press. A file that is gone for good is marked `missing` by the next scan's reconcile (§6) and
-leaves every queue that way.
+Every kind also goes when the stage later succeeds, when someone identifies **that asset**
+again, and on the person's retry (`retry_failed_stages`, ENGINE-API §2). A whole-library kick
+does not clear failures — it would re-run every broken file on each press. A file that is gone for
+good is marked `missing` by the next scan's reconcile (§6) and leaves every queue that way.
+
+**Which kick is which** (KANBAN R26 — until then no kick cleared a failure, whatever this section
+said). The line is who chose the assets, not how the request is shaped, and the writer's
+`Op::IdentifyIds` carries it as `IdentifySet`:
+
+| Kick | Failures | Flags through |
+|---|---|---|
+| **Identify** / **Re-identify** on picked assets — one or a selection — and an agent's `identify_asset` (`IdentifySet::Named`) | **forgotten**, every kind, in the transaction that raises the flags | `Catalog::flag_identify_assets` |
+| a library's **✦ Appraise** (`identify_backlog {library_id}`, `IdentifySet::Backlog`) — a list of ids on the wire to the writer, and a whole-library kick all the same | kept | `Catalog::mark_for_identify` |
+| **✦ Identify all** (`identify_backlog {}`, `Op::IdentifyBacklog`) | kept | nothing: it drains what is queued |
+
+An agent's `identify_asset` is the named act too, so it clears as the person's does — and still
+runs local models only (ADR-0047): a cloud tag failure it forgets is retried by the person's next
+run, not by the agent's.
 
 Which outcomes are failures is each stage's to say, and the line is "could not look" against
 "looked and found nothing": a clip CLAP has no label for, a font with nothing to measure, a model

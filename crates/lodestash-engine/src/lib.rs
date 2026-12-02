@@ -49,7 +49,7 @@ pub use lodestash_protocol as protocol;
 pub use mcp_server::{McpLaunch, RestartPolicy};
 /// What a [`Engine::subscribe`] receiver answers when it fell behind or the engine is gone.
 pub use tokio::sync::broadcast::error::RecvError as ChangeRecvError;
-pub use writer::{Op, WriteError, WriteResult, WriterHandle};
+pub use writer::{IdentifySet, Op, WriteError, WriteResult, WriterHandle};
 
 // The fixture builder (`fixture/catalog.rs`) names this crate as the binary sees it.
 #[cfg(test)]

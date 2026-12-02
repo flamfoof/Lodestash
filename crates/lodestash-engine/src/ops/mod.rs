@@ -631,8 +631,10 @@ impl Engine {
         let (engine, carried, origin) = (self.clone(), job.clone(), origin_of(caller));
         // The pass is bounded but long; the caller polls the job rather than wait for it.
         std::thread::spawn(move || {
+            // The caller named these assets: their stage failures are forgotten (ADR-0028).
             let op = Op::IdentifyIds {
                 asset_ids,
+                set: crate::writer::IdentifySet::Named,
                 job: Some(carried.clone()),
             };
             if let Err(e) = engine.writer().run_as(op, origin) {

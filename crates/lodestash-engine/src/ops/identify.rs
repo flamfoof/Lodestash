@@ -220,8 +220,10 @@ impl Engine {
                 None => Op::IdentifyBacklog {
                     job: carried.clone(),
                 },
+                // A library's backlog is a whole-library kick: it keeps the stage failures.
                 Some(asset_ids) => Op::IdentifyIds {
                     asset_ids,
+                    set: crate::writer::IdentifySet::Backlog,
                     job: Some(carried.clone()),
                 },
             };

@@ -289,6 +289,33 @@ fn identifying_an_asset_again_clears_its_failures_and_no_other_assets() {
     assert_eq!(c.stage_failures_of(ids[1]).expect("b").len(), 1);
 }
 
+/// The two flags an Identify kick has (KANBAN R26): a named asset's failures go, of every kind
+/// — "nothing to draw" too, as on a retry that names it; the flag a library's Appraise uses
+/// keeps them, because a whole-library kick does not clear failures (ADR-0028 point 5).
+#[test]
+fn the_named_flag_forgets_every_kind_and_the_backlog_flag_forgets_none() {
+    let (c, _, ids) = library(&[("walk.fbx", "model_3d"), ("run.fbx", "model_3d")]);
+    for id in &ids {
+        c.record_stage_failure(
+            *id,
+            StageKey::Preview,
+            FailureKind::NothingToDraw,
+            "no mesh",
+        )
+        .expect("record");
+        c.record_stage_failure(*id, StageKey::Tags, FailureKind::Failed, "no")
+            .expect("record");
+    }
+    let (named, backlog) = (ids[0], ids[1]);
+
+    c.mark_for_identify(backlog).expect("the backlog flag");
+    assert_eq!(c.stage_failures_of(backlog).expect("backlog").len(), 2);
+
+    assert_eq!(c.flag_identify_assets(&[named]).expect("named"), 1);
+    assert!(c.stage_failures_of(named).expect("named").is_empty());
+    assert_eq!(c.stage_failures_of(backlog).expect("backlog").len(), 2);
+}
+
 /// A stage that succeeds — by whatever route — ends its own failure and no other stage's.
 #[test]
 fn a_stage_that_succeeds_clears_its_own_failure() {

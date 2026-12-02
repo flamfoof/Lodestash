@@ -92,6 +92,7 @@ pub(crate) fn identify_all(engine: &Engine) -> Result<WriteResult, WriteError> {
 pub(crate) fn identify(engine: &Engine, asset_ids: &[i64]) -> Result<WriteResult, WriteError> {
     engine.writer().run(Op::IdentifyIds {
         asset_ids: asset_ids.to_vec(),
+        set: crate::writer::IdentifySet::Named,
         job: None,
     })
 }

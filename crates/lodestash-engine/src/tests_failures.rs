@@ -10,9 +10,9 @@ use std::time::Duration;
 
 use lodestash_core::catalog::{Catalog, CatalogReader, CrawlRecord, HydratedAsset, StageFailure};
 
+use crate::appraise::testkit::{counting_siglip, CLAP_SOURCE, OBJ_TRIANGLES};
 use crate::appraise::testkit::{stub_clap, stub_siglip, write_obj, write_png, write_wav};
-use crate::appraise::testkit::{CLAP_SOURCE, OBJ_TRIANGLES};
-use crate::appraise::Models;
+use crate::appraise::{Models, SharedEmbedder};
 use crate::types::PersistBatch;
 use crate::writer::Op;
 use crate::{Engine, EngineConfig, EngineStatus};
@@ -439,4 +439,127 @@ fn a_model_with_nothing_to_draw_is_recorded_but_not_a_failure() {
     assert_eq!(r.failed_asset_count().expect("count"), 0);
     assert!(r.failed_asset_ids().expect("ids").is_empty());
     assert!(r.failed_stages_for(&[id]).expect("marker").is_empty());
+}
+
+/// A picture scanned, gone by its first Identify — so every stage that reads it has recorded a
+/// failure and it has no vector — and then put back, with no scan in between. Returns its id.
+fn a_picture_that_failed_and_is_back(engine: &Engine, cfg: &EngineConfig, root: &Path) -> i64 {
+    let file = lib(root).join("wall.png");
+    write_png(&file);
+    scan(engine, root, &[("wall.png", "image", 1)]);
+    let id = asset(cfg, "wall.png").asset_id;
+    std::fs::remove_file(&file).expect("the file goes away");
+    crate::testkit::identify(engine, &[id]).expect("the first identify");
+    let failed = failed_stages(cfg, id);
+    for stage in ["metrics", "visual_embed"] {
+        assert!(
+            failed
+                .iter()
+                .any(|(s, attempts)| s == stage && *attempts == 1),
+            "{stage} did not record the missing file: {failed:?}"
+        );
+    }
+    assert_eq!(reader(cfg).embedding_of(id).expect("embedding"), None);
+    write_png(&file);
+    id
+}
+
+/// The stages `asset_id` has a failure row for, each with its attempt count.
+fn failed_stages(cfg: &EngineConfig, asset_id: i64) -> Vec<(String, i64)> {
+    failures(cfg, asset_id)
+        .into_iter()
+        .map(|f| (f.stage, f.attempts))
+        .collect()
+}
+
+/// A library's ✦ Appraise, as the Identify screen sends it; returns when its job has ended.
+fn appraise_library(engine: &Engine, cfg: &EngineConfig) {
+    let library = reader(cfg).source_infos().expect("sources")[0].id;
+    let started = engine
+        .identify_backlog(lodestash_protocol::dto::IdentifyBacklogArgs {
+            library_id: Some(library),
+        })
+        .expect("appraise the library");
+    let job = engine.jobs().get(&started.job_id).expect("the job");
+    let deadline = std::time::Instant::now() + crate::testkit::SETTLE;
+    while !job.state().is_terminal() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the library's appraise never ended"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(job.state(), crate::jobs::JobState::Done);
+}
+
+/// KANBAN R26; ADR-0028 point 5. Identifying an asset again asks every stage to try it again:
+/// its failure rows go with the flag, and the pass does the work. It used to flag the asset and
+/// leave the rows, so every stage queue still skipped it — the picture kept its failures and
+/// never got a vector, whatever the person pressed short of *Retry failed*.
+#[test]
+fn identifying_a_named_asset_again_clears_its_failures_and_does_the_work() {
+    let dir = tempfile::tempdir().expect("tmp");
+    // A stand-in that places a picture by its colour, so the zero-shot tagger has a label for it.
+    let siglip: SharedEmbedder = counting_siglip("stub-siglip");
+    let (engine, cfg) = start(dir.path(), Models::fixed(Some(siglip), None));
+    let id = a_picture_that_failed_and_is_back(&engine, &cfg, dir.path());
+
+    crate::testkit::identify(&engine, &[id]).expect("identify it again");
+
+    assert!(failures(&cfg, id).is_empty(), "{:?}", failures(&cfg, id));
+    let (_, vector) = reader(&cfg)
+        .embedding_of(id)
+        .expect("embedding")
+        .expect("embedded once it was asked for again");
+    assert!(vector.iter().any(|x| *x != 0.0));
+    let tagged = tags(&cfg, id);
+    assert!(
+        tagged.contains(&("ai:siglip-zeroshot".to_string(), "brick".to_string())),
+        "the picture was not tagged off its vector: {tagged:?}"
+    );
+    let wall = asset(&cfg, "wall.png");
+    assert_eq!(wall.status, "identified");
+    assert_eq!(wall.metrics.width_px, Some(16), "measured too");
+}
+
+/// KANBAN R26; ADR-0028 point 5. A whole-library kick does not clear failures — it would re-run
+/// every broken file on each press — and that holds for both of them: ✦ Identify all, and a
+/// library's ✦ Appraise, which reaches the writer as a list of ids like the named act does.
+/// *Retry failed* is the act for those, and still clears.
+#[test]
+fn a_whole_library_kick_keeps_the_failures_and_retry_failed_still_clears_them() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let (engine, cfg) = start(dir.path(), Models::fixed(Some(stub_siglip()), None));
+    let id = a_picture_that_failed_and_is_back(&engine, &cfg, dir.path());
+    let before = failed_stages(&cfg, id);
+
+    appraise_library(&engine, &cfg);
+    assert_eq!(
+        failed_stages(&cfg, id),
+        before,
+        "a library's Appraise retried the asset's failed stages"
+    );
+    assert_eq!(reader(&cfg).embedding_of(id).expect("embedding"), None);
+
+    identify_all(&engine);
+    assert_eq!(
+        failed_stages(&cfg, id),
+        before,
+        "Identify all retried the asset's failed stages"
+    );
+    assert_eq!(reader(&cfg).embedding_of(id).expect("embedding"), None);
+
+    // Retry failed, as before: the rows go, and the next whole-library kick does the work.
+    let retried = engine
+        .writer()
+        .run(Op::RetryStageFailures {
+            ids: None,
+            stage: None,
+        })
+        .expect("retry");
+    assert_eq!(retried.changed, before.len());
+    appraise_library(&engine, &cfg);
+    assert!(failures(&cfg, id).is_empty(), "{:?}", failures(&cfg, id));
+    assert!(reader(&cfg).embedding_of(id).expect("embedding").is_some());
+    assert_eq!(asset(&cfg, "wall.png").status, "identified");
 }

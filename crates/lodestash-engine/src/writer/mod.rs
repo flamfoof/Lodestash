@@ -50,6 +50,21 @@ pub struct Target {
     pub rel_path: String,
 }
 
+/// Who chose the ids of an [`Op::IdentifyIds`] (ADR-0028 point 5, KANBAN R26). The two are the
+/// same pass over the same scope and differ in one thing: what happens to the stage failures the
+/// assets already carry. No default — every sender says which it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IdentifySet {
+    /// Someone named these assets: **Identify** / **Re-identify** on the picks, an agent's
+    /// `identify_asset`. Asking for an asset again asks every stage to try it again, so its
+    /// failure rows go in the transaction that flags it (`Catalog::flag_identify_assets`).
+    Named,
+    /// A library's backlog, read by the engine: its **✦ Appraise**. A whole-library kick under
+    /// another name — it keeps the failure rows (`Catalog::mark_for_identify`), or each press
+    /// would re-run every broken file in the library. *Retry failed* is the act for those.
+    Backlog,
+}
+
 /// What the writer was asked to do. One variant per user-facing action, so the thread — not the
 /// caller — owns the order of operations for anything that touches more than one thing.
 pub enum Op {
@@ -312,10 +327,13 @@ pub enum Op {
     DeleteCategory {
         id: i64,
     },
-    /// Targeted appraise kick for an explicit set (ENGINE-API §2 `identify_asset`): flags
-    /// each, then ONE bounded pass so a bulk agent call is a single pass, not N.
+    /// Targeted appraise kick for an explicit set (ENGINE-API §2 `identify_asset`, and a
+    /// library's ✦ Appraise): flags each, then ONE bounded pass so a bulk agent call is a single
+    /// pass, not N.
     IdentifyIds {
         asset_ids: Vec<i64>,
+        /// Who chose the ids — which decides whether their stage failures are forgotten.
+        set: IdentifySet,
         /// The caller's job, when it registered one (an agent's `identify_asset`): the pass
         /// reports through it instead of opening its own, so the work has one record.
         job: Option<Arc<crate::jobs::Job>>,
@@ -2507,7 +2525,11 @@ fn run(
             kick_under(catalog, ctx, &AppraisePlan::kick(Scope::All, origin), job)
         }
 
-        Op::IdentifyIds { asset_ids, job } => {
+        Op::IdentifyIds {
+            asset_ids,
+            set,
+            job,
+        } => {
             // ENGINE-API §2 `identify_asset`: flag an explicit set, then ONE pass confined to it,
             // so a bulk agent call is a single reconcile of what it named — not N kicks, and not
             // the front of the library's queue.
@@ -2521,10 +2543,15 @@ fn run(
                     true,
                 ),
             };
-            if let Err(e) = asset_ids
-                .iter()
-                .try_for_each(|id| catalog.mark_for_identify(*id))
-            {
+            // Named assets are asked again, failures forgotten; a library's backlog is not
+            // (ADR-0028 point 5).
+            let flagged = match set {
+                IdentifySet::Named => catalog.flag_identify_assets(&asset_ids).map(|_| ()),
+                IdentifySet::Backlog => asset_ids
+                    .iter()
+                    .try_for_each(|id| catalog.mark_for_identify(*id)),
+            };
+            if let Err(e) = flagged {
                 let why = e.to_string();
                 job.finish(crate::jobs::Outcome::Failed(why.clone()));
                 return Err(why.into());

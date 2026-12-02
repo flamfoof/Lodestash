@@ -20,6 +20,16 @@ use crate::{Engine, EngineConfig, EngineStatus};
 /// An engine over one library of real PNGs (the cloud drain renders what it sends), every asset
 /// queued for tags, the idle lane off, no local model; and cloud tagging configured at `url`.
 fn engine_with_cloud(root: &Path, names: &[&str], url: &str) -> (Engine, Vec<i64>) {
+    engine_with_cloud_and(root, names, url, Models::fixed(None, None))
+}
+
+/// [`engine_with_cloud`], with `models` as the local models.
+fn engine_with_cloud_and(
+    root: &Path,
+    names: &[&str],
+    url: &str,
+    models: Models,
+) -> (Engine, Vec<i64>) {
     let lib = root.join("lib");
     std::fs::create_dir_all(&lib).unwrap();
     let cfg = EngineConfig::under(root);
@@ -61,7 +71,7 @@ fn engine_with_cloud(root: &Path, names: &[&str], url: &str) -> (Engine, Vec<i64
                 .map(|j| j.asset_id),
         );
     }
-    let engine = Engine::start_with(cfg, Models::fixed(None, None));
+    let engine = Engine::start_with(cfg, models);
     assert_eq!(
         engine.wait_settled(crate::START_UP_BOUND),
         EngineStatus::Ready
@@ -155,5 +165,58 @@ fn an_agents_identify_never_calls_the_cloud_and_the_persons_still_does() {
         tags.iter().filter(|(_, v)| v == "rock").count(),
         2,
         "the endpoint's tags were written: {tags:?}"
+    );
+}
+
+/// KANBAN R26; ADR-0028 point 5. An agent's `identify_asset` names its assets as the person's
+/// Re-identify does, so it clears their stage failures too: a picture that was missing at its
+/// first identify and is back gets its vector on the agent's second. And it is still an agent's
+/// (ADR-0047): with cloud tagging configured, neither pass sends the endpoint anything.
+#[test]
+fn an_agents_identify_of_a_named_asset_clears_its_failures_and_never_calls_the_cloud() {
+    let dir = tempfile::tempdir().unwrap();
+    let endpoint = Endpoint::answering(&[&tagged("rock")]);
+    let (engine, ids) = engine_with_cloud_and(
+        dir.path(),
+        &["a.png"],
+        &endpoint.url,
+        Models::fixed(Some(crate::appraise::testkit::stub_siglip()), None),
+    );
+    let (id, file) = (ids[0], dir.path().join("lib").join("a.png"));
+    let failed = |engine: &Engine| -> Vec<String> {
+        engine
+            .with_reader(|cat| {
+                let rows = cat.stage_failures_of(id).map_err(super::core_err)?;
+                Ok(rows.into_iter().map(|f| f.stage).collect())
+            })
+            .unwrap()
+    };
+    let embedded = |engine: &Engine| -> bool {
+        engine
+            .with_reader(|cat| Ok(cat.embedding_of(id).map_err(super::core_err)?.is_some()))
+            .unwrap()
+    };
+
+    std::fs::remove_file(&file).unwrap();
+    identify_as(&engine, &Caller::Agent, &ids);
+    let first = failed(&engine);
+    assert!(
+        first.iter().any(|stage| stage == "visual_embed"),
+        "the missing picture recorded no embed failure: {first:?}"
+    );
+    assert!(!embedded(&engine));
+
+    // The picture is back, and the agent asks for it again.
+    image::RgbaImage::from_pixel(16, 16, image::Rgba([120, 110, 100, 255]))
+        .save(&file)
+        .unwrap();
+    identify_as(&engine, &Caller::Agent, &ids);
+
+    assert_eq!(failed(&engine), Vec::<String>::new());
+    assert!(embedded(&engine), "asked for again, and still no vector");
+    assert_eq!(
+        endpoint.requests(),
+        0,
+        "an agent's identify reached the cloud endpoint"
     );
 }

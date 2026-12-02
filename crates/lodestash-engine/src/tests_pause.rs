@@ -248,6 +248,7 @@ fn stop_ends_an_identify_pass_at_its_next_asset() {
         .writer()
         .run(Op::IdentifyIds {
             asset_ids: ids.clone(),
+            set: crate::writer::IdentifySet::Named,
             job: Some(created.clone()),
         })
         .expect("the pass");
@@ -297,6 +298,7 @@ fn an_identify_jobs_counts_move_while_its_pass_runs() {
         .writer()
         .run(Op::IdentifyIds {
             asset_ids: ids,
+            set: crate::writer::IdentifySet::Named,
             job: Some(created.clone()),
         })
         .expect("the pass");

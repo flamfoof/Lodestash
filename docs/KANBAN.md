@@ -1045,12 +1045,24 @@ agent ticks its own card, and no two batches in a wave share a file.
 - [ ] **R25** Code quality, the shell side (the review, Agent B's batch): F1 — the release exe
   embeds the gallery and 3.3 MB of source maps; F4, F5 — root strays and six unused workspace
   dependencies; manifests; the duplicated handshake path and struct; web dead code; TECH-STACK gaps
-- [ ] **R26** Identifying an asset again clears its stage failures, as ADR-0028 point 5 and
-  DATA-MODEL §8.1 say (R24's report): `identify_asset` goes through `Op::IdentifyIds` and
-  `mark_for_identify`, which keeps the failure rows, so every stage queue still skips the asset — a
-  picture missing at first identify, restored, then identified again keeps its failures and gets
-  no vector. Only `flag_identify_assets` implements the rule and the product never calls it. A
-  whole-library kick must still not clear failures
+- [x] **R26** Identifying an asset again clears its stage failures, as ADR-0028 point 5 and
+  DATA-MODEL §8.1 say (R24's report): `identify_asset` went through `Op::IdentifyIds` and
+  `mark_for_identify`, which keeps the failure rows, so every stage queue still skipped the asset —
+  a picture missing at first identify, restored, then identified again kept its failures and got
+  no vector. A whole-library kick must still not clear failures
+  *As built (2026-12-02, [plan](superpowers/plans/2026-12-01-r26-reidentify-clears-failures.md)):
+  `Op::IdentifyIds` says who chose its ids — `IdentifySet::Named` or `IdentifySet::Backlog`, no
+  default. Named (the person's Identify / Re-identify on one asset or the picks, and an agent's
+  `identify_asset`) flags through `Catalog::flag_identify_assets`, now one transaction: the flags
+  raised and the assets' failure rows deleted together, every kind. A library's ✦ Appraise sends
+  `Backlog` and flags through `mark_for_identify` as before; ✦ Identify all was not touched; Retry
+  failed clears as before. An agent's `identify_asset` clears too and still sends the cloud
+  endpoint nothing. No wire change. Four tests (two were run red against the old flagging);
+  DATA-MODEL §8.1 has the table of the three kicks. **Left open:** the app gate fails 2 of 1,428
+  — its own jobs check Identifies SM_Asset_0117, the asset carrying the fixture's one failure,
+  which that now forgets; the one-line change is in `web/e2e/lib/app.mjs` (R25's that session; the
+  plan has it). And one question for the owner in the plan: a selection of thousands,
+  re-identified, re-runs every broken file in it.*
 - [ ] **R7** The owner's: the clean-VM run (M10), the real-profile rehearsal (M13), the Codex pilot
   (S8), then publishing
 

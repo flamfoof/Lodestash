@@ -80,12 +80,15 @@ is what raises a flag, which pass reads the queues, and what it reads first. Fou
   - **✦ Identify all (N)** on the Identify screen: `identify_backlog {}` → `Op::IdentifyBacklog`,
     `Scope::All`. It raises nothing; it drains what is queued.
   - A library's **✦ Appraise** there: `identify_backlog {library_id}` reads that library's
-    unidentified ids (`backlog` in `ops/identify.rs`) and runs `Op::IdentifyIds` over them,
-    `Scope::Assets`.
+    unidentified ids (`backlog` in `ops/identify.rs`) and runs `Op::IdentifyIds` over them
+    (`IdentifySet::Backlog`), `Scope::Assets`. It flags each (`Catalog::mark_for_identify`) and
+    **keeps their stage failures**: it is a whole-library kick that happens to arrive as ids.
   - **Identify** / **Re-identify** on picked assets (`features/asset/actions.ts`), and an agent's
-    `identify_asset(ids)`: `Op::IdentifyIds` flags each asset (`Catalog::mark_for_identify`) and
+    `identify_asset(ids)`: `Op::IdentifyIds` with `IdentifySet::Named` flags the assets and
+    **forgets their stage failures** in one transaction (`Catalog::flag_identify_assets`), and
     confines every stage to `Scope::Assets(ids)`. This is the only way a person re-does an asset
-    that is already identified.
+    that is already identified, and — with *Retry failed* — how a stage that failed on an asset
+    is asked again (ADR-0028 point 5; DATA-MODEL §8.1; KANBAN R26).
 
   An Identify-screen kick on an endpoint that may bill asks first (`cloud_run_estimate`, §5.1); an
   agent's kick never reaches the endpoint at all (§5.1, ADR-0047).
@@ -112,10 +115,9 @@ is what raises a flag, which pass reads the queues, and what it reads first. Fou
 *Identify selected* re-flagged a subset before a manual pass. The library-wide flags
 (`flag_identify_untagged`, `flag_identify_all`) and the writer commands only tests sent
 (`Op::IdentifyAll`, `Op::IdentifyOne`) were deleted in KANBAN R24; `Catalog::flag_identify_assets`
-remains in `lodestash-core` with no caller outside its tests (it is the one function that forgets
-an asset's stage failures when the asset is asked for again — the kick flags through
-`Catalog::mark_for_identify`, which does not). Nothing in v2 re-flags the whole library on
-request: a model change re-queues by itself, and an asset is re-done by picking it and choosing
+stayed, and since KANBAN R26 it is what a kick on named assets flags through — the function that
+forgets an asset's stage failures when the asset is asked for again. Nothing in v2 re-flags the
+whole library on request: a model change re-queues by itself, and an asset is re-done by picking it and choosing
 **Re-identify**.
 
 AI tags are written `source='ai:<producer>'` ([ADR-0017](decisions/ADR-0017-producer-scoped-atomic-tag-batches.md)),
@@ -330,8 +332,8 @@ dependency queue has run dry.
 | Caller | Scope | Stages | Budget |
 |---|---|---|---|
 | ✦ Identify all (`identify_backlog`) | `All` (the focus order — UI-SPEC §3 — puts what is on screen first) | all | 20 s per stage; 64 assets through the tag stage, 48 clips through the audio tag stage; a cloud tag stage by `api_max_per_run` |
-| a library's ✦ Appraise (`identify_backlog {library_id}`) | `Assets` — that library's unidentified ids | all | the same |
-| Identify / Re-identify on picked assets, an agent's `identify_asset(ids)` (ENGINE-API §2) | `Assets(ids)`, each flagged first | all — an agent's on local models only: never the cloud tagger (§5.1, ADR-0047) | the same |
+| a library's ✦ Appraise (`identify_backlog {library_id}`) | `Assets` — that library's unidentified ids, each flagged first, stage failures kept | all | the same |
+| Identify / Re-identify on picked assets, an agent's `identify_asset(ids)` (ENGINE-API §2) | `Assets(ids)`, each flagged first and its stage failures forgotten (§2) | all — an agent's on local models only: never the cloud tagger (§5.1, ADR-0047) | the same |
 | the background lane, `auto_identify` off or no model installed | `All` | metrics, dependencies, previews, promote | one second for the whole pass |
 | the background lane, `auto_identify` on and a model installed | `All` | all | one second for the inline stages; the model stages are sliced off the writer — 8 and 4 a slice while someone uses the app, 32 while nobody does (below) |
 

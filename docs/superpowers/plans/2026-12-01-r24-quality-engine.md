@@ -221,6 +221,10 @@ says so. Wiring it is a behaviour change with a question in it (a library's ✦ 
 through `Op::IdentifyIds`, and ADR-0028 says a whole-library kick must *not* clear failures), so
 it wants its own card, with the two docs corrected or the code made to match.
 
+*Fixed in KANBAN R26 ([plan](2026-12-01-r26-reidentify-clears-failures.md)): the code was made to
+match. `Op::IdentifyIds` says who chose its ids (`IdentifySet`); named assets flag through
+`flag_identify_assets`, a library's Appraise through `mark_for_identify` as before.*
+
 ## Not done
 
 - The split of `catalog/mod.rs` and `writer/mod.rs` (the review's A5): after 1.0.
