@@ -164,7 +164,7 @@ mod tests {
         // subject: 28 candidates whose top three are a thousandth apart. Silence is correct here,
         // and a temperature that makes *this* speak is overconfident.
         let mut flat = vec![0.079, 0.078, 0.074];
-        flat.extend(std::iter::repeat(0.070).take(25));
+        flat.extend(std::iter::repeat_n(0.070, 25));
         assert!(
             run(facet("subject", &flat)).is_empty(),
             "a flat facet must stay silent"

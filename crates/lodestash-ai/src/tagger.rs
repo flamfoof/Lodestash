@@ -33,7 +33,7 @@ pub struct TeachTrait {
 impl TeachTrait {
     /// Whether this trait should be offered to a scan of `media_code` (matches its scope or is any).
     pub fn applies_to(&self, media_code: &str) -> bool {
-        self.scope.as_deref().map_or(true, |s| s == media_code)
+        self.scope.as_deref().is_none_or(|s| s == media_code)
     }
 }
 

@@ -1394,7 +1394,7 @@ mod gltf_tests {
         let png = red_over_blue();
         let mut bin = triangle_bin();
         bin.extend_from_slice(&png);
-        while bin.len() % 4 != 0 {
+        while !bin.len().is_multiple_of(4) {
             bin.push(0);
         }
         let mut json = textured_gltf(
@@ -1406,7 +1406,7 @@ mod gltf_tests {
             ),
         )
         .into_bytes();
-        while json.len() % 4 != 0 {
+        while !json.len().is_multiple_of(4) {
             json.push(b' ');
         }
         let mut glb = Vec::new();
@@ -1465,7 +1465,7 @@ mod gltf_tests {
         assert_eq!(counts.bones, 0, "no skin: not rigged");
 
         let mut json = skinned_gltf(r#"{"byteLength":36}"#, TWO_SKINS).into_bytes();
-        while json.len() % 4 != 0 {
+        while !json.len().is_multiple_of(4) {
             json.push(b' ');
         }
         let mut glb = Vec::new();
@@ -1495,7 +1495,7 @@ mod gltf_tests {
     fn triangle_glb(buffer: &str) -> Vec<u8> {
         let bin = &triangle_bin()[..36];
         let mut json = skinned_gltf(buffer, "").into_bytes();
-        while json.len() % 4 != 0 {
+        while !json.len().is_multiple_of(4) {
             json.push(b' ');
         }
         let mut glb = Vec::new();

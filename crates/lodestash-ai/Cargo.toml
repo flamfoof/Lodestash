@@ -27,17 +27,3 @@ serde_json = { workspace = true }
 [dev-dependencies]
 # Multiview 3D embedding tests need the mesh loader + CPU renderer.
 lodestash-ingest = { workspace = true }
-
-# TEMPORARY (KANBAN R25, 2026-12-01) — remove with the changes it stands in for.
-# The workspace floor rose from 1.80 to 1.89 (root `Cargo.toml`), and clippy, which takes its
-# `msrv` from it, now asks this crate for the newer spelling at the places listed below. They are
-# one-line changes in `src/`, which was another card's (R24) while R25 ran, so they are allowed
-# here instead of made (line numbers as of `main` with R24 in). `cargo clippy --fix -p lodestash-ai --all-targets` makes them; then delete
-# this table. Nothing else should ever be added to it.
-[lints.clippy]
-# tagger.rs:36 (`is_none_or`, 1.82)
-unnecessary_map_or = "allow"
-# clap.rs:89 (`is_multiple_of`, 1.87)
-manual_is_multiple_of = "allow"
-# zeroshot.rs:167, a test (`repeat_n`, 1.82)
-manual_repeat_n = "allow"

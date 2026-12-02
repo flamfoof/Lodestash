@@ -1067,6 +1067,12 @@ agent ticks its own card, and no two batches in a wave share a file.
   picture missing at first identify, restored, then identified again keeps its failures and gets
   no vector. Only `flag_identify_assets` implements the rule and the product never calls it. A
   whole-library kick must still not clear failures
+- [ ] **R27** `tests_level1::skip_and_overwrite_hold_to_what_is_there` fails rarely in a full
+  workspace run (`crates/lodestash-engine/src/ops/tests_level1.rs:424`, the overwrite job's state is not `done`): once on
+  2026-12-02 in 1 of 5 full runs, 0 of 15 alone, 0 of 10 engine-suite runs; R16 saw 0 of 120.
+  Unproven guess: the test rewrites the project's copy and overwrites it at once, and on Windows a
+  rename over a file another process still has open (a scanner) is refused. Capture the job's error
+  first; if it is a sharing violation, the product's rename wants the usual short retry
 - [ ] **R7** The owner's: the clean-VM run (M10), the real-profile rehearsal (M13), the Codex pilot
   (S8), then publishing
 
