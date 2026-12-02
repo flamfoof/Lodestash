@@ -60,7 +60,9 @@ replaces copies Lodestash itself put into the project", and "nothing is ever del
    which is the harm ADR-0040 exists to prevent; and the move to the bin is itself not atomic with
    the check. What is renamed over is proven to be Lodestash's own bytes, whose original is still in
    the library, so nothing of the person's is lost by it. The residual window is the microseconds
-   between the last check and the rename.
+   between the last check and the rename. *(2026-12-02, R27: on Windows a rename over a copy another
+   process holds open is refused; it is tried again for about a second, and the copy is judged
+   before every attempt, so one saved during the wait is left.)*
 6. **Records from before M44 are kept, never removed nor replaced.** Nothing can show that such a
    file is still Lodestash's copy, so undo keeps it — *"kept — written before this version, so
    Lodestash can't tell whether you changed it"* — and Overwrite leaves it. The person can delete

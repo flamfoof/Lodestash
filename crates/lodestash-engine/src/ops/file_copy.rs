@@ -476,12 +476,8 @@ pub(super) fn write_atomically(
         drop(to);
         let wrote = from.finish();
         if let Some(recorded) = replacing {
-            let unchanged = crate::written::judge(target, Some(recorded))
-                .is_ok_and(|v| v == crate::written::Verdict::Unchanged);
-            if !unchanged {
-                return Ok(None);
-            }
-            return fs::rename(&tmp, target).map(|()| Some(wrote));
+            let replaced = replace_unchanged(target, recorded, || fs::rename(&tmp, target))?;
+            return Ok(replaced.then_some(wrote));
         }
         match fs::hard_link(&tmp, target) {
             Ok(()) => {
@@ -500,6 +496,43 @@ pub(super) fn write_atomically(
         let _ = fs::remove_file(&tmp);
     }
     written
+}
+
+/// How often, and how far apart, a rename refused because another process holds the copy is tried
+/// again: a scanner or the Unity editor lets go within this, or the overwrite is an error.
+const RENAME_TRIES: u32 = 20;
+const RENAME_PAUSE: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// Run `rename` over `target` while it still matches `recorded`; `false` when it does not. The
+/// copy is judged before **every** attempt, so one changed during a wait is left (ADR-0046).
+fn replace_unchanged(
+    target: &Path,
+    recorded: &crate::written::Fingerprint,
+    mut rename: impl FnMut() -> io::Result<()>,
+) -> io::Result<bool> {
+    let mut tries = 1;
+    loop {
+        let unchanged = crate::written::judge(target, Some(recorded))
+            .is_ok_and(|v| v == crate::written::Verdict::Unchanged);
+        if !unchanged {
+            return Ok(false);
+        }
+        match rename() {
+            Ok(()) => return Ok(true),
+            Err(e) if tries < RENAME_TRIES && held_open(&e) => {
+                tries += 1;
+                std::thread::sleep(RENAME_PAUSE);
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+/// Whether Windows refused a rename as it does while another process has the file open:
+/// `ERROR_ACCESS_DENIED` (what a held rename target answers) or `ERROR_SHARING_VIOLATION`.
+/// Elsewhere an open file never refuses a rename.
+fn held_open(e: &io::Error) -> bool {
+    cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32))
 }
 
 #[cfg(test)]
@@ -573,5 +606,60 @@ mod tests {
             .filter(|n| n.ends_with(".lodestash-tmp"))
             .collect();
         assert!(left.is_empty(), "temp files left: {left:?}");
+    }
+
+    /// The wait for a reader is a window in which the person can save: the next attempt looks again.
+    #[cfg(windows)]
+    #[test]
+    fn a_copy_changed_while_an_overwrite_waits_is_left() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("t.bin");
+        fs::write(&target, "ours").unwrap();
+        let mut tries = 0;
+        let replaced = replace_unchanged(&target, &crate::written::of_bytes(b"ours"), || {
+            tries += 1;
+            fs::write(&target, "ours, edited").unwrap();
+            Err(io::Error::from_raw_os_error(32))
+        });
+        assert!(!replaced.unwrap());
+        assert_eq!(tries, 1);
+    }
+
+    /// A scanner or Unity holding the copy open, without sharing its deletion, refuses the rename
+    /// until it lets go (R27).
+    #[cfg(windows)]
+    #[test]
+    fn an_overwrite_outwaits_a_reader() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("t.bin");
+        let ours = crate::written::of_bytes(b"ours");
+        let hold = || {
+            fs::OpenOptions::new()
+                .read(true)
+                .share_mode(FILE_SHARE_READ)
+                .open(&target)
+                .unwrap()
+        };
+
+        // Let go of shortly after: replaced.
+        fs::write(&target, "ours").unwrap();
+        let held = hold();
+        let reader = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            drop(held);
+        });
+        let wrote = write_atomically(&mut b"new".as_slice(), &target, Some(&ours));
+        reader.join().unwrap();
+        assert_eq!(wrote.unwrap(), Some(crate::written::of_bytes(b"new")));
+        assert_eq!(fs::read_to_string(&target).unwrap(), "new");
+
+        // Never let go of: refused, and the copy is as it was.
+        fs::write(&target, "ours").unwrap();
+        let held = hold();
+        assert!(write_atomically(&mut b"new".as_slice(), &target, Some(&ours)).is_err());
+        drop(held);
+        assert_eq!(fs::read_to_string(&target).unwrap(), "ours");
     }
 }

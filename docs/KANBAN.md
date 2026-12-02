@@ -1078,12 +1078,13 @@ agent ticks its own card, and no two batches in a wave share a file.
   jobs check now identifies `mesh_export_final2`, so the fixture's one failure stays for the later
   checks. **Open:** one question for the owner in the plan: a selection of thousands, re-identified,
   re-runs every broken file in it.*
-- [ ] **R27** `tests_level1::skip_and_overwrite_hold_to_what_is_there` fails rarely in a full
-  workspace run (`crates/lodestash-engine/src/ops/tests_level1.rs:424`, the overwrite job's state is not `done`): once on
-  2026-12-02 in 1 of 5 full runs, 0 of 15 alone, 0 of 10 engine-suite runs; R16 saw 0 of 120.
-  Unproven guess: the test rewrites the project's copy and overwrites it at once, and on Windows a
-  rename over a file another process still has open (a scanner) is refused. Capture the job's error
-  first; if it is a sharing violation, the product's rename wants the usual short retry
+- [x] **R27** `tests_level1::skip_and_overwrite_hold_to_what_is_there` failed once in a full
+  workspace run (2026-12-02, 1 of 5; the overwrite job's state was not `done`)
+  *As built (2026-12-02): Overwrite's rename was refused ("Access is denied.", os error 5) whenever
+  another process held the project's copy open without sharing its deletion — proven by
+  `an_overwrite_outwaits_a_reader`, red before the fix. `replace_unchanged` (`file_copy.rs`) tries
+  again for about a second and judges the copy before every attempt (ADR-0046 point 5). That this
+  is what failed that one run is inferred: its job's error was not kept.*
 - [ ] **R7** The owner's: the clean-VM run (M10), the real-profile rehearsal (M13), the Codex pilot
   (S8), then publishing
 
