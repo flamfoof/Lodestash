@@ -3641,7 +3641,8 @@ export async function runApp({ ROOT, WEB }) {
 
   await behaviour("jobs: Identify on an asset starts a job, the tray shows it, and it ends there", async () => {
     if (await page.locator("[data-jobs]").count()) throw new Error("the jobs tray is drawn with nothing to report");
-    await card("SM_Asset_0117").locator(".open").click({ button: "right" });
+    // Not SM_Asset_0117: identifying it clears its recorded failure (R26), which later checks read.
+    await card("mesh_export_final2").locator(".open").click({ button: "right" });
     await page.getByRole("menuitem", { name: /^Identify/ }).click();
     const tray = page.locator("[data-jobs]");
     await tray.waitFor({ timeout: 4000 });
