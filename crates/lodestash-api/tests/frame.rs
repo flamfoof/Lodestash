@@ -300,7 +300,8 @@ async fn view_preferences_change_only_what_a_write_names_and_survive_a_restart()
     let put = |body: Value| fr.call(Method::PUT, "/v1/ui-prefs", body);
     let defaults = json!({
         "inspector_width": 300, "layout": "grid", "grid_size": "cozy", "sort": "default",
-        "page_size": 100, "folder": { "library_id": null, "path": "" }, "search_mode": "tags"
+        "page_size": 100, "folder": { "library_id": null, "path": "" }, "search_mode": "tags",
+        "inspector_hidden": false
     });
     let (s, prefs) = fr.get("/v1/ui-prefs").await;
     assert_eq!((s, &prefs), (StatusCode::OK, &defaults));
@@ -308,11 +309,23 @@ async fn view_preferences_change_only_what_a_write_names_and_survive_a_restart()
     let (s, stored) = put(json!({ "inspector_width": 332 })).await;
     assert_eq!(s, StatusCode::OK, "{stored}");
     assert_eq!(stored["inspector_width"], 332);
+    let (s, stored) = put(json!({ "inspector_hidden": true })).await;
+    assert_eq!(
+        (s, &stored["inspector_hidden"]),
+        (StatusCode::OK, &json!(true)),
+        "{stored}"
+    );
+    let (_, stored) = put(json!({ "inspector_hidden": false })).await;
+    assert_eq!(
+        stored["inspector_hidden"], false,
+        "Hide is undone by the tab"
+    );
     let (s, stored) = put(json!({ "layout": "list", "sort": "size_desc" })).await;
     assert_eq!(s, StatusCode::OK, "{stored}");
     let want = json!({
         "inspector_width": 332, "layout": "list", "grid_size": "cozy", "sort": "size_desc",
-        "page_size": 100, "folder": { "library_id": null, "path": "" }, "search_mode": "tags"
+        "page_size": 100, "folder": { "library_id": null, "path": "" }, "search_mode": "tags",
+        "inspector_hidden": false
     });
     assert_eq!(stored, want, "the width written before is still there");
     assert_eq!(fr.get("/v1/ui-prefs").await.1, want);
@@ -412,7 +425,8 @@ async fn view_preferences_change_only_what_a_write_names_and_survive_a_restart()
         stored,
         json!({
             "inspector_width": 260, "layout": "list", "grid_size": "cozy", "sort": "size_desc",
-            "page_size": 75, "folder": { "library_id": null, "path": "" }, "search_mode": "tags"
+            "page_size": 75, "folder": { "library_id": null, "path": "" }, "search_mode": "tags",
+            "inspector_hidden": false
         }),
         "an empty write and the refused ones changed nothing"
     );

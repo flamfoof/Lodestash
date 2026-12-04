@@ -109,6 +109,7 @@ fn prefs_of(web: &WebPrefs) -> UiPrefs {
             path: web.folder_path.clone(),
         }),
         search_mode: stored(&web.search_mode),
+        inspector_hidden: web.inspector_hidden,
     }
 }
 
@@ -255,6 +256,9 @@ impl Engine {
                 if let Some(mode) = patch.search_mode {
                     c.web.search_mode = text(mode);
                 }
+                if let Some(hidden) = patch.inspector_hidden {
+                    c.web.inspector_hidden = hidden;
+                }
                 prefs_of(&c.web)
             })
             .map_err(|e| {
@@ -335,6 +339,7 @@ mod tests {
                 page_size: PAGE_SIZE_MAX,
                 folder: UiFolder::default(),
                 search_mode: UiSearchMode::Tags,
+                inspector_hidden: false,
             }
         );
         assert_eq!(prefs_of(&WebPrefs::default()), UiPrefs::default());

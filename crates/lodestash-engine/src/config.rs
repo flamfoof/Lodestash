@@ -216,6 +216,8 @@ pub struct WebPrefs {
     pub folder_path: String,
     /// "tags" | "ai" — the search box's mode, last used (ADR-0029).
     pub search_mode: String,
+    /// The inspector folded to its edge tab while nothing is selected (its Hide).
+    pub inspector_hidden: bool,
 }
 
 impl Default for WebPrefs {
@@ -230,6 +232,7 @@ impl Default for WebPrefs {
             folder_library: None,
             folder_path: String::new(),
             search_mode: "tags".into(),
+            inspector_hidden: false,
         }
     }
 }

@@ -3254,6 +3254,12 @@ export interface UiPrefs {
   /** The Folders view's place. (Optional in the schema, like `page_size`; always sent.) */
   folder?: UiFolder;
   grid_size: UiGridSize;
+  /**
+   * The inspector is folded to its edge tab while nothing is selected; otherwise its panel
+   * stays open, empty. A selection opens it either way. (Optional in the schema, like
+   * `page_size`; always sent.)
+   */
+  inspector_hidden?: boolean;
   /** The inspector's width in CSS pixels, 260–520. */
   inspector_width: number;
   layout: UiLayout;
@@ -3276,6 +3282,8 @@ export interface UiPrefsPatch {
   /** The Folders view's place; `{library_id: null, path: ""}` is the top. */
   folder?: UiFolder | null;
   grid_size?: UiGridSize | null;
+  /** Fold the inspector to its edge tab while nothing is selected (Hide), or keep it open. */
+  inspector_hidden?: boolean | null;
   /** CSS pixels; stored within 260–520 whatever is sent. */
   inspector_width?: number | null;
   layout?: UiLayout | null;

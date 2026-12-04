@@ -8613,6 +8613,11 @@
           "grid_size": {
             "$ref": "#/$defs/UiGridSize"
           },
+          "inspector_hidden": {
+            "default": false,
+            "description": "The inspector is folded to its edge tab while nothing is selected; otherwise its panel\nstays open, empty. A selection opens it either way. (Optional in the schema, like\n`page_size`; always sent.)",
+            "type": "boolean"
+          },
           "inspector_width": {
             "description": "The inspector's width in CSS pixels, 260–520.",
             "format": "uint32",
@@ -8737,6 +8742,13 @@
               {
                 "type": "null"
               }
+            ]
+          },
+          "inspector_hidden": {
+            "description": "Fold the inspector to its edge tab while nothing is selected (Hide), or keep it open.",
+            "type": [
+              "boolean",
+              "null"
             ]
           },
           "inspector_width": {
@@ -8867,6 +8879,11 @@
           },
           "grid_size": {
             "$ref": "#/$defs/UiGridSize"
+          },
+          "inspector_hidden": {
+            "default": false,
+            "description": "The inspector is folded to its edge tab while nothing is selected; otherwise its panel\nstays open, empty. A selection opens it either way. (Optional in the schema, like\n`page_size`; always sent.)",
+            "type": "boolean"
           },
           "inspector_width": {
             "description": "The inspector's width in CSS pixels, 260–520.",

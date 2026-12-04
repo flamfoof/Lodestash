@@ -154,6 +154,11 @@ pub struct UiPrefs {
     /// The search box's mode, last used. (Optional in the schema, like `page_size`; always sent.)
     #[serde(default)]
     pub search_mode: UiSearchMode,
+    /// The inspector is folded to its edge tab while nothing is selected; otherwise its panel
+    /// stays open, empty. A selection opens it either way. (Optional in the schema, like
+    /// `page_size`; always sent.)
+    #[serde(default)]
+    pub inspector_hidden: bool,
 }
 
 impl Default for UiPrefs {
@@ -166,6 +171,7 @@ impl Default for UiPrefs {
             page_size: PAGE_SIZE_DEFAULT,
             folder: UiFolder::default(),
             search_mode: UiSearchMode::default(),
+            inspector_hidden: false,
         }
     }
 }
@@ -186,6 +192,8 @@ pub struct UiPrefsPatch {
     pub folder: Option<UiFolder>,
     /// The search box's mode.
     pub search_mode: Option<UiSearchMode>,
+    /// Fold the inspector to its edge tab while nothing is selected (Hide), or keep it open.
+    pub inspector_hidden: Option<bool>,
 }
 
 // ---------------------------------------------------------------------------------------------

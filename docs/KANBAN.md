@@ -1085,6 +1085,14 @@ agent ticks its own card, and no two batches in a wave share a file.
   `an_overwrite_outwaits_a_reader`, red before the fix. `replace_unchanged` (`file_copy.rs`) tries
   again for about a second and judges the copy before every attempt (ADR-0046 point 5). That this
   is what failed that one run is inferred: its job's error was not kept.*
+- [ ] **R28** (owner, 2026-12-04) The inspector is open by default: with nothing selected its 300 px
+  panel stays open with a short "Select an asset" note and a **Hide** button; Hide folds it to the
+  26 px edge tab, kept across restarts until the tab reopens it; selecting an asset opens it
+  either way. Departs from UI-SPEC §13 ("never holds 300px open to print an instruction") — update
+  §13 and add a DEVIATIONS row; the app gate measures the prototype's states with the preference
+  set to hidden (the prototype draws the tab) and adds one check for the open default and Hide.
+  *Done so far: the stored preference — `update_ui_prefs`' `inspector_hidden` (wire, config,
+  schema, `generated.ts`, tests). Not done: the panel, the Hide button, the gate, the docs.*
 - [ ] **R7** The owner's: the clean-VM run (M10), the real-profile rehearsal (M13), the Codex pilot
   (S8), then publishing
 
