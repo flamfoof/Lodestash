@@ -3656,6 +3656,21 @@ export async function runApp({ ROOT, WEB }) {
     return `${drawn} of ${all} rows drawn; aria-rowcount ${rowcount}; End focuses row ${at}`;
   });
 
+  await behaviour("play: a sound card's ▶ takes the click itself — the card's stretched open action stays under it — and the sound's bytes are fetched", async () => {
+    const name = "footstep_grass_03";
+    const cell = card(name);
+    await cell.hover();
+    const fetched = page.waitForResponse((r) => /\/v1\/assets\/\d+\/file$/.test(new URL(r.url()).pathname), { timeout: 4000 });
+    // Not forced: Playwright refuses a click another element would receive.
+    await cell.getByRole("button", { name: `Play ${name}` }).click({ timeout: 4000 });
+    const res = await fetched;
+    if (![200, 206].includes(res.status())) throw new Error(`the sound's file answered ${res.status()}`);
+    const type = res.headers()["content-type"];
+    await cell.getByRole("button", { name: `Play ${name}` }).click({ timeout: 4000 }); // ▶ again pauses
+    if (await page.locator("[data-toasts]").getByRole("alert").count()) throw new Error(`playing said: ${await page.locator("[data-toasts]").textContent()}`);
+    return `▶ on the card fetched ${res.status()} ${type}; pressed again, paused`;
+  });
+
   await behaviour("jobs: Identify on an asset starts a job, the tray shows it, and it ends there", async () => {
     if (await page.locator("[data-jobs]").count()) throw new Error("the jobs tray is drawn with nothing to report");
     // Not SM_Asset_0117: identifying it clears its recorded failure (R26), which later checks read.

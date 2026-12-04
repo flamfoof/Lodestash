@@ -127,6 +127,13 @@
     position: relative;
   }
 
+  /* A control drawn in the artwork itself (a sound's ▶) sits above the stretched primary action
+     too, or the click opens the card instead of playing. */
+  .media > :global(.thumb > button) {
+    position: relative;
+    z-index: var(--z-raised);
+  }
+
   /* The corner trays hold the card's other controls, above the stretched primary action. */
   .tray {
     position: absolute;
